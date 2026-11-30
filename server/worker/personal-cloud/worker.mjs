@@ -130,8 +130,26 @@ let buffer='',cookie='',nativeId='',server,stopping=false;
 const child=spawn(process.execPath,['--expose-internals','/opt/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js','--profile','web','--patch','/state/profile.json','--host','127.0.0.1','--port','3085','--no-open'],{cwd:'/workspace',env:childEnv,stdio:['ignore','pipe','pipe','ipc']});
 child.on('message',message=>workspaceHealth.message(message));
 child.on('disconnect',()=>{if(!stopping)workspaceHealth.mark();});
-child.stdout.on('data',v=>{buffer=(buffer+v).slice(-32768)});
-child.stderr.on('data',v=>{buffer=(buffer+v).slice(-32768)});
+const bootstrapTokenPattern = /http:\/\/127\.0\.0\.1:3085\/\?token=([A-Za-z0-9_-]+)/;
+let wakeBootstrapReader;
+function collectBootstrapOutput(chunk) {
+ if (buffer === null) return;
+ buffer = (buffer + chunk).slice(-32768);
+ if (wakeBootstrapReader && bootstrapTokenPattern.test(buffer)) wakeBootstrapReader();
+}
+function waitForBootstrapOutput() {
+ return new Promise(resolve => {
+  const wake = () => {
+   clearTimeout(timer);
+   wakeBootstrapReader = undefined;
+   resolve();
+  };
+  const timer = setTimeout(wake, 500);
+  wakeBootstrapReader = wake;
+ });
+}
+child.stdout.on('data',collectBootstrapOutput);
+child.stderr.on('data',collectBootstrapOutput);
 child.on('exit',(code,signal)=>{
  if(!server&&buffer)console.error('NATIVE_STARTUP_FAILED',buffer
   .replaceAll(routeToken,'[redacted]').replaceAll(lease,'[redacted]')
@@ -493,12 +511,26 @@ async function updateCatalog(req,res){
 }
 let bootstrapPhase='WAITING_NATIVE';
 try {
- for(let n=0;n<120;n++){
-  const token=buffer.match(/http:\/\/127\.0\.0\.1:3085\/\?token=([A-Za-z0-9_-]+)/)?.[1];
-  if(token){const r=await fetch(base+'/?token='+token,{redirect:'manual'});cookie=r.headers.getSetCookie().map(s=>s.split(';')[0]).join('; ');if(cookie)break;}
-  await delay(500);
+ const nativeDeadline = Date.now() + 60000;
+ for(let n=0;n<120 && Date.now()<nativeDeadline;n++){
+  const token=buffer.match(bootstrapTokenPattern)?.[1];
+  if (token) {
+   try {
+    const response = await fetch(base+'/?token='+token, {redirect:'manual',
+     signal:AbortSignal.timeout(Math.max(1,Math.min(2000,nativeDeadline-Date.now())))});
+    cookie = response.headers.getSetCookie().map(s=>s.split(';')[0]).join('; ');
+    await response.body?.cancel();
+    if (cookie) break;
+   } catch (error) {
+    // A new native process may print its local URL just before accepting connections.
+    if (error?.name !== 'TimeoutError' &&
+        !['ECONNREFUSED','ECONNRESET','ETIMEDOUT','UND_ERR_SOCKET','UND_ERR_CONNECT_TIMEOUT'].includes(error?.cause?.code)) throw error;
+   }
+  }
+  if (token) await delay(500);
+  else await waitForBootstrapOutput();
  }
- buffer='';if(!cookie)throw new Error('cloud native bootstrap timeout');
+ buffer=null;if(!cookie)throw new Error('cloud native bootstrap timeout');
  // Persisted settings from an older lease must never override today's catalog.
  bootstrapPhase='MODEL_CATALOG';await applyCatalog(catalog);
  bootstrapPhase='WORKSPACE_CREATE';

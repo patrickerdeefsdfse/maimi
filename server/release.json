@@ -15,11 +15,11 @@
       "image": "docker.io/library/maimi-secured-sales-orders@sha256:6037c2115ac68ed82e6271b6d56d47cf72c164cd429f0df4c4a9c8c103b81051"
     },
     "chat": {
-      "generation": 57,
+      "generation": 58,
       "image": "docker.io/library/maimi-secured-personal-cloud-manager@sha256:148bf201e4149dc881b0c629a1a537433f0e76e4e9220d36f0d57f0952240565"
     },
     "execution": {
-      "generation": 53,
+      "generation": 54,
       "image": "docker.io/library/maimi-secured-personal-cloud-manager@sha256:148bf201e4149dc881b0c629a1a537433f0e76e4e9220d36f0d57f0952240565"
     },
     "office-engine": {
@@ -32,8 +32,8 @@
     }
   },
   "worker_base_images": {
-    "chat": "docker.io/library/maimi-task-files@sha256:24d17ca4142e9a576d0add11c4ec03c467c1d4e715cae3edbb9dbcd840646c6d",
-    "execution": "docker.io/library/maimi-task-files@sha256:d605131a0f78f7cba78ddac870d27ff53bd3e756039c4cb4926513f005c50d72"
+    "chat": "docker.io/library/maimi-task-files@sha256:7309715f82e4ff295b9a251e0483f92b05d1923690837ab3bf454f3cd8baa404",
+    "execution": "docker.io/library/maimi-task-files@sha256:af096a056071bde56064964ee1264cfd855d6508c6de489c12a36cb0a3f21d0b"
   },
   "build_scope": "Linux images are immutable deployment inputs supplied by the operator. See server/README.md for build contexts, mounts and site settings."
 }

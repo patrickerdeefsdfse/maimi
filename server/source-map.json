@@ -3321,7 +3321,7 @@
     },
     {
       "path": "server/worker/personal-cloud/worker.mjs",
-      "sha256": "2987eca40e4f7d8923147d6584fef630548bf0349d52a4eab73d1311e20c2c6a",
+      "sha256": "54723664c88442191059c2de702761381ba506c99ebc29b0717a79ffc0a50715",
       "compared_with": [
         "release-artifact",
         "chat-worker",
