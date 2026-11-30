@@ -597,7 +597,10 @@ def native_path(path):
 @router.api_route(PREFIX+'/native/{path:path}',methods=['GET','POST','PUT','PATCH','DELETE','HEAD'])
 async def native_http(request:Request,path:str):
     plugins=plugin_plan(request.method,'/'+path,request.url.query,request.headers)
-    timing=PhaseTimings('index' if path=='' else 'plugins' if plugins is not None else 'static' if exact_asset(request.method,'/'+path,request.url.query) else 'other')
+    if request.method == 'POST' and path == 'api/session/uploadFileBinary':
+        timing = PhaseTimings('upload')
+    else:
+        timing=PhaseTimings('index' if path=='' else 'plugins' if plugins is not None else 'static' if exact_asset(request.method,'/'+path,request.url.query) else 'other')
     actor=await actor_for(request)
     if actor.network_mode != 'public':
         raise IAMFailure(409,'confidential_offline_runtime_required')

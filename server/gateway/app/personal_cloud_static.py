@@ -22,7 +22,7 @@ PHASES = ('auth', 'workspace', 'retention', 'catalog', 'lease', 'resume', 'manag
 
 class PhaseTimings:
     def __init__(self, group):
-        self.group = group if group in ('open', 'index', 'static', 'plugins') else 'other'
+        self.group = group if group in ('open', 'index', 'static', 'plugins', 'upload') else 'other'
         self.started = self.previous = time.monotonic()
         self.values = {}
 

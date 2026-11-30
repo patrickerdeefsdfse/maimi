@@ -132,7 +132,7 @@
     },
     {
       "path": "integrations/sales-order-mcp/order_mcp/order_suggestions.py",
-      "sha256": "c65d64df2a9fce238d0f37809dcc9accddbb03324d360f7430c17a9fa8117dee",
+      "sha256": "dd02b7dd6aa0c212a321e844888720325c8fcc58d36750fe8a8dfaa83a863f54",
       "compared_with": [
         "orders"
       ],
@@ -148,7 +148,7 @@
     },
     {
       "path": "integrations/sales-order-mcp/order_mcp/sales_reference.py",
-      "sha256": "eb29b5ef604ef0b5420a747dfebe5099e192eaa26dab7edc05c7618c1df4fc6d",
+      "sha256": "262c654e1969f68b24b5b55bafd9896493345cb6e5e2629625edd39d9bbe72fc",
       "compared_with": [
         "orders"
       ],
@@ -872,7 +872,7 @@
     },
     {
       "path": "server/gateway/app/personal_cloud.py",
-      "sha256": "41974d9725b95f7e8702c388f16840de0598696f39ae2d186bc0e88c25cd453e",
+      "sha256": "dc728fda7a2efa13e6ab20ecc51ca2f7efaa4f4c26935310a9fae409aae6e8c4",
       "compared_with": [
         "gateway"
       ],
@@ -920,7 +920,7 @@
     },
     {
       "path": "server/gateway/app/personal_cloud_static.py",
-      "sha256": "9f7bcf7f32bd5ea4e4ef48b14fc27d75077c6c6e79bbccbefc14ed751648d1c2",
+      "sha256": "a72d906ee317697b82a0a3727117d42bc76c2ea13cec8677624befdba182a705",
       "compared_with": [
         "gateway"
       ],
@@ -1140,7 +1140,7 @@
     },
     {
       "path": "server/gateway/app/sales_order_transport.py",
-      "sha256": "4e737a35cd12718e6ac0b6662348644c22debf6679a24d9eb063810b693be291",
+      "sha256": "7e38dabad1dd84804e558ac64f2798cfab86c576fe99d6a0f707a2e215985cc0",
       "compared_with": [
         "gateway"
       ],
@@ -1516,7 +1516,7 @@
     },
     {
       "path": "server/gateway/maimi_projects/sales_orders.py",
-      "sha256": "c15b15fbc3f527d4a3b85ea8bc9dfb8199929567a60d3c99fe3ce409cfc5fc59",
+      "sha256": "73711fd1ca8ad90d03396576e385bf7d6531e6cdfaa1493ccc794bda6616a31e",
       "compared_with": [
         "gateway"
       ],
@@ -2061,6 +2061,10 @@
     {
       "path": "server/tests/test_sales_download_lifecycle_pg.py",
       "sha256": "10daeee4b06e5ad2e9517753a1a5eaf20424a061eafd0995df283970c4255d41"
+    },
+    {
+      "path": "server/tests/test_sales_stage_pipeline.py",
+      "sha256": "b11883320a6d90119f44a26d64b71a58514c736d100c3196333ba91f5cdea762"
     },
     {
       "path": "server/tests/test_web_file_recovery.py",

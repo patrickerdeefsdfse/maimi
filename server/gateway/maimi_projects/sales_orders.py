@@ -1,6 +1,7 @@
 """Order result cards and the confirmed native attachment boundary."""
 import asyncio
 import base64
+import hashlib
 import json
 import re
 from pathlib import PurePath
@@ -11,6 +12,7 @@ KEY = "sales-orders"
 REF = {"type":"string","maxLength":128}
 CHAT = {"type":"string","maxLength":2000}
 BATCH_WINDOW_SECONDS = 45
+PREFETCH_IMAGE_BYTES = 1024 * 1024
 ORDER_FILE_SUFFIXES = {".pdf",".docx",".xlsx",".xlsm",".png",".jpg",".jpeg",".webp",".gif",".bmp",".tif",".tiff"}
 REV = {"type":"integer","minimum":1}
 MULTILINE_NOTICE = "当前 Oracle 接口尚未启用多行建单。可继续复核、生成预览和下载 XML，启用后请重新预览确认。"
@@ -420,7 +422,40 @@ async def recognize_batch(svc, ctx, args):
     if args.get("start_only"):
         return continuation()
 
+    # The Office reader and the primary order recognizer use different services.
+    # Look ahead only at small original images while a primary request is active.
+    # An expired job may discard these hints; it never speculatively calls the model.
+    can_read_image = getattr(svc.sales_orders, "can_read_image", None)
+    lookahead = {}
+    started = set()
+
+    async def preview(index):
+        try:
+            await svc._authorize(ctx, KEY)
+            record, origin = await svc.files.record(ids[index])
+            ref = record.get("ref", {})
+            if (origin != "native_message" or not can_read_image(ref.get("name",""))
+                    or type(ref.get("bytes")) is not int or not 0 < ref["bytes"] <= PREFETCH_IMAGE_BYTES):
+                return None
+            file = await svc.files.read(ctx, ids[index], PREFETCH_IMAGE_BYTES)
+            hint = await svc.sales_orders.image_evidence(file["name"], file["data"])
+            return (hashlib.sha256(file["data"]).digest(), hint) if hint else None
+        except (IAMFailure, ProjectFailure, OrderCallFailed, httpx.TransportError, TimeoutError):
+            # A speculative read cannot fail the attachment. The normal path
+            # still requires a fresh grant, a live original and verified bytes.
+            return None
+
+    def start_preview():
+        if (can_read_image is None or not can_read_image("image.png") or len(lookahead) >= 2
+                or loop.time() >= deadline):
+            return
+        for index in pending:
+            if index not in started and index not in lookahead:
+                lookahead[index] = asyncio.create_task(preview(index))
+                break
+
     async def stage(index, attachment_id):
+        started.add(index)
         await svc._authorize(ctx, KEY)
         try:
             file_record, origin = await svc.files.record(attachment_id)
@@ -428,18 +463,27 @@ async def recognize_batch(svc, ctx, args):
                 raise ProjectFailure(400,"project_order_user_attachment_required")
             names[index] = file_record.get("ref",{}).get("name") or names[index]
             if PurePath(names[index]).suffix.casefold() not in ORDER_FILE_SUFFIXES:
-                unsupported.append(index)
-                return False
+                return "unsupported"
             attached = await svc.files.read(ctx, attachment_id, 30 * 1024 * 1024)
             names[index] = attached["name"]
+            receipt = lookahead.pop(index, None)
+            prepared = await receipt if receipt is not None else None
+            options = {}
+            if can_read_image is not None and can_read_image(attached["name"]):
+                if prepared is not None and hashlib.sha256(attached["data"]).digest() == prepared[0]:
+                    text = prepared[1]
+                else:
+                    text = await svc.sales_orders.image_evidence(attached["name"], attached["data"])
+                options["prepared_image_text"] = text
+            start_preview()
             staged = await svc.sales_orders("stage_file", {
                 "batch_id": batch, "index": index, "count":len(ids), "origin_id":attachment_id,
                 **({"chat_text":chat_text} if chat_text else {}),
                 "name": attached["name"], "data": base64.b64encode(attached["data"]).decode("ascii"),
-            })
+            }, **options)
             if not isinstance(staged, dict) or staged.get("staged") is not True or staged.get("index") != index:
                 raise ProjectFailure(502, "project_order_result_invalid")
-            return True
+            return "staged"
         except (IAMFailure, ProjectFailure) as exc:
             if exc.code not in {"project_attachment_expired","project_attachment_not_found","project_attachment_too_large"}:
                 raise
@@ -447,26 +491,58 @@ async def recognize_batch(svc, ctx, args):
             # A transport failure can arrive after the service staged this file.
             # finish_batch consults the durable receipt and reports what is truly missing.
             await svc._authorize(ctx, KEY)
-        return False
+        finally:
+            unused = lookahead.pop(index, None)
+            if unused is not None:
+                unused.cancel()
+                await asyncio.gather(unused, return_exceptions=True)
+        return "skipped"
 
-    async def stage_slot(offset, index):
+    async def stage_slot(index):
         try:
             async with asyncio.timeout(550):
                 return await stage(index, ids[index])
         except TimeoutError:
             await svc._authorize(ctx, KEY)
-            return False
+            return "skipped"
 
-    # Every service job has its own signed 650-second lifetime. Preserve completed
-    # pairs before taking on more work; a slow pair can consume up to 550 seconds.
-    deadline = asyncio.get_running_loop().time() + BATCH_WINDOW_SECONDS
-    for start in range(saved["next"], len(ids), 2):
-        indices = list(range(start,min(start+2,len(ids))))
-        outcomes = await map_order_files(indices, stage_slot)
-        skipped.extend(i for i, ok in zip(indices,outcomes) if not ok)
-        saved["next"] = indices[-1] + 1
-        await svc.state.put(ctx,key,saved)
-        if asyncio.get_running_loop().time() >= deadline:
+    # Keep both slots busy when an early file takes longer. Save the exact
+    # completed indices before starting another file so a resumed job can
+    # skip later files that finished before the first one.
+    ahead = set(saved.get("completed_ahead", []))
+    pending = [i for i in range(saved["next"], len(ids)) if i not in ahead]
+    if pending:
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + BATCH_WINDOW_SECONDS
+        started.update(pending[:2])
+        additions = iter(pending[2:])
+        checkpoint = asyncio.Lock()
+
+        async def drain_slot(_, index):
+            while index is not None:
+                status = await stage_slot(index)
+                async with checkpoint:
+                    if status != "staged":
+                        skipped.append(index)
+                    if status == "unsupported":
+                        unsupported.append(index)
+                    ahead.add(index)
+                    while saved["next"] in ahead:
+                        ahead.remove(saved["next"])
+                        saved["next"] += 1
+                    saved["completed_ahead"] = sorted(ahead)
+                    await svc.state.put(ctx, key, saved)
+                # A file may use up to 550s of this signed 650s job.
+                index = next(additions, None) if loop.time() < deadline else None
+
+        try:
+            await map_order_files(pending[:2], drain_slot)
+        finally:
+            for task in lookahead.values():
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*lookahead.values(), return_exceptions=True)
+        if loop.time() >= deadline:
             return continuation()
     await svc._authorize(ctx, KEY)
     if len(unsupported)==len(ids):

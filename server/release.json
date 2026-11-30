@@ -7,11 +7,11 @@
   },
   "deployed_components": {
     "gateway": {
-      "generation": 97,
+      "generation": 98,
       "image": "docker.io/library/maimi-secured-gateway@sha256:e9fbdaedcf77a3e4a40c2de732a1f6b28fca761c8f933d39e80a198be7246334"
     },
     "orders": {
-      "generation": 24,
+      "generation": 25,
       "image": "docker.io/library/maimi-secured-sales-orders@sha256:6037c2115ac68ed82e6271b6d56d47cf72c164cd429f0df4c4a9c8c103b81051"
     },
     "chat": {

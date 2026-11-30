@@ -102,7 +102,27 @@ def bind(access, authorize):
         await authorize(access)
         if not await granted(access.actor.user_no,connector):
             raise OrderCallFailed("当前账号未获销售订单权限。")
-    async def call(action, arguments):
+    def can_read_image(name):
+        return (str(name).lower().endswith((".jpg",".jpeg",".png"))
+                and getattr(access.actor,"network_mode","")=="public"
+                and getattr(access.actor,"task_network_mode","public")=="public")
+
+    async def image_evidence(name, data):
+        from .drawing_office import read_drawing_text, MAX_INPUT
+        from maimi_projects.heatcost_flow import DrawingTextUnavailable
+        async def verify():
+            await check("sales-orders")
+        await verify()
+        if not can_read_image(name) or not 0 < len(data) <= MAX_INPUT:
+            return ""
+        try:
+            async with asyncio.timeout(15):
+                pages = await read_drawing_text(access.actor, {"name":name, "data":data}, 1, verify)
+            return (pages[0].get("text") or "")[:6000] if pages else ""
+        except (DrawingTextUnavailable,TimeoutError):
+            return ""
+
+    async def call(action, arguments, *, prepared_image_text=None):
         approval = action in {"approval_pending","approval_detail","approval_decide"}
         connector = "sales-order-approval" if approval else "sales-orders"
         if approval and access.permit.get("connector") != connector:
@@ -116,22 +136,14 @@ def bind(access, authorize):
             raise OrderCallFailed("此确认操作须由员工在页面点击；普通识别请调用 recognize。")
         # The Office service only sees this IAM-scoped attachment. A sender label in a
         # chat screenshot may be missing from the standard FastAPI order fields.
-        if (action in {"recognize","recognize_test","recognize_production","stage_file"}
-                and str(arguments.get("name","")).lower().endswith((".jpg",".jpeg",".png"))
-                and getattr(access.actor,"network_mode","")=="public"
-                and getattr(access.actor,"task_network_mode","public")=="public"):
-            from .drawing_office import read_drawing_text,MAX_INPUT
-            from maimi_projects.heatcost_flow import DrawingTextUnavailable
-            encoded=arguments.get("data","")
-            if isinstance(encoded,str) and 0<len(encoded)<=4*((MAX_INPUT+2)//3):
-                data=base64.b64decode(encoded,validate=True)
-                try:
-                    async with asyncio.timeout(15):
-                        pages=await read_drawing_text(access.actor,{"name":arguments["name"],"data":data},1,verify)
-                    if pages and pages[0].get("text"):
-                        arguments={**arguments,"source_text":pages[0]["text"][:6000]}
-                except (DrawingTextUnavailable,TimeoutError):
-                    pass
+        if action in {"recognize","recognize_test","recognize_production","stage_file"} and can_read_image(arguments.get("name","")):
+            if prepared_image_text is None:
+                from .drawing_office import MAX_INPUT
+                encoded = arguments.get("data","")
+                if isinstance(encoded,str) and 0 < len(encoded) <= 4*((MAX_INPUT+2)//3):
+                    prepared_image_text = await image_evidence(arguments["name"],base64.b64decode(encoded,validate=True))
+            if prepared_image_text:
+                arguments={**arguments,"source_text":prepared_image_text}
         # A recreated workspace receives a fresh epoch even if the client reused a UUID.
         if action == 'stage_file':
             from . import iam_oauth
@@ -146,6 +158,8 @@ def bind(access, authorize):
         conversation = str(uuid5(NAMESPACE_OID, access.owner+":"+access.session_id+":"+access.epoch))
         return await rpc(action,arguments,source=access.permit["source"],employee=access.actor.user_no,
                          conversation=conversation, display_name=access.actor.display_name if action in {"recognize","recognize_test","recognize_production","stage_file"} else "", authorize=verify)
+    call.can_read_image = can_read_image
+    call.image_evidence = image_evidence
     return call
 
 

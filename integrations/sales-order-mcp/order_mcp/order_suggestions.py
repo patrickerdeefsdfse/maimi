@@ -1,8 +1,11 @@
 """Editable sales-order defaults and account-scoped ERP suggestions."""
+import logging
 import re
 import unicodedata
 import zipfile
 from datetime import datetime
+from contextlib import contextmanager
+from time import perf_counter
 from zoneinfo import ZoneInfo
 from xml.etree import ElementTree
 
@@ -170,13 +173,33 @@ def enrich(service, record, edits=()):
     record["price_lookup_notes"]={}
     if service.reference is None:
         return
+    # Only opaque generated IDs and aggregate times go to the service log.
+    started=perf_counter()
+    elapsed={key:0.0 for key in ("connect","customer","material","price","po")}
+    outcome="completed"
+    @contextmanager
+    def measure(stage):
+        begin=perf_counter()
+        try:
+            yield
+        finally:
+            elapsed[stage]+=perf_counter()-begin
     try:
         with service.reference.session() as ref:
-            _fill_reference(service,ref,record,set(edits))
+            elapsed["connect"]=perf_counter()-started
+            _fill_reference(service,ref,record,set(edits),measure)
     except Exception:
+        outcome="partial"
         notice="Oracle 参考资料暂未能完整取得，已保留原件字段，可在复核表手工补录。"
         if notice not in record.setdefault("warnings",[]):
             record["warnings"].append(notice)
+    finally:
+        draft=str(record.get("id") or "")
+        logging.getLogger("uvicorn.error").info(
+            "sales_reference_stages draft=%s outcome=%s connect_ms=%d customer_ms=%d material_ms=%d price_ms=%d po_ms=%d total_ms=%d",
+            draft if re.fullmatch("[0-9a-f]{32}",draft) else "-", outcome,
+            *(round(elapsed[key]*1000) for key in ("connect","customer","material","price","po")),
+            round((perf_counter()-started)*1000))
 
 def customer_reference(ref, record, changes):
     from .rules import normalize_name
@@ -338,7 +361,7 @@ def resolve_line_item(ref,record,index,account,changes,suggest,by_part=None):
     record["provenance"].pop(path,None)
     record.get("business_defaults",{}).pop(path,None)
 
-def _fill_reference(service,ref,record,changes):
+def _fill_reference(service,ref,record,changes,measure):
     order=record["order"]
     def suggest(target,field,path,value,reason):
         if value is None or path in changes or path in record.get("header_conflicts",{}):
@@ -360,11 +383,14 @@ def _fill_reference(service,ref,record,changes):
         mapping=ENTITIES.get(order.get("business_entity"))
         if mapping and not order.get("order_type") and (order.get("currency") or "CNY").upper() in {"CNY","RMB","人民币"}:
             suggest(order,"order_type","order_type",mapping[0],"按已核对的销售公司内销出货订单类型填写。")
-        hit=customer_reference(ref,record,changes)
+        with measure("customer"):
+            hit=customer_reference(ref,record,changes)
         if hit is None:
-            for index in range(len(order["lines"])):
-                resolve_line_item(ref,record,index,None,changes,suggest)
-            _line_prices(ref,record,None,suggest)
+            with measure("material"):
+                for index in range(len(order["lines"])):
+                    resolve_line_item(ref,record,index,None,changes,suggest)
+            with measure("price"):
+                _line_prices(ref,record,None,suggest)
             return
         suggest(order,"customer_name","customer_name",hit["name"],"Oracle 客户名称候选，请核对名称和账号。")
         suggest(order,"account_number","account_number",hit["account_number"],"Oracle 客户名称对应的账号，请核对。")
@@ -373,22 +399,25 @@ def _fill_reference(service,ref,record,changes):
             return
         if not order.get("customer_po") and "customer_po" not in changes and "customer_po" not in record.get("header_conflicts",{}):
             day=datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y%m%d")
-            occupied=ref.used_po_sequences(account,day)
-            number=service.store.reserve_po(record["id"],account,day,occupied)
+            with measure("po"):
+                occupied=ref.used_po_sequences(account,day)
+                number=service.store.reserve_po(record["id"],account,day,occupied)
             suggest(order,"customer_po","customer_po",number,"原件无采购单号，按客户账号和北京时间当天流水预留。")
-        by_part=None
-        parts=list(dict.fromkeys(line["customer_item"] for line in order["lines"] if line.get("customer_item")))
-        if len(parts)>1 and callable(getattr(type(ref),"items_many",None)):
-            by_part={}
-            for offset in range(0,len(parts),64):
-                batch=parts[offset:offset+64]
-                try:
-                    by_part.update(ref.items_many(account,batch))
-                except Exception:
-                    by_part.update((part,None) for part in batch)
-        for index,line in enumerate(order["lines"]):
-            resolve_line_item(ref,record,index,account,changes,suggest,by_part)
-        _line_prices(ref,record,account,suggest)
+        with measure("material"):
+            by_part=None
+            parts=list(dict.fromkeys(line["customer_item"] for line in order["lines"] if line.get("customer_item")))
+            if len(parts)>1 and callable(getattr(type(ref),"items_many",None)):
+                by_part={}
+                for offset in range(0,len(parts),64):
+                    batch=parts[offset:offset+64]
+                    try:
+                        by_part.update(ref.items_many(account,batch))
+                    except Exception:
+                        by_part.update((part,None) for part in batch)
+            for index,line in enumerate(order["lines"]):
+                resolve_line_item(ref,record,index,account,changes,suggest,by_part)
+        with measure("price"):
+            _line_prices(ref,record,account,suggest)
 
 def _line_prices(ref,record,account,suggest):
     order=record["order"]

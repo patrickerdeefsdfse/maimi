@@ -14,7 +14,7 @@ CUSTOMERS = """
 select account_number,party_name from (
  select account_number,party_name from (
    select s.account_number,h.party_name,
-          upper(replace(replace(replace(replace(h.party_name,'（','('),'）',')'),' ',''),'　','')) search_name
+          upper(translate(h.party_name,'（） 　','()')) search_name
    from hz_parties h join hz_cust_accounts s on s.party_id=h.party_id
    where h.status='A' and s.status='A' {account_filter}
  ) where {match}
@@ -133,12 +133,14 @@ def _rank(query,candidates):
     frequency=Counter(t for terms in sets for t in terms)
     def weight(term):
         return (1+math.log((len(sets)+1)/(frequency[term]+1)))**2 * len(term)
+    weights={term:weight(term) for term in frequency.keys() | needle}
+    query_weight=sum(weights[t] for t in needle)
     def key(pair):
         row,terms=pair
         other=_stem(row['name'])
         same=normalize_name(row['name']).casefold()==normalize_name(query).casefold()
-        common=sum(weight(t) for t in needle&terms)
-        denom=math.sqrt(sum(weight(t) for t in needle)*sum(weight(t) for t in terms))
+        common=sum(weights[t] for t in needle&terms)
+        denom=math.sqrt(query_weight*sum(weights[t] for t in terms))
         cosine=common/denom if denom else 0
         score=.70*cosine+.30*SequenceMatcher(None,stem,other,autojunk=False).ratio()
         return (not same, stem!=other, -score, row['name'], row['account_number'])
@@ -229,12 +231,12 @@ class SalesReference:
         grams=list(dict.fromkeys(stem[i:i+2] for i in range(len(stem)-1)))
         if len(grams)>10:
             grams=[grams[round(i*(len(grams)-1)/9)] for i in range(10)]
-        pieces=[]
+        predicates=[]
         for i,gram in enumerate(grams):
             binds['g'+str(i)]=gram
-            pieces.append(f'case when instr(search_name,:g{i})>0 then 1 else 0 end')
-        expression=' + '.join(pieces) or 'length(search_name)*0'
-        match='1=1' if account_filter else 'search_name=:full_name or ('+expression+')>0'
+            predicates.append(f'instr(search_name,:g{i})>0')
+        expression=' + '.join(f'case when {predicate} then 1 else 0 end' for predicate in predicates) or 'length(search_name)*0'
+        match='1=1' if account_filter else ' or '.join(['search_name=:full_name', *predicates])
         sql=CUSTOMERS.format(account_filter=account_filter,match=match,overlap='('+expression+')')
         rows=[{'name':str(name),'account_number':str(account)} for account,name in self._read(sql,binds)]
         short=_rank(query,rows)[:max(1,min(20,int(limit)))]
