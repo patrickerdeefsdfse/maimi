@@ -15,7 +15,7 @@
       "image": "docker.io/library/maimi-secured-sales-orders@sha256:6037c2115ac68ed82e6271b6d56d47cf72c164cd429f0df4c4a9c8c103b81051"
     },
     "chat": {
-      "generation": 58,
+      "generation": 60,
       "image": "docker.io/library/maimi-secured-personal-cloud-manager@sha256:148bf201e4149dc881b0c629a1a537433f0e76e4e9220d36f0d57f0952240565"
     },
     "execution": {

@@ -1782,7 +1782,7 @@
     },
     {
       "path": "server/manager/personal-cloud/k8s_worker_provider.py",
-      "sha256": "f84d032691b2cba5ffc7dfb9b1d15c796e09ee6ca652b7bda13db9a71eca6161",
+      "sha256": "b4d26b5802de2b3e9acfc83aa3eb29054e6e40c0d1b0e47ca9a697e5f518dd5e",
       "compared_with": [
         "chat"
       ],
@@ -2025,6 +2025,10 @@
     {
       "path": "server/tests/history_contract.mjs",
       "sha256": "d198ec3b109f52c1bdd89b1da70820165828517ec3db899c5dd949943d4d2bec"
+    },
+    {
+      "path": "server/tests/test_chat_start_profile.py",
+      "sha256": "2bc699aa0fd1a0b8b89ed76c01224531da354b0bbe4e4b4ec2d7ada8b1fb98d7"
     },
     {
       "path": "server/tests/test_confidential_workspace.py",

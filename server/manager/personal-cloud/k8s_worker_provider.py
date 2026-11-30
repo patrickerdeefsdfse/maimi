@@ -7,6 +7,7 @@ Python 3.10+, HTTPX for bounded control-plane read connections. Namespace RBAC a
 from __future__ import annotations
 
 import asyncio
+from copy import deepcopy
 import hashlib
 import json
 import os
@@ -23,6 +24,39 @@ from execution_pool import PROFILES, ExecutionPool
 
 
 PREFIX = "maimi.megmeet.com/"
+# Transitional replicas first learn to validate both immutable chat Pod shapes.
+# This switch affects only the shape issued for a new generation.
+ISSUE_FAST_CHAT_START = True
+CHAT_START_SHAPES = (("1", 2), ("1500m", 1))
+
+
+def pod_spec_digest(spec):
+    return hashlib.sha256(json.dumps(spec, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def expected_bound_chat_pod(expected, observed):
+    """Recognize an older bound generation only when its entire canonical spec matches."""
+    key = PREFIX + "spec-sha256"
+    observed_hash = observed.get("metadata", {}).get("annotations", {}).get(key)
+    if expected["metadata"]["annotations"][key] == observed_hash:
+        return expected
+    if expected["metadata"]["labels"].get(PREFIX + "component") != "chat-host":
+        return expected
+    container = expected["spec"]["containers"][0]
+    shape = (container["resources"]["limits"]["cpu"], container["readinessProbe"]["periodSeconds"])
+    if shape not in CHAT_START_SHAPES:
+        return expected
+    alternate = deepcopy(expected)
+    previous = alternate["spec"]["containers"][0]
+    previous["resources"]["limits"]["cpu"], previous["readinessProbe"]["periodSeconds"] = (
+        CHAT_START_SHAPES[1] if shape == CHAT_START_SHAPES[0] else CHAT_START_SHAPES[0])
+    alternate_hash = pod_spec_digest(alternate["spec"])
+    if alternate_hash != observed_hash:
+        return expected
+    alternate["metadata"]["annotations"][key] = alternate_hash
+    return alternate
+
+
 MAX_RESPONSE = 2 * 1024 * 1024
 IMAGE_PATTERN = r"[a-z0-9][a-z0-9./:_-]*@sha256:[0-9a-f]{64}"
 
@@ -463,6 +497,9 @@ class KubernetesWorkerProvider:
             "volumes": volumes}
         if resource:
             pod_spec['containers'][0]['resources']['limits'] = dict(resources,cpu=str(resource.cpu_limit//1000))
+        if ISSUE_FAST_CHAT_START and cfg.pool_role == 'chat' and spec.mode == 'worker' and spec.resource_class == 'chat' and resource:
+            worker = pod_spec['containers'][0]
+            worker['resources']['limits']['cpu'], worker['readinessProbe']['periodSeconds'] = CHAT_START_SHAPES[1]
         if cfg.runtime_class:
             pod_spec["runtimeClassName"] = cfg.runtime_class
         if cfg.shared_files_backend=='single-node-local-test':
@@ -482,7 +519,7 @@ class KubernetesWorkerProvider:
                 "securityContext": pod_spec["containers"][0]["securityContext"]}]
             if cfg.shared_files_backend=='single-node-local-test':
                 pod_spec['initContainers'][0]['imagePullPolicy']='Never'
-        digest = hashlib.sha256(json.dumps(pod_spec, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        digest = pod_spec_digest(pod_spec)
         pod = {"apiVersion": "v1", "kind": "Pod", "metadata": {**meta, "annotations": {PREFIX + "spec-sha256": digest}}, "spec": pod_spec}
         if spec.network_mode is not None:
             pod["metadata"]["labels"] = {**labels, PREFIX + "network-mode": spec.network_mode}
@@ -518,6 +555,9 @@ class KubernetesWorkerProvider:
         require(isinstance(observed, dict), "RESOURCE_IDENTITY_REFUSED")
         meta = observed.get("metadata", {})
         require(isinstance(meta, dict) and uid(meta.get("uid")) and (terminating or not meta.get("deletionTimestamp")), "RESOURCE_IDENTITY_REFUSED")
+        if terminating and expected["kind"] == "Pod":
+            # All bound/terminating callers subsequently require the stored Kubernetes UID.
+            expected = expected_bound_chat_pod(expected, observed)
         comparable = observed
         if expected["kind"] == "Pod" and isinstance(observed.get("spec"), dict):
             # These three concrete bool fields are json omitempty in core/v1.
