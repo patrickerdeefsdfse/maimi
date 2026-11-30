@@ -1,5 +1,5 @@
 {
-  "snapshot_date": "2026-11-27",
+  "snapshot_date": "2026-11-30",
   "hash_algorithm": "sha256",
   "files": [
     {
@@ -28,7 +28,7 @@
     },
     {
       "path": "integrations/sales-order-mcp/order_mcp/cloud.py",
-      "sha256": "736ed56eecc61cd9da5d1bad74378c232f2ba43c209645c348c82ca03ebf4555",
+      "sha256": "ad4100684510307aa4b9774b0b70f710d240f2eeddedbfd9fdb32de96fb93999",
       "compared_with": [
         "orders"
       ],
@@ -60,11 +60,11 @@
     },
     {
       "path": "integrations/sales-order-mcp/order_mcp/fastapi_rows.py",
-      "sha256": "6752d704d347b13dcdf369d56effd6fd18ea413cf1e56c6fbd812cd8ff6f513c",
+      "sha256": "6d994a13befb47145b965ec61f50480bd5ad630144a11d60a262dcee5812a00e",
       "compared_with": [
         "orders"
       ],
-      "matches_reference_bytes": true
+      "matches_reference_bytes": false
     },
     {
       "path": "integrations/sales-order-mcp/order_mcp/hongyi.py",
@@ -124,7 +124,7 @@
     },
     {
       "path": "integrations/sales-order-mcp/order_mcp/order_batch.py",
-      "sha256": "ee67d580a61b8042da40979971ab61024735808fb797880b3e375f494d80ae9e",
+      "sha256": "0b96bb1697fadf12cd4d248525ed2d88c9d6a473fee3a92d0a320ebd535837a8",
       "compared_with": [
         "orders"
       ],
@@ -132,7 +132,7 @@
     },
     {
       "path": "integrations/sales-order-mcp/order_mcp/order_suggestions.py",
-      "sha256": "8bc278ad389dc24cac4981df82f0abdc97bc6374be2da1f6f045d5f632ac9522",
+      "sha256": "c65d64df2a9fce238d0f37809dcc9accddbb03324d360f7430c17a9fa8117dee",
       "compared_with": [
         "orders"
       ],
@@ -148,7 +148,7 @@
     },
     {
       "path": "integrations/sales-order-mcp/order_mcp/sales_reference.py",
-      "sha256": "d9b19c6c2dab12606f3844d12370490bc986dee288f7b2602cc758db2e5f1eb7",
+      "sha256": "eb29b5ef604ef0b5420a747dfebe5099e192eaa26dab7edc05c7618c1df4fc6d",
       "compared_with": [
         "orders"
       ],
@@ -172,7 +172,7 @@
     },
     {
       "path": "integrations/sales-order-mcp/order_mcp/service.py",
-      "sha256": "3f6dd159cf2f4ed8ade096e5e3b596e1c8db73bc1308f2e857be9d5c98d1be01",
+      "sha256": "22ea5f8a4e857fb18dce3b0bc3da5dcffd1cd3e36ac89281bd81d3a1fe5c9277",
       "compared_with": [
         "orders"
       ],
@@ -209,6 +209,10 @@
     {
       "path": "integrations/sales-order-mcp/tests/test_approval_assignments.py",
       "sha256": "e65c720a0ce24e7acff46f487ba353ecbfeaa865e30e8b50c320f17e0902b3f0"
+    },
+    {
+      "path": "integrations/sales-order-mcp/tests/test_batch_summary.py",
+      "sha256": "62cf6b936f9e688d1370b0dfbd8d0c76c8df67b4bd5d42c11e0cf577353989d4"
     },
     {
       "path": "integrations/sales-order-mcp/tests/test_booking_to_collection.py",
@@ -264,7 +268,7 @@
     },
     {
       "path": "integrations/sales-order-mcp/tests/test_sales_item_resolution.py",
-      "sha256": "c2e38d370f05a4ce25eaeb8f906736c8d068a72646bcb71637cf554ca8ada190"
+      "sha256": "5e52e30cb9b03648b759186728625ee5724a114e53c3becf3de840d0002bc4d1"
     },
     {
       "path": "integrations/sales-order-mcp/tests/test_sales_order_suggestions.py",
@@ -292,7 +296,7 @@
     },
     {
       "path": "server/README.md",
-      "sha256": "4ea0b5d97159206a3ab050ceec38185c2fa0feba53be6351940eb8d259a850c0"
+      "sha256": "b9197447f550be6ffa4f3685a28786cb18be7a435bd4791b2e275a2423a858b2"
     },
     {
       "path": "server/gateway/Dockerfile",
@@ -420,7 +424,7 @@
     },
     {
       "path": "server/gateway/app/connection_repair.py",
-      "sha256": "215c3f751ba843dc1c323f443a661fb0f339e0e2e21ba27ab0842228028a3ab3",
+      "sha256": "6a80629e501572deab3720f8c6d12bd6a421151cb4e1a3413ede711e8d2ac0ce",
       "compared_with": [
         "gateway"
       ],
@@ -852,7 +856,7 @@
     },
     {
       "path": "server/gateway/app/order_confirm_client.py",
-      "sha256": "b582626150a81780df4787eadec2b6cc6244f24e396f45f94f28337ba34c007a",
+      "sha256": "80b2260542141f9993d901589aca684f65f6ee0babe32b380b980440391e4a3e",
       "compared_with": [
         "gateway"
       ],
@@ -868,7 +872,7 @@
     },
     {
       "path": "server/gateway/app/personal_cloud.py",
-      "sha256": "32bafa930f04eee7c9aa4c0ca5e403f7114323a41feda48e8af52571ef5472d6",
+      "sha256": "41974d9725b95f7e8702c388f16840de0598696f39ae2d186bc0e88c25cd453e",
       "compared_with": [
         "gateway"
       ],
@@ -1096,7 +1100,7 @@
     },
     {
       "path": "server/gateway/app/project_platform.py",
-      "sha256": "5815ddbef8e7114ba18a4bd6746ee36f05c76797573e21102501769ec5e9827f",
+      "sha256": "ce4c88376d05dc622744fc0a65b66f3c9fe2b0b4a186dbcc988208fc1182a170",
       "compared_with": [
         "gateway"
       ],
@@ -1512,7 +1516,7 @@
     },
     {
       "path": "server/gateway/maimi_projects/sales_orders.py",
-      "sha256": "0213d27e775d9e6e2cdcc9adc6fe74682ad4d57c6e1bacc056e336d54775872c",
+      "sha256": "c15b15fbc3f527d4a3b85ea8bc9dfb8199929567a60d3c99fe3ce409cfc5fc59",
       "compared_with": [
         "gateway"
       ],
@@ -1684,7 +1688,7 @@
     },
     {
       "path": "server/manager/execution-overrides/k8s_worker_provider.py",
-      "sha256": "e4c51544696e4b3b06ec49c8b189564c1879096d55ababd66f42d7ecf577990b",
+      "sha256": "b2e1b509dd742cbf1de7ac53d5338229c47ab9457d0dc6aaddd2fde9db93c773",
       "compared_with": [
         "execution"
       ],
@@ -1692,7 +1696,7 @@
     },
     {
       "path": "server/manager/execution-overrides/manager_kubernetes.py",
-      "sha256": "829ac7b1f99d25407c17145c4a1a4a80ca04fd036f78151c89f4ae59f3312423",
+      "sha256": "39f1639f512d612bb7727b67b70eea495ff0c11a482007d1cf82938940360595",
       "compared_with": [
         "execution"
       ],
@@ -1778,7 +1782,7 @@
     },
     {
       "path": "server/manager/personal-cloud/k8s_worker_provider.py",
-      "sha256": "263425ac534f56067b19e679504eaf47c5dfb129337188f6c411d3f5fcf1a59f",
+      "sha256": "f84d032691b2cba5ffc7dfb9b1d15c796e09ee6ca652b7bda13db9a71eca6161",
       "compared_with": [
         "chat"
       ],
@@ -1822,7 +1826,7 @@
     },
     {
       "path": "server/manager/personal-cloud/manager_kubernetes.py",
-      "sha256": "2364c1a5325fad5f3368280c1a9a79a64844844dd9fe586b8108222d9a9e4f2f",
+      "sha256": "a53599eaa3a73a14ef505a5af38f38cb0175d55f751894becae7095446119caa",
       "compared_with": [
         "chat"
       ],
@@ -1996,7 +2000,7 @@
     },
     {
       "path": "server/office/services/office-service/app.py",
-      "sha256": "eb4bffbd51a6d7cf29340d4c84b8d541af5cc88f20c37741a51bb7515ec3a1f6",
+      "sha256": "e33505e7251092ad5e4cf3ba14961c0526ea0cc82fb8f8507ace614e0c68c265",
       "compared_with": [
         "office-api"
       ],
@@ -2035,12 +2039,20 @@
       "sha256": "82eb3c47a4d7cb564a861a8be85d4bf59c687165f71f95f65ddc95016bc767ad"
     },
     {
+      "path": "server/tests/test_office_output_retention.py",
+      "sha256": "0363ec0c789c41aaa0764783a03750760a116850dc3b194f9913417e37294159"
+    },
+    {
       "path": "server/tests/test_sales_access.py",
       "sha256": "329c5db89ce294ca35563434d9975b2c047a821538bd8a4aa86c8a8ab6bf3915"
     },
     {
       "path": "server/tests/test_sales_batch.mjs",
-      "sha256": "9a6c312d272640990e985a6a82a5dffdb036b45737aa4c67b782421132511500"
+      "sha256": "d87f4bc26b35286c13244133c5d2d80f16218248c2ce4119c338390da8ebfc9f"
+    },
+    {
+      "path": "server/tests/test_sales_batch_gateway.py",
+      "sha256": "60cef6458cc6d319743760b2b2c6aca0ca02e25e33509ab17eefcdc4677c1406"
     },
     {
       "path": "server/tests/test_sales_download_lifecycle_pg.py",
@@ -2238,7 +2250,7 @@
     },
     {
       "path": "server/worker/dsh/plugins/company-ui/client.template.js",
-      "sha256": "184f3fa9b311acd472480b4dc0dbfaaad6b73d40c660725189d4c991ac1b89cf"
+      "sha256": "45339118b60b2d110bc919a6b81e5364412bdb1f9286890d5cd3789608b115f0"
     },
     {
       "path": "server/worker/dsh/plugins/company-ui/index.mjs",
@@ -2681,7 +2693,7 @@
     },
     {
       "path": "server/worker/dsh/toolkit/project-routing.mjs",
-      "sha256": "804c8eb4a9590ccdd531f6322dbb84032cb7bd9ed7f6076af4b58cb4c6c27eb9",
+      "sha256": "aa0b1e0e40e6e872fa075e967d1ac655dd9f5a436d42e6343aaf9cbdfbec59c5",
       "compared_with": [
         "chat-worker",
         "execution-worker"

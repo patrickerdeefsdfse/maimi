@@ -164,6 +164,7 @@ class Job:
     state: str = 'uploading'
     uploaded: set = field(default_factory=set)
     uploading: set = field(default_factory=set)
+    downloads: int = 0
     result: Any = None
     outputs: list = field(default_factory=list)
     error: str | None = None
@@ -431,7 +432,7 @@ class OfficeService:
                 partial.unlink()
             async with self.lock:
                 job.uploading.discard(index)
-                if job.state == 'cancelled':
+                if job.state == 'cancelled' and not job.uploading:
                     self.cleanup(job)
 
     async def submit(self, job):
@@ -523,7 +524,7 @@ class OfficeService:
         now = time.monotonic() if now is None else now
         for job in list(self.jobs.values()):
             start = job.finished if job.finished is not None else job.touched
-            if job.state != 'running' and not job.uploading and now - start >= self.config.ttl_seconds:
+            if job.state != 'running' and not job.uploading and not job.downloads and now - start >= self.config.ttl_seconds:
                 await self.cancel(job)
                 async with self.lock:
                     self.jobs.pop(job.id, None)
@@ -540,6 +541,30 @@ def file_hash(path):
         for chunk in iter(lambda: source.read(1024 * 1024), b''):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+class OutputDownload(StreamingResponse):
+    def __init__(self, job, artifact):
+        self.job = job
+        self.source = (job.root / artifact['path']).open('rb')
+        super().__init__(self.chunks(), media_type='application/octet-stream',
+                         headers={'Content-Length': str(artifact['size_bytes']), 'X-Office-SHA256': artifact['sha256']})
+        job.downloads += 1
+
+    def chunks(self):
+        # StreamingResponse iterates synchronous generators in the thread pool.
+        while not self.job.cancel.is_set():
+            chunk = self.source.read(256 * 1024)
+            if not chunk:
+                return
+            yield chunk
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self.source.close()
+            self.job.downloads -= 1
 
 
 def create_app(config=None, *, secret=None, runner=run_engine):
@@ -654,22 +679,10 @@ def create_app(config=None, *, secret=None, runner=run_engine):
         service = app.state.office
         job = service.owned(job_id, request.state.identity)
         artifact = next((o for o in job.outputs if o['id'] == output_id), None)
-        if job.state != 'succeeded' or artifact is None:
+        if (job.state != 'succeeded' or artifact is None or job.finished is None
+                or time.monotonic() - job.finished >= service.config.ttl_seconds):
             refused('OFFICE_OUTPUT_NOT_FOUND', 404)
-        source = (job.root / artifact['path']).open('rb')
-
-        async def chunks():
-            try:
-                while not job.cancel.is_set():
-                    chunk = source.read(65536)
-                    if not chunk:
-                        break
-                    yield chunk
-                    await asyncio.sleep(0)
-            finally:
-                source.close()
-        return StreamingResponse(chunks(), media_type='application/octet-stream',
-            headers={'Content-Length': str(artifact['size_bytes']), 'X-Office-SHA256': artifact['sha256']})
+        return OutputDownload(job, artifact)
 
     return app
 

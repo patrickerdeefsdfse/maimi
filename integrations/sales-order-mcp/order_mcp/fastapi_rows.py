@@ -31,6 +31,11 @@ def original_model(text):
     matches = set(MODEL_TOKEN.findall(str(text or "")))
     return matches.pop() if len(matches)==1 else None
 
+def model_in_ordered_item(value):
+    # A generic order-item column also carries customer parts such as CP-123.
+    # Only interpret a distinctive drive model (e.g. DEMO40002X-A) as a model.
+    return bool(MODEL_TOKEN.fullmatch(value) and re.search(r"[A-Za-z]\d+[A-Za-z]",value.split("-",1)[0]))
+
 def mapped_orders(rows):
     groups={}
     for index,row in enumerate(rows,1):
@@ -58,8 +63,8 @@ def mapped_orders(rows):
             model = original_model(text)
             if model:
                 values["specification"], labels["specification"] = model, "原文型号"
-            elif labels.get("customer_item")=="订购项目" and MODEL_TOKEN.fullmatch(values["customer_item"]):
-                values["specification"], labels["specification"] = values["customer_item"], labels["customer_item"]
+            elif labels.get("customer_item")=="订购项目" and model_in_ordered_item(values["customer_item"]):
+                values["specification"], labels["specification"] = values.pop("customer_item"), labels.pop("customer_item")
         internal = next((field(c) for c in INTERNAL_NUMBER_FIELDS if field(c)), None)
         if internal:
             order.evidence[f"lines.{position}.item_code"]=Evidence(source=INTERNAL_EVIDENCE,quote=internal,confidence=1)

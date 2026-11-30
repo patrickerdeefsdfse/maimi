@@ -23,8 +23,7 @@ select account_number,party_name from (
 ) where rownum<=96
 """
 
-ITEMS = """
-select item_code,customer_item,unit from (
+ITEM_ROWS = """
  select msi.segment1 item_code,mci.customer_item_number customer_item,msi.primary_uom_code unit,
         min(mcix.preference_number) preference
  from mtl_customer_items mci
@@ -32,15 +31,16 @@ select item_code,customer_item,unit from (
  join mtl_system_items_b msi on msi.inventory_item_id=mcix.inventory_item_id and msi.organization_id=82
  join hz_cust_accounts cust on cust.cust_account_id=mci.customer_id
  join hz_parties party on party.party_id=cust.party_id
- where cust.account_number=:account and mci.customer_item_number=:customer_item
+ where cust.account_number=:account and {item_filter}
    and cust.status='A' and party.status='A' and nvl(mci.inactive_flag,'N')='N'
    and mcix.master_organization_id=82 and nvl(mcix.inactive_flag,'N')='N' and msi.enabled_flag='Y'
    and (msi.start_date_active is null or msi.start_date_active<=sysdate)
    and (msi.end_date_active is null or msi.end_date_active>=trunc(sysdate))
  group by msi.segment1,mci.customer_item_number,msi.primary_uom_code
- order by preference nulls last,item_code
-) where rownum<=:max_rows
 """
+ITEM_ORDER = "preference nulls last,item_code"
+ITEMS = ("select item_code,customer_item,unit from (" + ITEM_ROWS.format(item_filter="mci.customer_item_number=:customer_item")
+         + f" order by {ITEM_ORDER}) where rownum<=:max_rows")
 
 ACTIVE_ITEM = """msi.organization_id=82 and msi.enabled_flag='Y'
  and (msi.start_date_active is null or msi.start_date_active<=sysdate)
@@ -60,10 +60,10 @@ select distinct msi.segment1 from mtl_customer_items ci
 INVENTORY_MODELS = f"""select distinct msi.segment1 from mtl_system_items_b msi
  where {ACTIVE_ITEM} and {MODEL_TOKEN_PREDICATE.format(field='msi.description')}"""
 
-HISTORY = """
-select unit_selling_price,booked_date,latest_pickup_date,order_quantity_uom,price_date from (
- select l.unit_selling_price,h.booked_date,d.latest_pickup_date,l.order_quantity_uom,
-        coalesce(d.latest_pickup_date,h.booked_date,h.ordered_date,h.creation_date) price_date
+HISTORY_ROWS = """
+ select msi.segment1 item_code,l.unit_selling_price,h.booked_date,d.latest_pickup_date,l.order_quantity_uom,
+        coalesce(d.latest_pickup_date,h.booked_date,h.ordered_date,h.creation_date) price_date,
+        h.header_id,l.line_id
  from hz_cust_accounts a join hz_parties p on p.party_id=a.party_id
  join oe_order_headers_all h on h.sold_to_org_id=a.cust_account_id
  join oe_order_lines_all l on l.header_id=h.header_id and l.org_id=h.org_id
@@ -74,15 +74,17 @@ select unit_selling_price,booked_date,latest_pickup_date,order_quantity_uom,pric
  where a.account_number=:account and p.party_name=:customer_name
    and exists (select 1 from xle_le_ou_ledger_v ou
                where ou.operating_unit_id=h.org_id and ou.legal_entity_name=:entity)
-   and h.transactional_curr_code=:currency and msi.segment1=:item
+   and h.transactional_curr_code=:currency and {item_filter}
    and l.ordered_quantity>0 and l.unit_selling_price>0 and nvl(l.cancelled_flag,'N')='N'
    and nvl(h.cancelled_flag,'N')='N' and nvl(l.line_category_code,'ORDER')='ORDER'
    and nvl(h.flow_status_code,'ENTERED')<>'CANCELLED' and nvl(l.flow_status_code,'ENTERED')<>'CANCELLED'
    and (:exclude_po is null or h.cust_po_number is null or h.cust_po_number<>:exclude_po)
    and (:unit is null or l.order_quantity_uom=:unit)
- order by price_date desc nulls last,h.header_id desc,l.line_id desc
-) where rownum=1
 """
+HISTORY_ORDER = "price_date desc nulls last,header_id desc,line_id desc"
+HISTORY_FIELDS = "unit_selling_price,booked_date,latest_pickup_date,order_quantity_uom,price_date"
+HISTORY = (f"select {HISTORY_FIELDS} from (" + HISTORY_ROWS.format(item_filter="msi.segment1=:item")
+           + f" order by {HISTORY_ORDER}) where rownum=1")
 
 USED_POS = """
 with customer as (select cust_account_id from hz_cust_accounts where account_number=:account)
@@ -245,6 +247,24 @@ class SalesReference:
         rows=self._read(ITEMS,dict(account=account,customer_item=item,max_rows=max(1,min(20,int(limit)))))
         return [dict(item_code=str(code),customer_item=str(ref),unit=unit) for code,ref,unit in rows]
 
+    def items_many(self,account_number,customer_items,*,limit=8):
+        account=_value(account_number,80)
+        items=sorted({part for raw in customer_items if (part:=_value(raw))})
+        if not items or not account:
+            return {}
+        if len(items)>64:
+            raise ValueError("单批客户料号超过查询上限。")
+        binds={f"part{i}":part for i,part in enumerate(items)}
+        params=",".join(":"+k for k in binds)
+        rows_sql=ITEM_ROWS.format(item_filter=f"mci.customer_item_number in ({params})")
+        sql=("select item_code,customer_item from (select r.*,row_number() over "
+             f"(partition by customer_item order by {ITEM_ORDER}) as item_rank from ({rows_sql}) r) "
+             "where item_rank<=:max_rows order by customer_item,item_rank")
+        grouped={}
+        for code,part in self._read(sql,binds|{"account":account,"max_rows":max(1,min(20,int(limit)))}):
+            grouped.setdefault(str(part),[]).append(str(code))
+        return grouped
+
     def inventory_code(self, code):
         code = _value(code, 80)
         rows = self._read(INTERNAL_ITEM, {"code":code.upper()}) if code else []
@@ -279,11 +299,11 @@ class SalesReference:
         _,order_type,ship_org_code=rows[0]
         return dict(order_type=order_type,ship_org_code=ship_org_code)
 
-    def price(self,account_number,customer_name,item_code,business_entity,currency,price_basis='unknown',*,unit=None,exclude_po=None):
+    def _price_context(self,account_number,customer_name,business_entity,currency,price_basis,unit,exclude_po):
         currency=_value(currency,12).upper()
         if currency in ('RMB','人民币'):
             currency='CNY'
-        binds=dict(account=_value(account_number,80),customer_name=_value(customer_name),item=_value(item_code),
+        binds=dict(account=_value(account_number,80),customer_name=_value(customer_name),
                    entity=_value(business_entity),currency=currency)
         if not all(binds.values()) or not re.fullmatch('[A-Z]{3}',currency):
             return None
@@ -296,14 +316,40 @@ class SalesReference:
         binds['unit']=_value(unit,25).upper() if unit is not None else None
         if unit is not None and not binds['unit']:
             return None
-        rows=self._read(HISTORY,binds)
-        if not rows:
-            return None
-        value,booked,pickup,uom,price_date=rows[0]
+        return binds,basis
+
+    @staticmethod
+    def _quote(row,basis,currency):
+        value,booked,pickup,uom,price_date=row
         return dict(price=str(value),price_basis=basis,currency=currency,unit=uom,
                     booked_date=booked.isoformat() if booked else None,latest_pickup_date=pickup.isoformat() if pickup else None,
                     price_date=price_date.isoformat() if price_date else None,
                     requires_confirmation=True)
+
+    def price(self,account_number,customer_name,item_code,business_entity,currency,price_basis='unknown',*,unit=None,exclude_po=None):
+        context=self._price_context(account_number,customer_name,business_entity,currency,price_basis,unit,exclude_po)
+        item=_value(item_code)
+        if not context or not item:
+            return None
+        binds,basis=context
+        rows=self._read(HISTORY,binds|{"item":item})
+        return self._quote(rows[0],basis,binds["currency"]) if rows else None
+
+    def prices(self,account_number,customer_name,items,business_entity,currency,price_basis='unknown',*,unit=None,exclude_po=None):
+        """Fetch the latest applicable row per material in one database round trip."""
+        context=self._price_context(account_number,customer_name,business_entity,currency,price_basis,unit,exclude_po)
+        codes=sorted({code for item in items if (code:=_value(item))})
+        if not context or not codes:
+            return {}
+        if len(codes)>64:
+            raise ValueError("单批物料超过查询上限。")
+        binds,basis=context
+        item_binds={f"item{i}":code for i,code in enumerate(codes)}
+        params=",".join(":"+k for k in item_binds)
+        rows_sql=HISTORY_ROWS.format(item_filter=f"msi.segment1 in ({params})")
+        sql=(f"select item_code,{HISTORY_FIELDS} from (select r.*,row_number() over "
+             f"(partition by item_code order by {HISTORY_ORDER}) as price_rank from ({rows_sql}) r) where price_rank=1")
+        return {str(item):self._quote(values,basis,binds["currency"]) for item,*values in self._read(sql,binds|item_binds)}
 
     def used_po_sequences(self,account_number,date_prefix,*,separator='',business_entity=None):
         account=_value(account_number,80)

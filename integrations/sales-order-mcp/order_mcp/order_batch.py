@@ -190,3 +190,21 @@ def finish(store,batch,skipped):
         # Retain compact receipts for retries; review drafts now own all source information.
         db.execute("UPDATE order_batch_inputs SET fragments='[]' WHERE employee=? AND conversation=? AND batch=?",scope)
         return value
+
+
+def batch_index(store, ids):
+    """Return scoped fields needed by the whole-batch table without doing ERP lookups."""
+    with store.connect() as db:
+        result = []
+        for rid in ids:
+            row = db.execute("""SELECT json_extract(r.data,'$.order.customer_po'),
+                    json_extract(r.data,'$.order.customer_name'),json_extract(r.data,'$.status'),
+                    (SELECT json_group_array(json_extract(o.value,'$.file_name'))
+                       FROM json_each(r.data,'$.originals') o)
+                FROM records r JOIN scopes s ON s.id=r.id
+                WHERE s.employee=? AND s.conversation=? AND r.id=?""", (*store.scope,rid)).fetchone()
+            if row is None:
+                raise ValueError("当前会话中没有这份订单。")
+            result.append({"order_id":rid, "customer_po":row[0] or "", "customer_name":row[1] or "",
+                           "status":row[2], "source_names":list(dict.fromkeys(json.loads(row[3])))})
+        return result

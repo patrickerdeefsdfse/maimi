@@ -1,12 +1,17 @@
 """Order result cards and the confirmed native attachment boundary."""
+import asyncio
 import base64
 import json
+import re
+from pathlib import PurePath
 from uuid import uuid4
 from .contracts import card, invoke_action, notice, table
 
 KEY = "sales-orders"
 REF = {"type":"string","maxLength":128}
 CHAT = {"type":"string","maxLength":2000}
+BATCH_WINDOW_SECONDS = 45
+ORDER_FILE_SUFFIXES = {".pdf",".docx",".xlsx",".xlsm",".png",".jpg",".jpeg",".webp",".gif",".bmp",".tif",".tiff"}
 REV = {"type":"integer","minimum":1}
 MULTILINE_NOTICE = "当前 Oracle 接口尚未启用多行建单。可继续复核、生成预览和下载 XML，启用后请重新预览确认。"
 REVIEW_HANDOFF = "请一次列出待补字段，直接回复用户并结束本轮。用户可稍后在原对话补充；收到回复后先 review 同一草稿，再按当前版本 revise。不要调用 ask_user_question 等交互工具挂起本轮。"
@@ -21,6 +26,9 @@ def tool(action, description, fields, required=None):
 
 TOOLS = [
     tool("status","核对销售订单接入状态、Oracle 测试或正式环境及配置缺项",{}),
+    tool("recognize_batch","识别本条消息所选原件，按单据内容整理到一个复核表",
+         {"batch_id":REF,"attachment_ids":{"type":"array","minItems":1,"maxItems":20,"items":REF},"chat_text":CHAT,
+          "start_only":{"type":"boolean"}}, ["batch_id"]),
     tool("stage_file","识别本条消息的一个原件并暂存提取结果",{"batch_id":REF,"index":{"type":"integer","minimum":0,"maximum":19},"count":{"type":"integer","minimum":1,"maximum":20},"attachment_id":REF,"chat_text":CHAT},["batch_id","index","count","attachment_id"]),
     tool("finish_batch","按单据整理已识别的附件，生成待员工复核的草稿",{"batch_id":REF,"skipped":{"type":"array","items":{"type":"integer","minimum":0,"maximum":19},"maxItems":20}},["batch_id"]),
     tool("recognize","使用已配置的识别服务提取本会话上传的图片、PDF 或 Excel。附件已识别时用 review 续办。缺少业务字段时，" + REVIEW_HANDOFF,
@@ -90,6 +98,7 @@ def order_editor(view, confirmation_error=None):
             if isinstance(codes, list):
                 options[key] = list(dict.fromkeys(code for code in codes if isinstance(code,str) and 0 < len(code) <= 240))[:20]
         editor["item_candidates"] = options
+    attach_candidate_prices(editor, view)
     if isinstance(view.get("customer_candidates"), list):
         editor["customer_candidates"] = [
             {"party_name": row["party_name"], "account_number": row["account_number"]}
@@ -149,6 +158,8 @@ async def invoke(svc, ctx, action, args):
     object_args(args,shape["properties"],shape["required"])
     if not svc.sales_orders:
         raise ProjectFailure(503,"project_order_mcp_not_configured")
+    if action == "recognize_batch":
+        return await recognize_batch(svc, ctx, args)
     if action in {"confirm_order","prepare","submit","recognize_test","recognize_production"} and ctx.source!="human":
         raise ProjectFailure(403,"project_human_authorization_required")
     if action == "revise" and isinstance(args.get("changes"),dict) and "line_layout" in args["changes"] and ctx.source != "human":
@@ -351,3 +362,204 @@ async def invoke(svc, ctx, action, args):
     if needs_correction or (action == "lookup_price" and not result.get("candidate") and not result.get("price_present")):
         value["next_step"] = REVIEW_HANDOFF
     return {**value,"order_result":result,"untrusted_external_content":True}
+
+
+async def map_order_files(values, operation):
+    """Two readers share the extraction service's two slots; all children stop on revocation."""
+    iterator = iter(enumerate(values))
+    results = [None] * len(values)
+
+    async def worker():
+        for index, item in iterator:
+            results[index] = await operation(index, item)
+
+    tasks = [asyncio.create_task(worker()) for _ in range(min(2, len(values)))]
+    try:
+        await asyncio.gather(*tasks)
+    finally:
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+    return results
+
+
+async def recognize_batch(svc, ctx, args):
+    from app.iam_oauth import IAMFailure
+    from app.sales_order_transport import OrderCallFailed
+    from .service import ProjectFailure
+    import httpx
+
+    batch = args.get("batch_id")
+    if (not isinstance(batch, str) or not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", batch)
+            or type(args.get("start_only",False)) is not bool):
+        raise ProjectFailure(400, "project_arguments_invalid")
+    key = "sales-batch:" + batch
+    saved = await svc.state.get(ctx, key)
+    ids = args.get("attachment_ids", saved.get("ids") if saved else None)
+    chat_text = args.get("chat_text", saved.get("chat_text","") if saved else "")
+    if (not isinstance(chat_text,str) or len(chat_text)>2000 or not isinstance(ids,list) or not 1 <= len(ids) <= 20
+            or any(not isinstance(ref, str) or not re.fullmatch(r"pjf_[A-Za-z0-9_-]{32}", ref) for ref in ids)
+            or saved and (ids != saved["ids"] or chat_text != saved["chat_text"])):
+        raise ProjectFailure(400,"project_arguments_invalid")
+    if not saved:
+        saved = {"ids":ids, "chat_text":chat_text, "names":[f"附件 {i+1}" for i in range(len(ids))],
+                 "next":0, "skipped":[]}
+        await svc.state.put(ctx,key,saved)
+    names = saved["names"]
+    skipped = saved["skipped"]
+    unsupported = saved.setdefault("unsupported",[])
+
+    def continuation():
+        resume = invoke_action("继续本批识别",KEY,"recognize_batch",{"batch_id":batch})
+        message = f"本批已处理 {saved['next']}/{len(ids)} 份附件，可从已保存的位置继续。"
+        result = card(KEY,uuid4().hex,"needs_input",message,actions=[resume])
+        return {"status":result["status"],"project_result":result,
+                "order_result":{"next_index":saved["next"]},"untrusted_external_content":True}
+
+    if args.get("start_only"):
+        return continuation()
+
+    async def stage(index, attachment_id):
+        await svc._authorize(ctx, KEY)
+        try:
+            file_record, origin = await svc.files.record(attachment_id)
+            if origin != "native_message":
+                raise ProjectFailure(400,"project_order_user_attachment_required")
+            names[index] = file_record.get("ref",{}).get("name") or names[index]
+            if PurePath(names[index]).suffix.casefold() not in ORDER_FILE_SUFFIXES:
+                unsupported.append(index)
+                return False
+            attached = await svc.files.read(ctx, attachment_id, 30 * 1024 * 1024)
+            names[index] = attached["name"]
+            staged = await svc.sales_orders("stage_file", {
+                "batch_id": batch, "index": index, "count":len(ids), "origin_id":attachment_id,
+                **({"chat_text":chat_text} if chat_text else {}),
+                "name": attached["name"], "data": base64.b64encode(attached["data"]).decode("ascii"),
+            })
+            if not isinstance(staged, dict) or staged.get("staged") is not True or staged.get("index") != index:
+                raise ProjectFailure(502, "project_order_result_invalid")
+            return True
+        except (IAMFailure, ProjectFailure) as exc:
+            if exc.code not in {"project_attachment_expired","project_attachment_not_found","project_attachment_too_large"}:
+                raise
+        except (OrderCallFailed, httpx.TransportError):
+            # A transport failure can arrive after the service staged this file.
+            # finish_batch consults the durable receipt and reports what is truly missing.
+            await svc._authorize(ctx, KEY)
+        return False
+
+    async def stage_slot(offset, index):
+        try:
+            async with asyncio.timeout(550):
+                return await stage(index, ids[index])
+        except TimeoutError:
+            await svc._authorize(ctx, KEY)
+            return False
+
+    # Every service job has its own signed 650-second lifetime. Preserve completed
+    # pairs before taking on more work; a slow pair can consume up to 550 seconds.
+    deadline = asyncio.get_running_loop().time() + BATCH_WINDOW_SECONDS
+    for start in range(saved["next"], len(ids), 2):
+        indices = list(range(start,min(start+2,len(ids))))
+        outcomes = await map_order_files(indices, stage_slot)
+        skipped.extend(i for i, ok in zip(indices,outcomes) if not ok)
+        saved["next"] = indices[-1] + 1
+        await svc.state.put(ctx,key,saved)
+        if asyncio.get_running_loop().time() >= deadline:
+            return continuation()
+    await svc._authorize(ctx, KEY)
+    if len(unsupported)==len(ids):
+        receipt = {"orders":[],"order_ids":[],"missing_indices":sorted(unsupported)}
+    else:
+        receipt = await svc.sales_orders("finish_batch", {"batch_id":batch, "skipped":skipped, "include_index":True})
+    rows = receipt.get("orders")
+    missing = receipt.get("missing_indices")
+    if (not isinstance(rows,list) or any(not isinstance(r,dict) or not isinstance(r.get("order_id"),str)
+            or not re.fullmatch(r"[a-f0-9]{32}",r["order_id"]) for r in rows)
+            or [r["order_id"] for r in rows] != receipt.get("order_ids")
+            or not isinstance(missing,list) or any(type(i) is not int or i not in skipped for i in missing)):
+        raise ProjectFailure(502,"project_order_result_invalid")
+
+    async def detail(index, row):
+        await svc._authorize(ctx, KEY)
+        if row["status"] not in {"prepared","review"}:
+            return None
+        try:
+            async with asyncio.timeout(30):
+                view = await svc.sales_orders("review", {"order_id":row["order_id"]})
+        except (OrderCallFailed, httpx.TransportError, TimeoutError):
+            await svc._authorize(ctx, KEY)
+            return None
+        if view.get("id") != row["order_id"]:
+            raise ProjectFailure(502,"project_order_result_invalid")
+        if view.get("status") not in {"prepared","review"}:
+            return None
+        editor = order_editor(view)
+        editor["source_names"] = view.get("source_names") or row["source_names"]
+        editor["warnings"] = view.get("warnings",[])
+        row.update(customer_po=editor["header"].get("customer_po") or row["customer_po"],
+                   customer_name=editor["header"].get("customer_name") or row["customer_name"],
+                   can_prepare=editor["can_prepare"])
+        return editor
+
+    # Preserve every order in the index. Expand common cases immediately. Other
+    # rows can be opened through the existing scoped 'review' action on selection.
+    initial = await map_order_files(rows[:4], detail)
+    editors, actions = [], []
+    used = len(json.dumps(rows, ensure_ascii=False).encode())
+    for index, row in enumerate(rows):
+        editor = initial[index] if index < len(initial) else None
+        size = len(json.dumps(editor, ensure_ascii=False).encode()) if editor else 0
+        if editor and used + size < 550000:
+            editors.append(editor)
+            used += size
+            actions.append(invoke_action("确认创建 Oracle 订单",KEY,"confirm_order",
+                           {"order_id":row["order_id"],"revision":editor["revision"]}))
+        else:
+            if row["status"] in {"review","prepared"}:
+                row["status"] = "review_deferred"
+            actions.append(invoke_action("查看订单",KEY,"review",{"order_id":row["order_id"]}))
+
+    failures = [{"index":i,"name":names[i],"stage":"unsupported" if i in unsupported else "recognition"}
+                for i in missing]
+    summary = f"{len(rows)} 张订单待复核" if rows else "本批附件未能识别。"
+    result = card(KEY, uuid4().hex, "needs_input" if rows else "failed", summary, actions=actions)
+    result.update(order_editors=editors, sales_batch_rows=rows, sales_batch_failures=failures,
+                  sales_order_refs=[row["order_id"] for row in rows])
+    if len(json.dumps(result, ensure_ascii=False).encode()) > 950000:
+        raise ProjectFailure(413,"project_order_split_required")
+    # The durable project job is the source of truth for this batch. Storing a
+    # second copy inside the session's twelve-card cache would exhaust its quota.
+    await svc._authorize(ctx, KEY)
+    return {"status":result["status"],"project_result":result,
+            "order_result":{"order_ids":receipt["order_ids"],"missing_indices":missing},
+            "untrusted_external_content":True}
+
+
+
+def attach_candidate_prices(editor, view):
+    raw = view.get("item_price_options")
+    if not isinstance(raw, dict):
+        return
+    prices = {}
+    for key, codes in editor.get("item_candidates", {}).items():
+        choices = raw.get(key)
+        if not isinstance(choices, dict):
+            continue
+        row = {}
+        for code in codes:
+            quote = choices.get(code)
+            if not isinstance(quote, dict):
+                continue
+            status = quote.get("status")
+            if status in ("needs_context", "not_found", "unavailable"):
+                row[code] = {"status": status}
+            elif status == "found" and quote.get("price_basis") in ("inclusive", "exclusive", "unknown"):
+                value = str(quote.get("unit_price", ""))
+                if len(value) <= 80 and re.fullmatch(r"[0-9]+(?:\.[0-9]+)?(?:[Ee][+-]?[0-9]{1,3})?", value):
+                    row[code] = {"status": status, "unit_price": value, "price_basis": quote["price_basis"]}
+        if row:
+            prices[key] = row
+    if prices:
+        editor["item_price_options"] = prices

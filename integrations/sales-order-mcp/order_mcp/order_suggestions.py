@@ -133,14 +133,15 @@ def reset_reference_values(record, changed):
             defaults.pop("order_type",None)
             record["provenance"].pop("order_type",None)
     who = bool({"customer_name","account_number"} & changed)
-    price_context = who or bool({"business_entity","currency"} & changed)
+    price_context = who or bool({"business_entity","currency","customer_po"} & changed)
     for path, info in list(defaults.items()):
         if not info.get("reference") or path in changed:
             continue
         parts=path.split(".")
         if len(parts)==3:
             base=".".join(parts[:2])+"."
-            inputs_changed=bool({base+"customer_item",base+"specification"} & changed)
+            current=order["lines"][int(parts[1])]
+            inputs_changed=(base+"customer_item" in changed or (base+"specification" in changed and not current.get("customer_item")))
             line_changed=inputs_changed or bool({base+"item_code",base+"unit",base+"price_basis"} & changed)
             invalid = (parts[-1]=="item_code" and (who or inputs_changed)) or (parts[-1] in {"unit_price","price_basis"} and (price_context or line_changed))
             target=order["lines"][int(parts[1])]
@@ -151,11 +152,22 @@ def reset_reference_values(record, changed):
             target[parts[-1]]=info.get("previous")
             defaults.pop(path)
             record["provenance"].pop(path,None)
+            if info.get("previous_default"):
+                defaults[path]=info["previous_default"]
+            if info.get("previous_source"):
+                record["provenance"][path]=info["previous_source"]
     if who:
         record.pop("customer_candidates",None)
+    for path in list(record.get("item_candidates",{})):
+        base=path.rsplit(".",1)[0]+"."
+        if who or {base+"customer_item",base+"specification"}.intersection(changed):
+            record["item_candidates"].pop(path,None)
+            record.get("item_match_issues",{}).pop(path,None)
 
 def enrich(service, record, edits=()):
     """Suggest within one draft; a reference outage must still leave an editable review."""
+    record["item_price_options"]={}
+    record["price_lookup_notes"]={}
     if service.reference is None:
         return
     try:
@@ -214,6 +226,8 @@ def customer_reference(ref, record, changes):
 def history_basis(record, index, value):
     # A display default for an absent source tax basis cannot certify the basis of a historical price.
     default=record.get("business_defaults",{}).get(f"lines.{index}.price_basis",{})
+    if default.get("previous_default") and default.get("reference"):
+        return "unknown"
     return "unknown" if default and not default.get("reference") else value or "unknown"
 
 def refresh_item_roles(record):
@@ -225,6 +239,15 @@ def refresh_item_roles(record):
         base = f"lines.{index}."
         path = base+"item_code"
         source = provenance.get(path,"")
+        customer_path=base+"customer_item"
+        if (line.get("customer_item") and line["customer_item"]==line.get("specification")
+                and provenance.get(customer_path,"").endswith("「订购项目」")
+                and provenance.get(base+"specification")==provenance[customer_path]):
+            from .fastapi_rows import model_in_ordered_item
+            if model_in_ordered_item(line["customer_item"]):
+                line["customer_item"]=None
+                provenance.pop(customer_path)
+                revised=True
         if source.startswith("FastAPI 结果") and "「订购项目」" in source and line.get("item_code"):
             if not line.get("customer_item"):
                 line["customer_item"]=line["item_code"]
@@ -246,7 +269,7 @@ def refresh_item_roles(record):
             revised=True
     return revised
 
-def resolve_line_item(ref,record,index,account,changes,suggest):
+def resolve_line_item(ref,record,index,account,changes,suggest,by_part=None):
     from .fastapi_rows import INTERNAL_EVIDENCE, original_model
     order=record["order"]
     line=order["lines"][index]
@@ -255,63 +278,81 @@ def resolve_line_item(ref,record,index,account,changes,suggest):
     options=record.setdefault("item_candidates",{})
     reasons=record.setdefault("item_match_issues",{})
     reasons.pop(path,None)
-    if path in changes or str(record["provenance"].get(path,"")).startswith("人工复核"):
-        return
+    manual=path in changes or str(record["provenance"].get(path,"")).startswith("人工复核")
     options.pop(path,None)
     # A verified local mapping counts as evidence, just like the live ERP cross reference.
     previous_source=record["provenance"].get(path,"")
     if line.get("item_code") and not previous_source and not (line.get("customer_item") or line.get("specification")):
         return
-    hints=[]
+    candidates=[]
+    source=""
     explicit=order.get("evidence",{}).get(path,{})
     internal=explicit.get("quote") if explicit.get("source")==INTERNAL_EVIDENCE else None
-    if internal:
-        match=ref.inventory_code(internal)
-        if match:
-            hints.append(("原件明示的麦米料号经 Oracle 组织 82 核实",[match]))
-        else:
-            reasons[path]="原件标注的麦米料号未在 Oracle 主组织查到，请核对。"
-    if line.get("customer_item") and account:
-        matches=ref.items(account,line["customer_item"],order.get("business_entity") or "")
-        if matches:
-            hints.append(("Oracle 当前客户的客户料号对应",[m["item_code"] for m in matches]))
-    if line.get("item_code") and previous_source=="客户账号 + 客户物料号唯一精确匹配":
-        hints.append(("客户对照表已核实的内部料号",[line["item_code"]]))
-    if line.get("specification"):
+    if line.get("customer_item"):
+        source="Oracle 当前客户的客户料号对应"
+        if account:
+            if by_part is None:
+                matches=ref.items(account,line["customer_item"],order.get("business_entity") or "")
+                candidates=[m["item_code"] for m in matches]
+            else:
+                result=by_part.get(line["customer_item"],[])
+                if result is None:
+                    reasons[path]="客户料号对应查询暂未完成，请核对后重试或手动填写内部编码。"
+                candidates=result or []
+            if not candidates and line.get("item_code") and previous_source=="客户账号 + 客户物料号唯一精确匹配":
+                candidates=[line["item_code"]]
+                reasons.pop(path,None)
+                source="客户对照表已核实的内部料号"
+        if not candidates and path not in reasons:
+            reasons[path]=("该客户料号没有查到有效的对应物料，请核对客户料号或手动填写内部编码。" if account
+                           else "请先确认客户账号，再按该客户料号查询对应的物料编码。")
+    elif line.get("specification"):
+        source="Oracle 型号匹配"
         codes=ref.items_by_model(account,line["specification"])
         token=original_model(line["specification"])
         if not codes and token and token!=line["specification"]:
             codes=ref.items_by_model(account,token)
-        if codes:
-            hints.append(("Oracle 型号匹配",codes))
-    if not hints:
+        candidates=codes or []
+    elif internal:
+        source="原件明示的麦米料号经 Oracle 组织 82 核实"
+        match=ref.inventory_code(internal)
+        if match:
+            candidates=[match]
+        else:
+            reasons[path]="原件标注的麦米料号未在 Oracle 主组织查到，请核对。"
+    else:
         return
-    candidates=sorted({v for _,codes in hints for v in codes})
-    same=set.intersection(*(set(codes) for _,codes in hints))
-    # If both sources were truncated, do not assume a one-code overlap proves uniqueness.
-    unique = len(same)==1 and (any(len(codes)==1 for _,codes in hints) or all(len(codes)<8 for _,codes in hints))
-    if unique and path not in reasons:
-        code=next(iter(same))
-        suggest(line,"item_code",path,code,"、".join(src for src,_ in hints)+"，请复核。")
+    candidates=list(dict.fromkeys(candidates))
+    if manual:
+        if len(candidates)>1 or (candidates and line.get("item_code") not in candidates):
+            options[path]=candidates
+        reasons.pop(path,None)
         return
-    options[path]=candidates
-    if path not in reasons:
-        reasons[path]=("客户料号、型号或原件标注的内部料号指向不同物料，请选择。" if not same
-                       else "匹配到多个物料编码，请按实际规格选择后确认。")
+    if len(candidates)==1:
+        suggest(line,"item_code",path,candidates[0],source+"，请复核。")
+        return
+    if candidates:
+        options[path]=candidates
+        reasons[path]="匹配到多个物料编码，请按实际规格选择后确认。"
     line["item_code"]=None
     record["provenance"].pop(path,None)
     record.get("business_defaults",{}).pop(path,None)
 
 def _fill_reference(service,ref,record,changes):
     order=record["order"]
-    notes=record["price_lookup_notes"]={}
     def suggest(target,field,path,value,reason):
         if value is None or path in changes or path in record.get("header_conflicts",{}):
             return
         if str(record["provenance"].get(path,"")).startswith("人工复核") or target.get(field)==value:
             return
         previous=target.get(field)
-        record.setdefault("business_defaults",{})[path]={"value":value,"previous":previous,"reason":reason,"reference":True}
+        defaults=record.setdefault("business_defaults",{})
+        info={"value":value,"previous":previous,"reason":reason,"reference":True}
+        if path in defaults:
+            info["previous_default"]=defaults[path]
+        if path in record["provenance"]:
+            info["previous_source"]=record["provenance"][path]
+        defaults[path]=info
         target[field]=value
         record["provenance"][path]=reason
     if ref is not None:
@@ -323,6 +364,7 @@ def _fill_reference(service,ref,record,changes):
         if hit is None:
             for index in range(len(order["lines"])):
                 resolve_line_item(ref,record,index,None,changes,suggest)
+            _line_prices(ref,record,None,suggest)
             return
         suggest(order,"customer_name","customer_name",hit["name"],"Oracle 客户名称候选，请核对名称和账号。")
         suggest(order,"account_number","account_number",hit["account_number"],"Oracle 客户名称对应的账号，请核对。")
@@ -334,24 +376,80 @@ def _fill_reference(service,ref,record,changes):
             occupied=ref.used_po_sequences(account,day)
             number=service.store.reserve_po(record["id"],account,day,occupied)
             suggest(order,"customer_po","customer_po",number,"原件无采购单号，按客户账号和北京时间当天流水预留。")
+        by_part=None
+        parts=list(dict.fromkeys(line["customer_item"] for line in order["lines"] if line.get("customer_item")))
+        if len(parts)>1 and callable(getattr(type(ref),"items_many",None)):
+            by_part={}
+            for offset in range(0,len(parts),64):
+                batch=parts[offset:offset+64]
+                try:
+                    by_part.update(ref.items_many(account,batch))
+                except Exception:
+                    by_part.update((part,None) for part in batch)
         for index,line in enumerate(order["lines"]):
-            base=f"lines.{index}."
-            resolve_line_item(ref,record,index,account,changes,suggest)
-            if line.get("unit_price") is not None or not all((line.get("item_code"),order.get("business_entity"),order.get("customer_name"),order.get("currency"))):
-                continue
-            basis=history_basis(record,index,line.get("price_basis"))
+            resolve_line_item(ref,record,index,account,changes,suggest,by_part)
+        _line_prices(ref,record,account,suggest)
+
+def _line_prices(ref,record,account,suggest):
+    order=record["order"]
+    options=record["item_price_options"]
+    notes=record["price_lookup_notes"]
+    defaults=record.get("business_defaults",{})
+    has_context=all((account,order.get("customer_name"),order.get("business_entity"),order.get("currency")))
+    groups={}
+    for index,line in enumerate(order["lines"]):
+        base=f"lines.{index}."
+        applied=defaults.get(base+"unit_price",{}).get("reference")
+        # An identified source price, including zero, or an employee override always wins.
+        if line.get("unit_price") is not None and not applied:
+            continue
+        candidates=record.get("item_candidates",{}).get(base+"item_code",[])
+        selected=line.get("item_code")
+        codes=list(candidates)
+        if selected and not applied and selected not in codes:
+            codes.append(selected)
+        if not codes:
+            continue
+        if candidates:
+            options[base+"item_code"]={code:{"status":"needs_context"} for code in candidates}
+        if not has_context:
+            continue
+        group=groups.setdefault((line.get("unit"),history_basis(record,index,line.get("price_basis"))),{})
+        for code in codes:
+            group.setdefault(code,[]).append((index,code in candidates))
+    for (unit,basis),by_code in groups.items():
+        codes=list(by_code)
+        for offset in range(0,len(codes),64):
+            batch=codes[offset:offset+64]
             try:
-                hit=ref.price(account,order["customer_name"],line["item_code"],order["business_entity"],order["currency"],
-                              basis,unit=line.get("unit"),exclude_po=order.get("customer_po"))
+                context=(order["business_entity"],order["currency"],basis)
+                scope={"unit":unit,"exclude_po":order.get("customer_po")}
+                if callable(getattr(type(ref),"prices",None)):
+                    prices=ref.prices(account,order["customer_name"],batch,*context,**scope)
+                else:
+                    prices={code:ref.price(account,order["customer_name"],code,*context,**scope) for code in batch}
+                missing="not_found"
             except Exception:
-                notes[base+"unit_price"]="历史单价查询暂未完成，请重试查询或填写单价。"
-                continue
-            if hit:
-                date=str(hit.get("price_date") or "")[:10]
-                method="发货" if hit.get("latest_pickup_date") else "订单"
-                reason=f"同客户、主体、料号和币种最近的历史单价（{method}{date}），请复核税价口径。"
-                suggest(line,"unit_price",base+"unit_price",str(hit["price"]),reason)
-                if hit.get("price_basis") in {"inclusive","exclusive"}:
-                    suggest(line,"price_basis",base+"price_basis",hit["price_basis"],reason)
-            else:
-                notes[base+"unit_price"]="未查到同客户、主体、料号和币种的适用历史单价，请填写。"
+                prices={}
+                missing="unavailable"
+            for code in batch:
+                hit=prices.get(code)
+                status=({"status":"found","unit_price":str(hit["price"]),"price_basis":hit.get("price_basis") or "unknown"}
+                        if hit else {"status":missing})
+                for index,is_option in by_code[code]:
+                    base=f"lines.{index}."
+                    line=order["lines"][index]
+                    if is_option:
+                        options[base+"item_code"][code]=status
+                    if code!=line.get("item_code") or line.get("unit_price") is not None:
+                        continue
+                    if not hit:
+                        notes[base+"unit_price"]=("历史单价查询暂未完成，请重试查询或填写单价。" if missing=="unavailable"
+                                                 else "未查到同客户、主体、料号和币种的适用历史单价，请填写。")
+                        continue
+                    date=str(hit.get("price_date") or "")[:10]
+                    method="发货" if hit.get("latest_pickup_date") else "订单"
+                    reason=f"同客户、主体、料号和币种最近的历史单价（{method}{date}），请复核税价口径。"
+                    suggest(line,"unit_price",base+"unit_price",str(hit["price"]),reason)
+                    if hit.get("price_basis") in {"inclusive","exclusive"}:
+                        suggest(line,"price_basis",base+"price_basis",hit["price_basis"],reason)

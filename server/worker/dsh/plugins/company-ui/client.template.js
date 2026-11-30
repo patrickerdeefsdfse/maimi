@@ -808,7 +808,15 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
     },[trackingKey,pending]);
     useEffect(()=>{
       let alive=true,timer;const controller=new AbortController();
-      const load=extra=>request(endpoint(extra),undefined,false,{signal:controller.signal,timeoutMs:15000});
+      const load=async extra=>{
+        const sales=expectedConnector==='sales-orders';
+        const options={signal:controller.signal,timeoutMs:sales?45000:15000};
+        try{return await request(endpoint(extra),undefined,false,options);}
+        catch(error){
+          if(!sales||controller.signal.aborted||!['project_request_timeout','project_connection_failed'].includes(error?.code))throw error;
+          return request(endpoint(extra),undefined,false,options);
+        }
+      };
       const refresh=async()=>{
         let again=!!pending&&!pending.paused;
         try{
@@ -1434,26 +1442,56 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
       return byPath;
     },[editor.issues]);
     const defaults=editor.business_defaults||editor.defaults||{};
+    const quoteHeaderChanged=['customer_name','account_number','business_entity','currency','customer_po']
+      .some(field=>own(changes,'header.'+field));
+    function selectedQuote(row){
+      if(!row||row.source==null||own(changes,row.key+'.unit_price'))return null;
+      const path='lines.'+row.source+'.item_code';
+      const options=editor.item_price_options?.[path];
+      if(!options)return null;
+      const itemKey=row.key+'.item_code';
+      const code=own(changes,itemKey)?changes[itemKey]:plain(lines[row.source].item_code);
+      if(!code)return null;
+      if(quoteHeaderChanged||['unit','price_basis','customer_item','specification'].some(k=>own(changes,row.key+'.'+k))){
+        return {status:'needs_context'};
+      }
+      if(!own(changes,itemKey))return null;
+      return own(options,code)?options[code]:{status:'needs_context'};
+    }
+    const quoteHints={found:'已填入该料号的客户最近历史价。',not_found:'没有符合当前条件的历史价，请填写单价。',
+      unavailable:'历史价查询暂未完成，可填写单价或重新读取草稿。',needs_context:'请核对当前物料和取价条件。'};
     const cell=(field,label,row=null,displayIndex=null)=>{
       const local=row?row.key+'.'+field:'header.'+field;
       const src=row?(row.source==null?null:'lines.'+row.source+'.'+field):field;
       const base=plain(row?(row.source==null?null:lines[row.source][field]):header[field]);
-      const value=own(changes,local)?changes[local]:base;
+      const quote=row&&['unit_price','price_basis'].includes(field)?selectedQuote(row):null;
+      const quoted=quote?.status==='found';
+      const quotedValue=field==='unit_price'?(quoted?plain(quote.unit_price):''):(quoted&&quote.price_basis!=='unknown'?plain(quote.price_basis):base);
+      const value=own(changes,local)?changes[local]:quote?quotedValue:base;
       const issue=src===null?[]:(indexed.get(src)||[]);
       const rule=src!==null&&own(defaults,src)?defaults[src]:null;
       const confidence=src!==null?editor.confidence?.[src]:null;
       const required=row?['item_code','quantity','unit_price','request_date'].includes(field):['business_entity','customer_name','customer_po','currency','account_number'].includes(field);
       const modified=own(changes,local),absent=value.trim()==='';
       const recheck=customerChanged&&row&&['item_code','unit_price'].includes(field);
-      const flag=recheck?'待核':modified?'已修改':(absent&&(required||issue.some(x=>x.code==='required')))?'待补':
+      const flag=field==='unit_price'&&quote?(quoted?'规则默认':absent?'待补':'待核'):recheck?'待核':modified?'已修改':(absent&&(required||issue.some(x=>x.code==='required')))?'待补':
         issue.some(x=>x.severity==='error')?'待核':rule?'规则默认':
         issue.length||typeof confidence==='number'&&confidence<0.8||value==='unknown'?'待核':absent?'选填':'原值';
       const [color,background]=flagTone[flag];
       const observation=src!==null?editor.observations?.[src]:null;
-      const description=[recheck?'更换客户后将重新核对料号和价格。':'',modified?'保存前：'+(base||'空'):'',rule?((rule.previous!=null?'原值：'+plain(rule.previous)+'。':'')+plain(rule.reason||'按业务规则填入')):'',
+      const description=quote&&field==='unit_price'?(quoteHints[quote.status]+(quoted&&quote.price_basis==='unknown'?' 历史价的含税口径待核对。':'')):[recheck?'更换客户后将重新核对料号和价格。':'',modified?'保存前：'+(base||'空'):'',rule?((rule.previous!=null?'原值：'+plain(rule.previous)+'。':'')+plain(rule.reason||'按业务规则填入')):'',
         observation?'原识别：'+text(observation,300):'',...issue.map(x=>text(x.message,260))].filter(Boolean).join(' ');
       const name=(row?'第 '+(displayIndex+1)+' 行 ':'')+label;
-      const props={'aria-label':name,'aria-required':required,value,disabled:inactive,onChange:e=>bind(local,e.target.value,base),
+      const props={'aria-label':name,'aria-required':required,value,disabled:inactive,onChange:e=>{
+        const inputValue=e.target.value;
+        if(field==='unit_price'&&row&&(quote||own(changes,row.key+'.item_code'))){
+          setChanges(old=>{
+            const next={...old,[local]:inputValue}, basis=row.key+'.price_basis';
+            if(quoted&&['inclusive','exclusive'].includes(quote.price_basis)&&!own(old,basis))next[basis]=quote.price_basis;
+            return next;
+          });setNotice('');
+        }else bind(local,inputValue,base);
+      },
         style:{...control,width:'100%',minWidth:0,boxSizing:'border-box',borderRadius:5,background:'var(--dsw-alias-bg-base,#fff)',padding:'5px 7px',cursor:inactive?'default':'text'}};
       const input=(extra={})=>h('input',{...props,type:'text',inputMode:numericFields.has(field)?'decimal':undefined,maxLength:500,autoComplete:'off',spellCheck:false,
         placeholder:['request_date','order_date'].includes(field)?'YYYY-MM-DD':undefined,...extra});
@@ -1518,7 +1556,17 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
     const submit=actions.find(a=>a?.kind==='invoke'&&a.connector==='sales-orders'&&a.action==='submit'&&a.arguments?.order_id===id&&a.arguments.revision===revision);
     const canConfirm=actions.some(a=>a?.kind==='invoke'&&a.connector==='sales-orders'&&a.action==='confirm_order'&&a.arguments?.order_id===id&&a.arguments.revision===revision)
       || (initialReview&&!submit);
-    const confirmOrder=()=>invoke('confirm_order',{order_id:id,revision,...(dirty?{changes:buildChanges()}:{})});
+    const confirmOrder=()=>{
+      const updated=buildChanges(),shown={};
+      if(!changedLayout){
+        for(const row of layout){
+          const key=row.key+'.item_code';
+          if(own(changes,key)&&selectedQuote(row)?.status==='found')shown['lines.'+row.source+'.item_code']=changes[key];
+        }
+      }
+      if(Object.keys(shown).length)updated.shown_item_prices=shown;
+      return invoke('confirm_order',{order_id:id,revision,...(dirty?{changes:updated}:{})});
+    };
     const shown=extra?itemFields:itemFields.slice(0,8);
     const stop=e=>e.stopPropagation();
     return h('section',{'data-megmeet-sales-editor':id,'aria-label':'销售订单复核表',contentEditable:false,onKeyDown:stop,onKeyUp:stop,onPaste:stop,
@@ -1557,6 +1605,7 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
 
   function ProjectCard({card,sessionId,onRefresh,historyJobId,parentJobId,readOnly=false,pendingOperation=false,activeOrders=null}){
     const [busy,setBusy]=useState(false),[error,setError]=useState(''),[form,setForm]=useState(null);
+    const [selectedOrder,selectOrder]=useState(null),[openedOrders,setOpenedOrders]=useState(()=>new Set());
     const dirtyOrders=useRef(new Set());
     const dirty=(id,flag)=>{if(flag)dirtyOrders.current.add(id);else dirtyOrders.current.delete(id);};
     if(!safeCard(card))return null;
@@ -1566,7 +1615,13 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
     const editorIds=new Set(editors.map(e=>e.order_id));
     const allActions=Array.isArray(card.actions)?card.actions:[];
     const editable=id=>!pendingOperation&&(activeOrders instanceof Set?activeOrders.has(id):!readOnly);
+    const batchRows=card.connector==='sales-orders'&&Array.isArray(card.sales_batch_rows)?card.sales_batch_rows.filter(row=>opaque(row?.order_id)):[];
+    const batchFailures=card.connector==='sales-orders'&&Array.isArray(card.sales_batch_failures)?card.sales_batch_failures:[];
+    const batch=!!(batchRows.length||batchFailures.length);
+    const selected=editors.some(e=>e.order_id===selectedOrder)?selectedOrder:editors[0]?.order_id;
+    const reviewAction=id=>allActions.find(a=>a?.kind==='invoke'&&a.connector==='sales-orders'&&a.action==='review'&&a.arguments?.order_id===id);
     const availableActions=allActions.filter(a=>{
+      if(batch&&a?.action==='review'&&batchRows.some(row=>row.order_id===a.arguments?.order_id))return false;
       if(card.connector==='sales-order-approval'){
         if(a?.kind!=='invoke'||a.connector!==card.connector)return false;
         if(a.action==='approve')return card.approval_stage==='detail'&&opaque(a.arguments?.review_id)&&Object.keys(a.arguments).length===1;
@@ -1574,7 +1629,10 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
       }
       return !(editorIds.has(a?.arguments?.order_id)&&['prepare','submit','confirm_order'].includes(a?.action));
     });
-    const run=async action=>{if(busy||readOnly)return;if(dirtyOrders.current.has(action.arguments?.order_id)){setError('请先保存或撤销本次更正。');return;}setBusy(true);setError('');try{const result=await handlers.invoke({sessionId,cardId:card.id,connector:card.connector,action:action.action,arguments:action.arguments||{},parentJobId});await onRefresh?.(result);}catch(error){setError(failureText(error));}finally{setBusy(false);}};
+    const run=async action=>{
+      const rowId=action.arguments?.order_id;
+      const batchRead=!!rowId&&action===reviewAction(rowId)&&batchRows.some(row=>row.order_id===rowId)&&editable(rowId);
+      if(busy||(readOnly&&!batchRead))return;if(dirtyOrders.current.has(action.arguments?.order_id)){setError('请先保存或撤销本次更正。');return;}setBusy(true);setError('');try{const result=await handlers.invoke({sessionId,cardId:card.id,connector:card.connector,action:action.action,arguments:action.arguments||{},parentJobId});await onRefresh?.(result);}catch(error){setError(failureText(error));}finally{setBusy(false);}};
     const download=async artifact=>{if(busy)return;setBusy(true);setError('');try{await handlers.download({sessionId,cardId:card.id,connector:card.connector,attachmentId:artifact.attachment_id,name:artifact.name});}catch{setError('下载未完成，请稍后重试。');}finally{setBusy(false);}};
     const artifacts=(Array.isArray(card.artifacts)?card.artifacts:[]).filter(item=>item&&opaque(item.attachment_id));
     const isZip=item=>item.media_type==='application/zip'||/\.zip$/i.test(item.name||'');
@@ -1589,7 +1647,27 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
     return h('article',{'data-megmeet-project-result':card.connector,'data-megmeet-result-job':historyJobId,style:{padding:16,margin:'0 0 12px',border:'1px solid var(--dsw-alias-border-l2,#dfe7de)',borderRadius:16,background:'var(--dsw-alias-bg-base,#fffefb)',color:'var(--dsw-alias-label-primary,#273c38)',fontFamily:'inherit',fontSize:13}},
       !reviewOnly?h('header',{style:{display:'flex',alignItems:'center',gap:9}},h('strong',{style:{fontWeight:600}},text(card.title,100)),h('span',{style:{...tone,fontSize:10,padding:'2px 7px',background:'var(--dsw-alias-interactive-bg-hover,#f2f5ef)',borderRadius:6}},({needs_input:'等待补充',running:'处理中',completed:'已完成',failed:'未完成'})[card.status])):null,
       !reviewOnly?h('p',{style:{lineHeight:1.6,whiteSpace:'pre-wrap',margin:'10px 0'}},brief):null,
-      ...editors.map(e=>h(SalesEditor,{key:sessionId+':'+e.order_id+':'+e.revision,editor:e,card,sessionId,parentJobId,actions:allActions,onRefresh,onDirty:dirty,readOnly:!editable(e.order_id),superseded:activeOrders instanceof Set&&!activeOrders.has(e.order_id)})),
+      batch?h('div',{style:{overflowX:'auto',margin:'8px 0 12px'}},
+        h('table',{'aria-label':'本批订单复核清单',style:{width:'100%',borderCollapse:'collapse',textAlign:'left'}},
+          h('thead',null,h('tr',null,...['客户采购单号','客户','来源文件','状态','复核'].map(s=>h('th',{key:s,scope:'col',style:{padding:'6px 8px',whiteSpace:'nowrap'}},s)))),
+          h('tbody',null,...batchRows.map(row=>{
+            const detail=editors.find(e=>e.order_id===row.order_id),action=reviewAction(row.order_id);
+            const sources=Array.isArray(row.source_names)?row.source_names:[];
+            const status=({review_deferred:'可按单查看',submitted:'已建单',approved:'已审核',archived:'已归档',prepared:'待确认'})[row.status]
+              ||(row.can_prepare===false?'待补充':'待复核');
+            const cellStyle={padding:'6px 8px',borderTop:'1px solid var(--dsw-alias-border-l2,#dde5df)',overflowWrap:'anywhere'};
+            return h('tr',{key:row.order_id},...[row.customer_po||'待补单号',row.customer_name||'待补客户',sources.join('、')||'—',status]
+              .map((v,i)=>h('td',{key:i,style:cellStyle},v)),
+              h('td',{style:cellStyle},h('button',{type:'button',className:'mm-soft-button',disabled:busy||(!detail&&(!action||!editable(row.order_id))),
+                'aria-pressed':selected===row.order_id,
+                onClick:()=>{if(!detail){if(action)void run(action);return;}
+                  setOpenedOrders(old=>new Set([...old,selected,row.order_id]));selectOrder(row.order_id);}},
+                detail&&selected===row.order_id?'正在查看':'查看明细')));
+          }),...batchFailures.map((f,i)=>h('tr',{key:'failure-'+i},h('td',{colSpan:2},'未提取订单'),
+            h('td',null,text(f?.name||'附件',300)),h('td',{colSpan:2},f?.stage==='unsupported'?'格式暂不支持，请转换后重传。':'识别未完成，请重试该文件。')))))):null,
+      ...editors.filter(e=>!batch||e.order_id===selected||openedOrders.has(e.order_id)).map(e=>
+        h('div',{key:sessionId+':'+e.order_id+':'+e.revision,hidden:batch&&selected!==e.order_id},
+          h(SalesEditor,{editor:e,card,sessionId,parentJobId,actions:allActions,onRefresh,onDirty:dirty,readOnly:!editable(e.order_id),superseded:activeOrders instanceof Set&&!activeOrders.has(e.order_id)}))),
       meeting&&complete&&list.length?h('ul',{'data-megmeet-meeting-file-list':'',style:{margin:'8px 0',paddingLeft:20,lineHeight:1.7}},list.slice(0,12).map((name,index)=>h('li',{key:index,style:{overflowWrap:'anywhere'}},name)),list.length>12?h('li',null,'另有 '+(list.length-12)+' 份，已包含在 ZIP 中。'):null):null,
       !meeting?sections.filter(section=>section.type==='metrics').slice(0,1).map((section,index)=>h(Section,{section,key:index})):null,
       !(meeting&&complete)&&extras.length?h('details',{'data-megmeet-result-details':'',open:card.connector==='sales-order-approval'?true:undefined,style:{marginTop:10}},h('summary',{style:{cursor:'pointer',fontSize:12}},card.status==='needs_input'?'查看需要核对的信息':'查看结果详情'),...extras.map((section,index)=>h(Section,{section,key:index}))):null,

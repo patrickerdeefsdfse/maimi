@@ -16,6 +16,8 @@ from pydantic import ValidationError
 from .store import Store, digest, now
 from .order_suggestions import ENTITIES_FOR_REVIEW, enrich, reset_reference_values, set_currency_hints, original_excerpt, refresh_item_roles
 
+REFERENCE_RULES = 3
+
 
 def apply_business_defaults(record):
     """Materialize editable defaults once, keeping their source for the review card."""
@@ -94,7 +96,7 @@ def revise_line_layout(record, layout):
         return output
     data["lines"] = [Line().model_dump(mode="json") if i is None else original[i] for i in layout]
     data["evidence"] = remap(data.get("evidence", {}))
-    for key in ("provenance", "business_defaults","item_candidates","item_match_issues"):
+    for key in ("provenance", "business_defaults","item_candidates","item_match_issues","item_price_options","price_lookup_notes"):
         record[key] = remap(record.get(key, {}))
     sources = record.get("sources") or []
     record["sources"] = [sources[i] if i is not None and i < len(sources) else None for i in layout]
@@ -160,7 +162,7 @@ class OrderService:
         for draft in drafts:
             apply_business_defaults(draft)
             item=self.store.create(draft)
-            views.append(self.review(item["id"]))
+            views.append(await asyncio.to_thread(self.review,item["id"]))
         import base64
         result = {"orders":views,"order_ids":[v["id"] for v in views]}
         if extracted.get("workbook"):
@@ -173,14 +175,14 @@ class OrderService:
             record = self.store.get(rid)
         editable = record.get("status") in {"review","prepared"}
         changed = editable and apply_business_defaults(record)
-        legacy = editable and record.get("reference_reviewed") and record.get("reference_rules")!=2
-        if editable and record.get("reference_rules")!=2:
+        legacy = editable and record.get("reference_reviewed") and record.get("reference_rules")!=REFERENCE_RULES
+        if editable and record.get("reference_rules")!=REFERENCE_RULES:
             if refresh_item_roles(record):
                 changed=True
         if editable and self.reference and (legacy or not record.get("reference_reviewed")):
             enrich(self,record)
             record["reference_reviewed"]=True
-            record["reference_rules"]=2
+            record["reference_rules"]=REFERENCE_RULES
             changed=True
         if changed:
             record.pop("confirmation", None)
@@ -235,7 +237,7 @@ class OrderService:
         if not isinstance(changes,dict) or not changes or type(revision) is not int:
             raise ValueError("更正内容无效，请检查字段和版本。")
         record = self.store.get(rid)
-        if record.get("reference_rules")!=2 and (record.get("reference_reviewed") or record.get("model")=="销售订单 FastAPI"):
+        if record.get("reference_rules")!=REFERENCE_RULES and (record.get("reference_reviewed") or record.get("model")=="销售订单 FastAPI"):
             record = self._current_record(rid,record)
         if record["revision"] != revision or record["status"] not in {"review", "prepared"}:
             raise ValueError("版本已变化或订单已提交，无法修改。")
@@ -277,8 +279,9 @@ class OrderService:
         for path in changes:
             if path.endswith((".customer_item",".specification")):
                 base = path.rsplit(".", 1)[0]
-                if base + ".item_code" not in changes:
-                    data["lines"][int(path.split(".")[1])]["item_code"] = None
+                line=data["lines"][int(path.split(".")[1])]
+                if base + ".item_code" not in changes and (path.endswith(".customer_item") or not line.get("customer_item")):
+                    line["item_code"] = None
                     record["provenance"].pop(base + ".item_code", None)
         try:
             validated = Order.model_validate(data)
@@ -291,7 +294,7 @@ class OrderService:
         if self.reference:
             enrich(self,record,edits)
             record["reference_reviewed"]=True
-            record["reference_rules"]=2
+            record["reference_rules"]=REFERENCE_RULES
         record.pop("confirmation", None)
         record.pop("submission_error", None)
         record["status"] = "review"
@@ -498,8 +501,12 @@ class OrderService:
         try:
             if record["revision"] != revision:
                 raise ValueError("订单已更新，请核对最新复核表后再次确认。")
+            changes=dict(changes)
+            shown=changes.pop("shown_item_prices",{})
+            if not isinstance(shown,dict) or len(shown)>len(record["order"]["lines"]):
+                raise ValueError("复核价格信息无效，请重新打开复核表。")
             if changes:
-                edited=self.revise(rid, revision, changes, "提交人在复核表中修改并确认", human=True)
+                edited=await asyncio.to_thread(self.revise,rid, revision, changes, "提交人在复核表中修改并确认", human=True)
                 revision += 1
                 def displayed(order):
                     fields={k:v for k,v in order.items() if k not in {"lines","evidence"}}
@@ -508,8 +515,23 @@ class OrderService:
                     return fields
                 old=displayed(record["order"])
                 revised=displayed(edited["order"])
-                if any(meta.get("reference") and path not in changes and revised.get(path)!=old.get(path)
-                       for path,meta in edited.get("business_defaults",{}).items()):
+                previously_shown={}
+                if not {"line_layout","currency","business_entity","account_number","customer_name","customer_po"}.intersection(changes):
+                    options=record.get("item_price_options",{})
+                    for path,code in shown.items():
+                        if not isinstance(code,str) or changes.get(path)!=code or path not in options:
+                            continue
+                        prefix=path.rsplit(".",1)[0]+"."
+                        if any(prefix+field in changes for field in ("unit","price_basis","customer_item","specification","unit_price")):
+                            continue
+                        quote=options[path].get(code,{})
+                        if quote.get("status")=="found":
+                            previously_shown[prefix+"unit_price"]=quote["unit_price"]
+                            if quote.get("price_basis") in {"inclusive","exclusive"}:
+                                previously_shown[prefix+"price_basis"]=quote["price_basis"]
+                if any(revised.get(path)!=value for path,value in previously_shown.items()) or any(
+                       meta.get("reference") and path not in changes and revised.get(path)!=old.get(path)
+                       and path not in previously_shown for path,meta in edited.get("business_defaults",{}).items()):
                     return self.confirmation_result(rid,"已按更改重新匹配订单字段，请核对更新后的值，再确认建单。")
             view = self.review(rid)
             if view["revision"] != revision:

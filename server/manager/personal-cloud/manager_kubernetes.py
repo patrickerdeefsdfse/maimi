@@ -329,7 +329,8 @@ class ManagerService:
         existing = self.open_jobs.get(owner)
         if existing and not existing.done():
             return JSONResponse({'status': 'starting', 'phase': 'preparing', 'retry_after': 1}, status_code=202)
-        task = asyncio.create_task(self._open(owner, body))
+        admitted = asyncio.get_running_loop().create_future()
+        task = asyncio.create_task(self._open(owner, body, admitted))
         self.open_jobs[owner] = task
         self.jobs.add(task)
         def finished(done):
@@ -340,8 +341,12 @@ class ManagerService:
                 done.exception()
         task.add_done_callback(finished)
         try:
-            return await asyncio.wait_for(asyncio.shield(task), timeout=0.5)
-        except asyncio.TimeoutError:
+            # A new generation takes seconds to start. Acknowledge its durable
+            # admission immediately; a warm route keeps its normal synchronous reply.
+            done, _ = await asyncio.wait((task, admitted), timeout=0.5,
+                                         return_when=asyncio.FIRST_COMPLETED)
+            if task in done:
+                return task.result()
             return JSONResponse({'status': 'starting', 'phase': 'preparing', 'retry_after': 1}, status_code=202)
         except ReservationError as exc:
             if str(exc) == 'OWNER_OPERATION_BUSY':
@@ -353,7 +358,11 @@ class ManagerService:
                 raise HTTPException(429, 'personal_cloud_queue_full', headers={'Retry-After': '10'}) from None
             raise
 
-    async def _open(self, owner, body):
+        finally:
+            if not admitted.done():
+                admitted.cancel()
+
+    async def _open(self, owner, body, admitted=None):
         async with self.store.operation(owner) as op:
             await self.store.require_no_placement_transfer(op)
             record = await self.store.get(owner)
@@ -399,6 +408,8 @@ class ManagerService:
                 resource_class=('chat' if self.store.role=='chat' else body.resource_class) if self.store.capacity.pool else 'legacy')
             if record.get('status') == 'queued' or record.get('phase')=='admission_busy':
                 return JSONResponse(record, status_code=202)
+            if admitted is not None and not admitted.done():
+                admitted.set_result(None)
             try:
                 spec = WorkerSpec(owner, record['generation'],
                     max(1, (len(encoded) + CATALOG_CHUNK_BYTES - 1) // CATALOG_CHUNK_BYTES),
@@ -754,6 +765,10 @@ def create_app(service, token, *, run_reaper=True, metrics_token=None):
             for job in list(service.jobs):
                 job.cancel()
             await asyncio.gather(*list(service.jobs), return_exceptions=True)
+            api = getattr(getattr(service, 'provider', None), 'api', None)
+            from k8s_worker_provider import KubernetesHTTPS
+            if isinstance(api, KubernetesHTTPS):
+                api.close()
             if service.owns_client:
                 await service.client.aclose()
 

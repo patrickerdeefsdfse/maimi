@@ -1,6 +1,8 @@
 """Bind the owned company UI to the pinned native Connection API; no auth bypass."""
 from __future__ import annotations
+import asyncio
 import hashlib
+import threading
 import re
 import time
 from .iam_oauth import IAMFailure
@@ -215,7 +217,47 @@ def quiet_web_connection_indicator(body):
     return re.sub(br'(?m)^//# sourceMappingURL=[^\r\n]*\r?\n?\Z', b'', result)
 
 
-async def read_repaired_connection_bundle(response, validate, plan=(COMPANY_FILE,)):
+# Complete static program bundles rebuilt from the admitted application image.
+# Combo hashes cover all bytes including source-map module paths, apart from the
+# trailing twelve-hex browser revision and newline. Both adapters remove the map.
+_PUBLIC_PROGRAMS = {
+    5275789: (SETTINGS_FILE, 'd52889a170410d62962cb553244fb6a27acad149031be66a271cc99b44c4e122', True),
+    5315171: (COMPANY_FILE, 'aea1e114f3d1e6e706a3b7019170d6f6182e5be784f0049f4d1d994fc2e7ca56', True),
+    1832526: (COMPANY_FILE, '223922ac4abcc6d3b3ae405f62b68ac2347902bd539aed9b8f8e586654ba004d', False),
+}
+_PROGRAM_LOCKS = {size: threading.Lock() for size in _PUBLIC_PROGRAMS}
+_PROGRAM_OUTPUTS = {}
+
+
+def _adapt_program(body, plan):
+    if COMPANY_FILE in plan:
+        body = repair_company_bundle(body)
+    if SETTINGS_FILE in plan:
+        body = quiet_web_connection_indicator(body)
+    return body
+
+
+def _checked_program(body, plan):
+    size = len(body)
+    pin = _PUBLIC_PROGRAMS.get(size)
+    if pin is not None and len(plan) == 1 and pin[0] in plan:
+        _, checksum, has_revision = pin
+        program = memoryview(body)
+        if has_revision and re.fullmatch(rb'[a-f0-9]{12}\n', body[-13:]):
+            program = program[:-13]
+        if hashlib.sha256(program).hexdigest() == checksum:
+            with _PROGRAM_LOCKS[size]:
+                if size not in _PROGRAM_OUTPUTS:
+                    rendered = _adapt_program(body, plan)
+                    tag = 'W/"' + hashlib.sha256(rendered).hexdigest() + '"'
+                    _PROGRAM_OUTPUTS[size] = (rendered, tag)
+                return _PROGRAM_OUTPUTS[size]
+    # A workspace can include employee-authored plugins in a composite response.
+    # Only known whole programs enter the shared cache.
+    return _adapt_program(body, plan), None
+
+
+async def read_repaired_connection_bundle(response, validate, plan=(COMPANY_FILE,), *, with_etag=False):
     mime = response.headers.get('content-type', '').split(';', 1)[0].strip().lower()
     if (response.status_code != 200 or mime not in ('text/javascript', 'application/javascript')
             or response.headers.get('content-encoding', 'identity').lower() != 'identity'):
@@ -230,9 +272,5 @@ async def read_repaired_connection_bundle(response, validate, plan=(COMPANY_FILE
             await validate()
             checked = time.monotonic()
     await validate()
-    result = bytes(body)
-    if COMPANY_FILE in plan:
-        result = repair_company_bundle(result)
-    if SETTINGS_FILE in plan:
-        result = quiet_web_connection_indicator(result)
-    return result
+    result, etag = await asyncio.to_thread(_checked_program, bytes(body), plan)
+    return (result, etag) if with_etag else result

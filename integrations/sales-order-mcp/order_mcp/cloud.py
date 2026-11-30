@@ -84,10 +84,14 @@ def create_app(settings=None, *, auth_key=None, provider=None, oracle=None, arch
                     "archive_target": archive_target_status(cfg.get("hongyi", {})),
                     "message": "订单由本人复核确认后建单。Oracle 分派的审核人确认后，麦米以建单批次调用 BOOK_ORDER。审核成功后才向鸿翼提交原件并跟踪收集回执。"}
         if action == "finish_batch":
-            from .order_batch import finish
-            if set(arguments)-{"batch_id","skipped"}:
+            from .order_batch import finish, batch_index
+            indexed = arguments.get("include_index", False)
+            if set(arguments)-{"batch_id","skipped","include_index"} or type(indexed) is not bool:
                 raise ValueError("批次参数无效。")
-            return await asyncio.to_thread(finish,store,arguments.get("batch_id"),arguments.get("skipped",[]))
+            receipt = await asyncio.to_thread(finish,store,arguments.get("batch_id"),arguments.get("skipped",[]))
+            if indexed:
+                return {**receipt, "orders": await asyncio.to_thread(batch_index,store,receipt["order_ids"])}
+            return receipt
         if action in {"recognize","recognize_test","recognize_production","stage_file"}:
             if action in {"recognize_test","recognize_production"}:
                 if role!="human":
@@ -141,9 +145,9 @@ def create_app(settings=None, *, auth_key=None, provider=None, oracle=None, arch
         if action == "lookup_price":
             return await service.lookup_price(rid, arguments.get("line_index"))
         if action == "generate_po":
-            return service.generate_po(rid, arguments["revision"])
+            return await asyncio.to_thread(service.generate_po,rid,arguments["revision"])
         if action == "revise":
-            return service.revise(rid, arguments["revision"], arguments["changes"], arguments["reason"], human=role=="human")
+            return await asyncio.to_thread(service.revise,rid,arguments["revision"],arguments["changes"],arguments["reason"],human=role=="human")
         if action == "prepare" and role=="human":
             preview=service.prepare_submission(rid, arguments["revision"])
             preview["oracle_xml"]=service.export(rid, expected_revision=preview["revision"])["xml"]

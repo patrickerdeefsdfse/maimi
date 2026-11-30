@@ -13,7 +13,7 @@ assert.ok(markerDefinition.includes('const ids ='));
 const visibleJobs = runInNewContext(markerDefinition + '\nids');
 const message = text => ({type:'assistant/message', surfaceOp:'append', data:{message:{content:[{type:'text',text}]}}});
 
-function scenario(count, {connectors=['sales-orders'], orderCount=count, transportError, failed, mutate, extension, matchRequest=true}={}) {
+function scenario(count, {connectors=['sales-orders'], orderCount=count, transportError, failed, mutate, extension, matchRequest=true, slow=false}={}) {
   const task = {sessionId:randomUUID(),generation:1,lease:'synthetic'};
   const requestId = randomUUID(), calls=[], jobIds=[];
   let revision=1;
@@ -29,25 +29,22 @@ function scenario(count, {connectors=['sales-orders'], orderCount=count, transpo
       calls.push(call);
       if(index===mutate)revision++;
       if(index===transportError)throw Error('synthetic interruption');
-      const job_id=randomUUID(), project_result={connector:call.connector,status:'completed'};
-      if(call.action==='stage_file'){
-        assert.equal(call.arguments.index,index);
-        assert.equal(call.arguments.count,count);
-        assert.equal(call.arguments.batch_id,requestId);
-        return {job_id,project_result:{...project_result,status:index===failed?'failed':'completed'}};
-      }
-      if(call.action==='finish_batch'){
-        const missing_indices=transportError===undefined?[]:[transportError];
-        assert.ok(missing_indices.every(i=>call.arguments.skipped.includes(i)));
-        const order_ids=Array.from({length:orderCount},(_,i)=>(i+1).toString(16).padStart(32,'0'));
-        return {job_id,project_result,order_result:{order_ids,missing_indices}};
-      }
-      assert.equal(call.action,'review');
+      assert.equal(call.action,'recognize_batch');
+      assert.equal(call.arguments.batch_id, requestId);
+      if(!index) {
+        assert.equal(call.arguments.chat_text,'本条使用美元');
+        assert.deepEqual(call.arguments.attachment_ids,attachments.map(file=>file.attachment_id));
+      } else assert.deepEqual(call.arguments,{batch_id:requestId});
+      const job_id=randomUUID();
+      const order_ids=Array.from({length:orderCount},(_,i)=>(i+1).toString(16).padStart(32,'0'));
+      const missing_indices=failed===undefined?[]:[failed];
       jobIds.push(job_id);
-      return {job_id,project_result:{...project_result,status:'needs_input'}};
+      if(call.arguments.start_only||slow&&index<=Math.ceil(count/2))
+        return {job_id,project_result:{connector:'sales-orders',status:'needs_input'},order_result:{next_index:Math.min(index*2,count)}};
+      return {job_id,project_result:{connector:'sales-orders',status:'needs_input'},order_result:{order_ids,missing_indices}};
     }
   });
-  route.register(task,{sessionId:task.sessionId,requestId,content:[{type:'file'}]});
+  route.register(task,{sessionId:task.sessionId,requestId,content:[{type:'file'},{type:'text',text:'本条使用美元'}]});
   return {route,task,calls,jobIds,attachments,respond:notify=>route.respond(task,{stream:true},notify)};
 }
 
@@ -56,12 +53,11 @@ for(const [count,orderCount] of [[1,24],[4,1],[5,7],[20,23]]){
     const s=scenario(count,{orderCount});let notified=0;
     const [a,b]=await Promise.all([s.respond(()=>notified++),s.respond()]);
     assert.equal(a,b);assert.equal(notified,1);
-    assert.deepEqual(s.calls.filter(c=>c.action==='stage_file').map(c=>c.arguments.attachment_id),s.attachments.map(x=>x.attachment_id));
-    assert.ok(s.calls.every(c=>c.connector==='sales-orders'&&['stage_file','finish_batch','review'].includes(c.action)));
-    assert.equal(new Set(s.calls.map(c=>c.request_id)).size,count+1+orderCount);
+    assert.equal(s.calls.length,count>2?2:1);
+    assert.equal(s.calls[0].action,'recognize_batch');
     assert.equal(a.replace(/<!-- maimi-sales-review-v1:[0-9a-f-]+ -->/g,'').trim(),'');
     const cards=Array.from(visibleJobs(message(a)));
-    assert.deepEqual(cards.map(c=>c.id),s.jobIds);assert.ok(cards.every(c=>c.salesOrder));
+    assert.deepEqual(cards.map(c=>c.id),s.jobIds.slice(-1));assert.ok(cards.every(c=>c.salesOrder));
   });
 }
 
@@ -71,17 +67,25 @@ test('21 files are rejected as a whole before execution',async()=>{
   assert.equal(s.calls.length,0);assert.equal(notified,0);
 });
 
-test('a failed middle file keeps other cards, filenames and selection fences',async()=>{
-  const s=scenario(20,{transportError:9,failed:12,orderCount:18});
+test('partial failures keep the shared batch card and revocation fences',async()=>{
+  const s=scenario(20,{failed:9,orderCount:18});
   const text=await s.respond();
-  assert.equal(s.calls.length,39);
-  assert.deepEqual(s.calls.find(c=>c.action==='finish_batch').arguments.skipped,[9,12]);
-  assert.match(text,/order-10.pdf/);
-  assert.doesNotMatch(text,/order-13/);
-  assert.deepEqual(Array.from(visibleJobs(message(text)),c=>c.id),s.jobIds);
-  const revoked=scenario(20,{mutate:2});
+  assert.equal(s.calls.length,2);
+  assert.deepEqual(Array.from(visibleJobs(message(text)),c=>c.id),s.jobIds.slice(-1));
+  const revoked=scenario(20,{mutate:0});
   await assert.rejects(revoked.respond(),{code:'PROJECT_ROUTE_SELECTION_CHANGED'});
-  assert.equal(revoked.calls.length,3);
+  assert.equal(revoked.calls.length,1);
+});
+
+test('20 long calls renew scoped work for each pair and return one final or resumable card',async()=>{
+  const s=scenario(20,{slow:true}); const text=await s.respond();
+  assert.equal(s.calls.length,12);
+  assert.equal(new Set(s.calls.map(call=>call.request_id)).size,12);
+  assert.deepEqual(Array.from(visibleJobs(message(text)),c=>c.id),s.jobIds.slice(-1));
+  const interrupted=scenario(20,{slow:true,transportError:3});
+  assert.deepEqual(Array.from(visibleJobs(message(await interrupted.respond())),c=>c.id),interrupted.jobIds.slice(-1));
+  const revoked=scenario(20,{slow:true,mutate:3});
+  await assert.rejects(revoked.respond(),{code:'PROJECT_ROUTE_SELECTION_CHANGED'});
 });
 
 test('other skills keep their 4-file and 16-card limits',async()=>{
@@ -92,8 +96,10 @@ test('other skills keep their 4-file and 16-card limits',async()=>{
   const full=await scenario(20).respond();
   const mixed=Array.from(visibleJobs(message(ordinary+'\n\n'+full)));
   assert.equal(mixed.filter(c=>!c.salesOrder).length,16);
-  assert.equal(mixed.filter(c=>c.salesOrder).length,20);
-  const unsupported=scenario(3,{extension:'wav'});assert.match(await unsupported.respond(),/本次有 0 份/);assert.equal(unsupported.calls.length,0);
+  assert.equal(mixed.filter(c=>c.salesOrder).length,1);
+  const unsupported=scenario(3,{extension:'wav'});
+  assert.deepEqual(Array.from(visibleJobs(message(await unsupported.respond())),c=>c.id),unsupported.jobIds.slice(-1));
+  assert.equal(unsupported.calls[0].arguments.attachment_ids.length,3);
 });
 
 test('SSE waits are invisible and end with one complete reply',()=>{
@@ -112,7 +118,7 @@ test('only accepted file requests send a silent heartbeat, revoked sessions stop
   const ordinary=scenario(20,{connectors:[]});
   assert.equal(await ordinary.respond(notify),null);assert.equal(ordinary.calls.length,0);
   assert.equal(notified,0);
-  const single=scenario(1);await single.respond(notify);assert.equal(single.calls.length,3);assert.equal(notified,1);
+  const single=scenario(1);await single.respond(notify);assert.equal(single.calls.length,1);assert.equal(notified,1);
   const aborted=scenario(20);aborted.route.revoke(aborted.task);
   await assert.rejects(aborted.respond(notify),{name:'AbortError'});
   assert.equal(aborted.calls.length,0);assert.equal(notified,1);

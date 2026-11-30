@@ -36,7 +36,7 @@ from . import storage_lifecycle as managed_storage
 SID = retention.SESSION
 INVOCATION = re.compile(r'^pi_[A-Za-z0-9_-]{43}$')
 ARTIFACT = re.compile(r'^pjf_[A-Za-z0-9_-]{32}$')
-STATE_KEY = re.compile(r'^(?:results|result-children:[a-f0-9-]{36}|cards:[A-Za-z0-9_-]{1,128}|meeting:[A-Za-z0-9_-]{1,128}|heatcost:[a-f0-9]{32}|heatcost-latest|monitor-grant|monitor-cache:(?:performance|disk))$')
+STATE_KEY = re.compile(r'^(?:results|result-children:[a-f0-9-]{36}|sales-batch:[a-f0-9-]{36}|cards:[A-Za-z0-9_-]{1,128}|meeting:[A-Za-z0-9_-]{1,128}|heatcost:[a-f0-9]{32}|heatcost-latest|monitor-grant|monitor-cache:(?:performance|disk))$')
 KEYS = frozenset({'meeting', 'heatcost', 'infrastructure-monitor', 'service', 'sales-orders','sales-order-approval','employee-badges'})
 SERVICE_USERS = frozenset(configured_staff_group('MAIMI_AUTHORIZED_STAFF_GROUP_2'))
 SERVICE_UNKNOWN = frozenset({'project_service_stop_unknown','project_service_operation_unknown'})

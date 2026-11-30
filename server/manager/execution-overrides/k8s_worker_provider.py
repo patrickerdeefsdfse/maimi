@@ -2,7 +2,7 @@
 
 This is not an installer or an activated replacement for the frozen r65 manager.
 Only trusted manager code constructs Config/WorkerSpec. Chat input is not accepted.
-Python 3.10+, standard library. Namespace RBAC and runtime qualification are external.
+Python 3.10+, HTTPX for bounded control-plane read connections. Namespace RBAC and runtime qualification are external.
 """
 from __future__ import annotations
 
@@ -16,6 +16,8 @@ import stat
 import urllib.error
 import urllib.parse
 import urllib.request
+
+import httpx
 from dataclasses import InitVar, dataclass, replace
 from execution_pool import PROFILES, ExecutionPool
 
@@ -241,6 +243,10 @@ class KubernetesHTTPS:
                     not url.username and not url.password and not url.query and not url.fragment)
             context = ssl.create_default_context(cafile=ca_file)
             context.minimum_version = ssl.TLSVersion.TLSv1_2
+            # Fixed Kubernetes origin, explicit cluster CA, no cookies, redirects or proxy.
+            # Only reads use this pool; writes keep their original one-shot transport.
+            self.read_transport = httpx.HTTPTransport(verify=context, trust_env=False, retries=0,
+                limits=httpx.Limits(max_connections=24, max_keepalive_connections=8, keepalive_expiry=15))
             self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),
                 NoRedirect(), urllib.request.HTTPSHandler(context=context))
         except (OSError, ValueError, TypeError, ssl.SSLError):
@@ -284,11 +290,36 @@ class KubernetesHTTPS:
         if "limit" in query:
             require(query["limit"] == ["200"], "API_REQUEST_REFUSED")
 
+    def close(self):
+        self.read_transport.close()
+
+    def _pooled_read(self, path, token):
+        request = httpx.Request("GET", self.endpoint + path,
+            headers={"Authorization":"Bearer " + token, "Accept":"application/json","Accept-Encoding":"identity"},
+            extensions={"timeout":httpx.Timeout(15).as_dict()})
+        response = self.read_transport.handle_request(request)
+        try:
+            if response.status_code in (301, 302, 303, 307, 308):
+                raise ProviderError("API_REDIRECT_REFUSED")
+            raw = bytearray()
+            for chunk in response.iter_raw():
+                require(len(raw) + len(chunk) <= MAX_RESPONSE, "API_RESPONSE_REFUSED")
+                raw.extend(chunk)
+            if response.status_code not in (200, 201, 202):
+                return response.status_code, None
+            result = json.loads(raw)
+            require(isinstance(result, dict), "API_RESPONSE_REFUSED")
+            return response.status_code, result
+        finally:
+            response.close()
+
     def _request(self, method, path, body):
         self.validate_path(method, path)
         try:
             token = self.token_loader()
             require(isinstance(token, str) and 0 < len(token) <= 32768 and not any(c.isspace() for c in token), "API_CREDENTIAL_UNAVAILABLE")
+            if method == "GET" and body is None:
+                return self._pooled_read(path, token)
             data = None if body is None else json.dumps(body, separators=(",", ":")).encode("utf-8")
             request = urllib.request.Request(self.endpoint + path, data=data, method=method,
                 headers={"Authorization": "Bearer " + token, "Accept": "application/json", "Content-Type": "application/json"})
@@ -660,7 +691,7 @@ class KubernetesWorkerProvider:
             require(uid(handle.state_pvc_uid) and uid(handle.files_pvc_uid),'HANDLE_REFUSED')
         return spec
 
-    async def inspect_worker(self, handle):
+    async def inspect_worker(self, handle, *, readiness_only=False):
         from k8s_worker_proofs import endpoint_slice_proof
         spec = self.check_handle(handle)
         objects = self.bound_manifests(spec, handle)
@@ -669,6 +700,11 @@ class KubernetesWorkerProvider:
             return {"api_absent": True, "ready": False, "execution_gone": False, "origin": None}
         require(status == 200, "RESOURCE_READ_REFUSED")
         require(self.verify(objects["pod"], pod, terminating=True) == handle.pod_uid, "POD_UID_CHANGED")
+        # A not-ready Pod can never be routed. Lifecycle and deletion callers still
+        # inspect both resources; a successful route always verifies the full pair.
+        if readiness_only and not any(c.get("type")=="Ready" and c.get("status")=="True"
+                                      for c in pod.get("status",{}).get("conditions",[])):
+            return {"api_absent":False, "ready":False, "execution_gone":False, "origin":None}
         status, service = await self.call("GET", self.base + "/services/" + handle.name)
         require(status == 200 and self.verify(objects["service"], service, terminating=True) == handle.service_uid, "SERVICE_IDENTITY_REFUSED")
         state = pod.get("status", {})
@@ -696,7 +732,7 @@ class KubernetesWorkerProvider:
 
     async def ready(self, handle, route_token):
         from k8s_worker_proofs import authenticated_ready
-        state = await self.inspect_worker(handle)
+        state = await self.inspect_worker(handle, readiness_only=True)
         require(state["ready"], "WORKER_PREPARING")
         result = await authenticated_ready(handle, state, route_token, self.worker_http)
         after = await self.inspect_worker(handle)

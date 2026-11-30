@@ -7,7 +7,6 @@ const SID = /^(?:session-)?[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const OPAQUE = /^pjf_[A-Za-z0-9_-]{32}$/;
 const MAX_SALES_ORDER_FILES = 20;
-const isOrderFile = attachment => /\.(?:pdf|xlsx|xlsm|png|gif|jpe?g|webp|bmp|tiff?)$/i.test(attachment?.name);
 const fail = code => { throw Object.assign(Error(code), {code}); };
 const safe = text => String(text || '').replace(/[\x00-\x1f<>]/g, ' ').slice(0, 2000);
 const textOf = content => typeof content === 'string' ? content : Array.isArray(content) ? content.filter(p=>p?.type==='text').map(p=>p.text).join('\n') : '';
@@ -37,7 +36,8 @@ export function createProjectRouter({snapshot, current, currentStep, execute, re
     const k = key(task, request.requestId);
     if (admitted.has(k)) return;
     if (admitted.size >= 512) fail('PROJECT_ROUTE_QUEUE_FULL');
-    admitted.set(k, {task, requestId:request.requestId, ids, revision:selection.revision, created:now(), controller:new AbortController(), running:false, promise:null});
+    const chatText = ids.includes('sales-orders') ? textOf(request.content).slice(0,2000) : '';
+    admitted.set(k, {task, requestId:request.requestId, ids, chatText, revision:selection.revision, created:now(), controller:new AbortController(), running:false, promise:null});
   }
   function has(task) { return [...admitted.values()].some(row=>row.task===task); }
   function check(row) {
@@ -59,41 +59,34 @@ export function createProjectRouter({snapshot, current, currentStep, execute, re
     return `${NAMES[connector]}${state}。\n\n<!-- maimi-project-v1:${value.job_id.toLowerCase()} -->`;
   }
   async function reviewSalesBatch(row, files) {
-    const connector='sales-orders', batch_id=row.requestId, skipped=[];
-    for (const [index,file] of files.entries()) {
+    // Long batches acquire another normal permit after saving a checkpoint.
+    // Replaying a native message reuses each step's idempotency key.
+    const input = {
+      batch_id: row.requestId, attachment_ids: files.map(file => file.attachment_id),
+      ...(row.chatText ? {chat_text:row.chatText} : {})
+    };
+    let checkpoint=null, next=-1;
+    const marker=result=>[`<!-- maimi-sales-review-v1:${result.job_id.toLowerCase()} -->`];
+    for (let step=0;step<=Math.ceil(files.length/2)+2;step++) {
+      const args=step ? {batch_id:row.requestId} : {...input,...(files.length>2?{start_only:true}:{})};
+      let result;
       try {
-        const staged=await invoke(row,connector,'stage_file',{
-          batch_id,index,count:files.length,attachment_id:file.attachment_id
-        },'stage:'+index);
-        if (staged?.project_result?.status!=='completed') skipped.push(index);
-      } catch {
+        result=await invoke(row,'sales-orders','recognize_batch',args,'batch-review-'+step);
+      } catch (error) {
         check(row);
-        skipped.push(index);
+        if (checkpoint) return marker(checkpoint);
+        throw error;
       }
-    }
-    const completed=await invoke(row,connector,'finish_batch',{batch_id,...(skipped.length?{skipped}:{})},'finish');
-    const outcome=completed?.order_result, ids=outcome?.order_ids, missing=outcome?.missing_indices;
-    if (!Array.isArray(ids)||!ids.every(id=>typeof id==='string'&&/^[a-f0-9]{32}$/.test(id))||
-        new Set(ids).size!==ids.length||!Array.isArray(missing)||
-        !missing.every(i=>Number.isInteger(i)&&skipped.includes(i))||
-        (!ids.length&&!missing.length)) fail('PROJECT_ROUTE_RESULT_INVALID');
-    const replies=[];
-    for (const [index,id] of ids.entries()) {
-      try {
-        const result=await invoke(row,connector,'review',{order_id:id},'review:'+id);
-        if (!UUID.test(result?.job_id||'')||result?.project_result?.connector!==connector||
-            !['completed','needs_input'].includes(result.project_result.status)) fail('PROJECT_ROUTE_RESULT_INVALID');
-        replies.push(`<!-- maimi-sales-review-v1:${result.job_id.toLowerCase()} -->`);
-      } catch {
-        check(row);
-        replies.push(`第 ${index+1} 张复核表暂未打开。草稿编号 ${id}，可在本对话重新查看。`);
+      if (!UUID.test(result?.job_id || '') || result?.project_result?.connector !== 'sales-orders' ||
+          !['completed', 'needs_input', 'failed'].includes(result.project_result.status)) {
+        fail('PROJECT_ROUTE_RESULT_INVALID');
       }
+      const index=result.order_result?.next_index;
+      if (index===undefined) return marker(result);
+      if (!Number.isInteger(index)||index<=next||index>files.length) fail('PROJECT_ROUTE_RESULT_INVALID');
+      next=index; checkpoint=result;
     }
-    for (const index of new Set(missing)) {
-      const name=files[index].name.split(/[\\/]/).pop().replace(/[^\p{L}\p{N}\p{M}. _-]/gu,'·').slice(0,120);
-      replies.push(`附件“${name||'未命名'}”读取失败，请重新上传。`);
-    }
-    return replies;
+    fail('PROJECT_ROUTE_RESULT_INVALID');
   }
   async function run(row, attachments, body) {
     check(row); row.running = true;
@@ -108,11 +101,12 @@ export function createProjectRouter({snapshot, current, currentStep, execute, re
             replies.push(summary(connector, await invoke(row, connector, 'status', {}, 0))); continue;
           }
           if (connector === 'sales-orders') {
-            const orders = attachments.filter(isOrderFile);
-            if (!orders.length || orders.length > MAX_SALES_ORDER_FILES) {
-              replies.push(`销售订单：每条消息可上传 1～${MAX_SALES_ORDER_FILES} 份订单图片、PDF 或 Excel。本次有 ${orders.length} 份符合格式的文件，请调整后发送。`); continue;
+            if (!attachments.length || attachments.length > MAX_SALES_ORDER_FILES) {
+              replies.push(`销售订单：每条消息可上传 1～${MAX_SALES_ORDER_FILES} 份附件，本次收到 ${attachments.length} 份，请调整后发送。`); continue;
             }
-            replies.push(...await reviewSalesBatch(row,orders));
+            // Let the server inspect each original. The table must also name every
+            // file it cannot process instead of silently dropping it here.
+            replies.push(...await reviewSalesBatch(row,attachments));
             continue;
           }
           const matches = attachments.filter(a=>(connector === 'meeting' ? /\.(xlsx|xlsm)$/i : /\.(pdf|png|jpe?g|webp|bmp|tiff?)$/i).test(a.name));
@@ -175,7 +169,7 @@ export function createProjectRouter({snapshot, current, currentStep, execute, re
     for (const {row,message} of routed) {
       check(row);
       if (onSalesBatch && row.ids.includes('sales-orders') && Array.isArray(message.attachments)) {
-        const count = message.attachments.filter(isOrderFile).length;
+        const count = message.attachments.length;
         if (count >= 1 && count <= MAX_SALES_ORDER_FILES) onSalesBatch();
       }
       // Concurrent native retries share exactly the same real project run.

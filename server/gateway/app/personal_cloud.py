@@ -86,6 +86,27 @@ async def repaired_script_representation(body, headers, request_headers):
     return body
 
 
+async def connection_asset_response(upstream, validate, plan, headers, request_headers):
+    body, tag = await read_repaired_connection_bundle(upstream, validate, plan, with_etag=True)
+    for name in ('content-length', 'etag', 'last-modified', 'content-encoding'):
+        headers.pop(name, None)
+    headers['X-Maimi-Connection-Adapter'] = 'r90'
+    if tag is None:
+        body = await repaired_script_representation(body, headers, request_headers)
+        return Response(body, headers=headers)
+    # The server rechecks the current actor, lease and full program before a
+    # conditional response. Employee content always follows the no-store path.
+    headers['Cache-Control'] = 'private, no-cache, must-revalidate'
+    headers.pop('Pragma', None)
+    headers['etag'] = tag
+    headers['Vary'] = 'Accept-Encoding'
+    matches = request_headers.get('if-none-match', '').split(',')
+    if any(item.strip() in (tag, tag[2:], '*') for item in matches):
+        return Response(status_code=304, headers=headers)
+    body = await verified_asset_representation(body, headers, request_headers)
+    return Response(body, headers=headers)
+
+
 router.add_event_handler('startup', personal_cloud_transport.start)
 router.add_event_handler('shutdown', personal_cloud_transport.stop)
 HEADERS={'Cache-Control':'no-store','Pragma':'no-cache'}
@@ -138,14 +159,20 @@ def ensure_personal_workspace(actor: TrustedActor) -> dict:
     workspace_id = personal_workspace_id(actor)
     kind = 'personal' if actor.network_mode == 'public' else 'confidential'
     name = '云端工作区' if kind == 'personal' else '保密工作区'
+    read_binding = '''SELECT id::text AS workspace_id,owner_user_no,name,kind,default_model,enabled,
+        TRUE AS can_chat,FALSE AS can_share,TRUE AS can_publish,TRUE AS can_retrieve
+        FROM platform.hybrid_workspaces WHERE kind=%s AND owner_user_no=%s AND id=%s'''
+    binding = (kind, actor.user_no, workspace_id)
     with _connect() as conn, conn.cursor() as cur:
-        cur.execute('''INSERT INTO platform.hybrid_workspaces
-            (id,organization_code,name,kind,owner_user_no) VALUES(%s,'',%s,%s,%s)
-            ON CONFLICT DO NOTHING''', (workspace_id,name,kind,actor.user_no))
-        cur.execute('''SELECT id::text AS workspace_id,owner_user_no,name,kind,default_model,enabled,
-            TRUE AS can_chat,FALSE AS can_share,TRUE AS can_publish,TRUE AS can_retrieve
-            FROM platform.hybrid_workspaces WHERE kind=%s AND owner_user_no=%s AND id=%s''',(kind,actor.user_no,workspace_id))
-        row=cur.fetchone()
+        cur.execute(read_binding, binding)
+        row = cur.fetchone()
+        if row is None:
+            cur.execute('''INSERT INTO platform.hybrid_workspaces
+                (id,organization_code,name,kind,owner_user_no) VALUES(%s,'',%s,%s,%s)
+                ON CONFLICT DO NOTHING''', (workspace_id, name, kind, actor.user_no))
+            # A concurrent first request can own the insert. Re-read the committed binding.
+            cur.execute(read_binding, binding)
+            row = cur.fetchone()
         if not row or not row['enabled']:
             raise IAMFailure(403,'personal_cloud_disabled')
         return dict(row)
@@ -734,11 +761,7 @@ async def native_http(request:Request,path:str):
         async def validate_connection_asset():
             if await actor_for(request)!=actor:raise IAMFailure(401,'personal_cloud_identity_changed')
         try:
-            repaired=await read_repaired_connection_bundle(response,validate_connection_asset,connection_plan)
-            for header in ('content-length','etag','last-modified','content-encoding'):out.pop(header,None)
-            repaired=await repaired_script_representation(repaired, out, request.headers)
-            out['X-Maimi-Connection-Adapter']='r90'
-            return Response(repaired,status_code=200,headers=out)
+            return await connection_asset_response(response, validate_connection_asset, connection_plan, out, request.headers)
         finally:await close()
     if (plugins is not None or exact_asset(request.method,path,request.url.query)) and response.status_code==200:
         async def validate_static():
@@ -749,8 +772,7 @@ async def native_http(request:Request,path:str):
             if cacheable:
                 out['Cache-Control']='private, max-age=31536000, immutable'
                 out.pop('Pragma',None)
-                if plugins is None:
-                    static_body = await verified_asset_representation(static_body, out, request.headers)
+                static_body = await verified_asset_representation(static_body, out, request.headers)
             timing.mark('static');timing.emit(cached=cacheable)
             out.update(timing.headers())
             return Response(static_body,status_code=200,headers=out)
