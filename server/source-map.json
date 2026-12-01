@@ -28,7 +28,7 @@
     },
     {
       "path": "integrations/sales-order-mcp/order_mcp/cloud.py",
-      "sha256": "ad4100684510307aa4b9774b0b70f710d240f2eeddedbfd9fdb32de96fb93999",
+      "sha256": "ffceb44aca9bea35da15cb264a31b6b5f96221bf7b70f2eac1cf3c0c913cf7e5",
       "compared_with": [
         "orders"
       ],
@@ -49,6 +49,10 @@
         "orders"
       ],
       "matches_reference_bytes": true
+    },
+    {
+      "path": "integrations/sales-order-mcp/order_mcp/customer_directory.py",
+      "sha256": "90fed00112222b782eab266abf6d1f30553525c13fdf015801760fa372779dfe"
     },
     {
       "path": "integrations/sales-order-mcp/order_mcp/fastapi_extract.py",
@@ -132,7 +136,7 @@
     },
     {
       "path": "integrations/sales-order-mcp/order_mcp/order_suggestions.py",
-      "sha256": "dd02b7dd6aa0c212a321e844888720325c8fcc58d36750fe8a8dfaa83a863f54",
+      "sha256": "a0fa44f9ffea24e0a0e974f533a9a603a05dab8dd62a5e6183569895270d7e76",
       "compared_with": [
         "orders"
       ],
@@ -148,7 +152,7 @@
     },
     {
       "path": "integrations/sales-order-mcp/order_mcp/sales_reference.py",
-      "sha256": "262c654e1969f68b24b5b55bafd9896493345cb6e5e2629625edd39d9bbe72fc",
+      "sha256": "fdedfa4db0dee1d872c2ccfab9455ffc91ff17512ede06679daae6c7da9140ad",
       "compared_with": [
         "orders"
       ],
@@ -172,7 +176,7 @@
     },
     {
       "path": "integrations/sales-order-mcp/order_mcp/service.py",
-      "sha256": "22ea5f8a4e857fb18dce3b0bc3da5dcffd1cd3e36ac89281bd81d3a1fe5c9277",
+      "sha256": "2209c992487e5562e02b0ef8b9f23533e6084ce89f25c7755aa045eed3c0585a",
       "compared_with": [
         "orders"
       ],
@@ -223,12 +227,20 @@
       "sha256": "92bb9e5b6a73be9c4255108b92fa78121cffcfa168e52ea83904b15c515c4120"
     },
     {
+      "path": "integrations/sales-order-mcp/tests/test_customer_directory.py",
+      "sha256": "ae1367ea836623404df6a3936674e792aa9a20e269bd9b60d5cb1e45b436c91f"
+    },
+    {
       "path": "integrations/sales-order-mcp/tests/test_fastapi_contract.py",
       "sha256": "1a1dd8950329cf5ee063229d7740d865409bcd5de24b7863c6a2c6e8b1474147"
     },
     {
       "path": "integrations/sales-order-mcp/tests/test_gateway_recognition.py",
       "sha256": "bfa8dba3767b5352ce0671bb4c3436f50309a7bf3ee954c318340f8289b83783"
+    },
+    {
+      "path": "integrations/sales-order-mcp/tests/test_history_shipment_sql.py",
+      "sha256": "c81c62ae27d1673070742c22be049bbd1789072c508e04e0c5fd733ef35362dd"
     },
     {
       "path": "integrations/sales-order-mcp/tests/test_hongyi.py",
@@ -263,20 +275,36 @@
       "sha256": "ffabb74e3d296d7bf554ab5749bcb53fd6d5046f6bdce8a926a029a8b3f679f8"
     },
     {
+      "path": "integrations/sales-order-mcp/tests/test_price_review_observations.py",
+      "sha256": "c043fc16af711b9ed6a203c32a6a098c3732da5d8d9abbf82c9337a06c555fa5"
+    },
+    {
+      "path": "integrations/sales-order-mcp/tests/test_reference_upgrade.py",
+      "sha256": "d804630cb0f3b7a6e137f5a0638b14f7af9fea0a063b82205884830d9d689139"
+    },
+    {
       "path": "integrations/sales-order-mcp/tests/test_review_warehouse_tax.py",
       "sha256": "a6cec3fa9adff09d88634ee7054c5af209e808df895998596d33174f067957dc"
     },
     {
+      "path": "integrations/sales-order-mcp/tests/test_reviewed_test_pairs.py",
+      "sha256": "cdb7580ad8dc63761c21f3384e91bef067627edaf38b11c7fd6689520b870903"
+    },
+    {
+      "path": "integrations/sales-order-mcp/tests/test_sales_company_evidence.py",
+      "sha256": "8432a1e28889e0b9f0dca44d7f5a17ec51e6317280195079bbeff6f775604bf9"
+    },
+    {
       "path": "integrations/sales-order-mcp/tests/test_sales_item_resolution.py",
-      "sha256": "5e52e30cb9b03648b759186728625ee5724a114e53c3becf3de840d0002bc4d1"
+      "sha256": "ba7c32cb023d7208d9a12df95c5b8cfe1ead04e122dee9f51eefc38e93efedc8"
     },
     {
       "path": "integrations/sales-order-mcp/tests/test_sales_order_suggestions.py",
-      "sha256": "12e60aee29a894e3f2e8c0607f00f01a1638f922faec17c767ae922e3f4f95b5"
+      "sha256": "9acae177df3ee311b0bc07e2efceccca40f8e4243153fa30d9150602edc11b1b"
     },
     {
       "path": "integrations/sales-order-mcp/tests/test_sales_reference.py",
-      "sha256": "a2079ed8a853745d017d0246ce02726de60fbe8588dfd504a6ffceed5441ce87"
+      "sha256": "ba4130b6f959c742558f4e2102f056b73077f7898d2117f08a94d8a0a17c8858"
     },
     {
       "path": "integrations/sales-order-mcp/tests/test_web_workflow.py",
@@ -856,7 +884,7 @@
     },
     {
       "path": "server/gateway/app/order_confirm_client.py",
-      "sha256": "80b2260542141f9993d901589aca684f65f6ee0babe32b380b980440391e4a3e",
+      "sha256": "086733ee41221447e95fd7be3fdd8a27a928bba1450e192fd2797224794891ab",
       "compared_with": [
         "gateway"
       ],
@@ -2258,7 +2286,7 @@
     },
     {
       "path": "server/worker/dsh/plugins/company-ui/client.template.js",
-      "sha256": "45339118b60b2d110bc919a6b81e5364412bdb1f9286890d5cd3789608b115f0"
+      "sha256": "c38c10ddaa93a61a24da39fe1d679b8befb7b34d3d2495b636077d59f6bd2f11"
     },
     {
       "path": "server/worker/dsh/plugins/company-ui/index.mjs",

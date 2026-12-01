@@ -17,7 +17,7 @@ class Catalog:
         assert account=="42"
         return [{"item_code":"R-B"}] if code=="CP-B" else []
 
-    def items_by_model(self,account,model):
+    def items_by_model(self,account,model,*,customer_only=False):
         return {"DEMO40002X-A":["R-A","R-B"],"DEMO40003X-A":["R-C"]}.get(model,[])
 
     def inventory_code(self,code):
@@ -87,15 +87,89 @@ def test_customer_part_wins_even_if_model_and_explicit_code_disagree(tmp_path):
     changed=svc.revise(rid,first["revision"],{"lines.0.specification":"DEMO40002X-A"},"更正型号",human=True)
     assert changed["order"]["lines"][0]["item_code"]=="R-B"
 
-def test_unmapped_customer_part_does_not_fall_back_to_model_or_original_internal(tmp_path):
+def test_unmapped_customer_part_never_uses_model_or_other_internal_evidence(tmp_path):
     svc,rid=setup(tmp_path,{"客户料号":"CP-404","型号":"DEMO40003X-A","麦米编码":"R-B"})
-    svc.reference.items_by_model=lambda *_:pytest.fail("customer part takes priority")
-    svc.reference.inventory_code=lambda *_:pytest.fail("customer part takes priority")
+    svc.reference.items_by_model=lambda *a,**kw:pytest.fail("unexpected model lookup")
+    svc.reference.inventory_code=lambda *a,**kw:pytest.fail("unexpected internal code lookup")
     view=svc.review(rid)
     assert view["order"]["lines"][0]["item_code"] is None
-    assert not view["can_prepare"] and "客户料号" in view["item_match_issues"]["lines.0.item_code"]
+    issue=view["item_match_issues"]["lines.0.item_code"]
+    assert not view["can_prepare"] and "客户料号" in issue
+    assert not view["item_candidates"]
 
-@pytest.mark.parametrize("source_price",[None,"77"])
+
+@pytest.mark.parametrize("model,expected,choices",[
+    ("D404EXAMPLE","R-B",set()),
+    ("DEMO40002X-A","R-B",set()),
+    ("DEMO40003X-A",None,{"R-B","R-C"}),
+])
+def test_explicit_code_checked_alongside_model_without_customer_part(tmp_path,model,expected,choices):
+    svc,rid=setup(tmp_path,{"型号":model,"麦米编码":"R-B"})
+    view=svc.review(rid)
+    assert view["order"]["lines"][0]["item_code"]==expected
+    assert set(view["item_candidates"].get("lines.0.item_code",[]))==choices
+
+
+def test_model_timeout_allows_the_next_line_to_resolve_and_price(tmp_path):
+    svc,rid=setup(tmp_path,{"型号":"D404EXAMPLE","含税单价":None})
+    draft=svc.store.get(rid)
+    from copy import deepcopy
+    row=deepcopy(draft["order"]["lines"][0])
+    row.update(customer_item="CP-B",specification=None)
+    draft["order"]["lines"].append(row)
+    svc.store.save(draft,"fixture")
+    def timeout(*_args):
+        raise TimeoutError("synthetic")
+    svc.reference.items_by_model=timeout
+    svc.reference.price=lambda *_args,**_kwargs:{"price":"18","price_basis":"inclusive"}
+    view=svc.review(rid)
+    assert "暂未完成" in view["item_match_issues"]["lines.0.item_code"]
+    assert view["order"]["lines"][1]["item_code"]=="R-B"
+    assert view["order"]["lines"][1]["unit_price"]=="18"
+
+
+def test_old_review_with_unmapped_part_uses_verified_customer_cross_reference(tmp_path):
+    svc,rid=setup(tmp_path,{"客户料号":"CP-404","型号":"D4015EXAMPLE"})
+    old=svc.store.get(rid)
+    old.update(reference_reviewed=True,reference_rules=3,item_match_issues={"lines.0.item_code":"旧规则无对应"})
+    svc.store.save(old,"legacy")
+    class Reviewed(Catalog):
+        def reviewed_items_many(self,account,parts):
+            assert account=="42" and parts==["CP-404"]
+            return {"CP-404":["R-C"]}
+        def items_by_model(self,*args,**kwargs):
+            pytest.fail("A customer part cannot fall back to a model")
+    svc.reference=Reviewed()
+    view=svc.review(rid)
+    line=view["order"]["lines"][0]
+    assert line["item_code"]=="R-C" and line["customer_item"]=="CP-404"
+    assert "已核对客户对照表" in view["provenance"]["lines.0.item_code"]
+    assert "lines.0.item_code" not in view["item_match_issues"]
+    assert svc.review(rid)["revision"]==view["revision"]
+
+
+def test_unmapped_customer_part_can_be_corrected_manually(tmp_path):
+    svc,rid=setup(tmp_path,{"客户料号":"CP-404","型号":"D4015EXAMPLE"})
+    svc.reference.items_by_model=lambda *args,**kwargs:pytest.fail("unscoped model lookup")
+    view=svc.review(rid)
+    path="lines.0.item_code"
+    assert view["order"]["lines"][0]["item_code"] is None and not view["can_prepare"]
+    assert path not in view["item_candidates"] and "客户料号" in view["item_match_issues"][path]
+    assert svc.revise(rid,view["revision"],{path:"R-GLOBAL"},"核对型号",human=True)["can_prepare"]
+
+
+def test_unavailable_customer_item_lookup_does_not_guess_from_model(tmp_path):
+    svc,rid=setup(tmp_path,{"客户料号":"CP-404","型号":"D4015EXAMPLE"})
+    def timeout(*_args):
+        raise TimeoutError("synthetic")
+    svc.reference.items=timeout
+    svc.reference.items_by_model=lambda *_args,**_kwargs:pytest.fail("must wait for customer lookup")
+    view=svc.review(rid)
+    assert view["order"]["lines"][0]["item_code"] is None
+    assert "未完成" in view["item_match_issues"]["lines.0.item_code"]
+
+
+@pytest.mark.parametrize("source_price",[None,"77","0"])
 def test_scoped_candidate_prices_are_prefetched_only_when_missing(tmp_path,source_price):
     svc,rid=setup(tmp_path,{"客户料号":"CP-MULTI","规格型号":"DEMO40003X-A","含税单价":source_price})
     class Prices(Catalog):
@@ -230,3 +304,49 @@ def test_submitted_old_record_keeps_original_receipt_and_codes(tmp_path):
     view=svc.review(rid)
     assert view["revision"]==old["revision"] and view["order"]["lines"][0]["item_code"]=="legacy"
     assert view["oracle_result"]==old["oracle_result"]
+
+
+@pytest.mark.parametrize("price_response,expected",[(None,"未查到"),(TimeoutError(),"暂未完成")])
+def test_selected_material_price_absence_has_actionable_review_reason(tmp_path,price_response,expected):
+    svc,rid=setup(tmp_path,{"客户料号":"CP-B","含税单价":None})
+    def price(*args,**kwargs):
+        if isinstance(price_response,Exception):
+            raise price_response
+        return price_response
+    svc.reference.price=price
+    view=svc.review(rid)
+    assert view["order"]["lines"][0]["item_code"]=="R-B"
+    issues=[i for i in view["issues"] if i["path"]=="lines.0.unit_price"]
+    assert any(expected in issue["message"] for issue in issues)
+
+
+def test_missing_lookup_prerequisites_explained_on_price_field(tmp_path):
+    svc,rid=setup(tmp_path,{"含税单价":None},customer=False)
+    view=svc.review(rid)
+    note=view["price_lookup_notes"]["lines.0.unit_price"]
+    assert "客户账号" in note and "内部物料编码" in note
+    assert any(i["path"]=="lines.0.unit_price" and i["message"]==note for i in view["issues"])
+
+
+@pytest.mark.parametrize("configured,message",[("unknown","尚未配置"),("exclusive","按未税计价")])
+async def test_history_basis_mismatch_is_explained_without_price_query(tmp_path,configured,message):
+    from types import SimpleNamespace
+    from order_mcp.sales_reference import SalesReference
+    svc,rid=setup(tmp_path,{"客户料号":"CP-B","含税单价":None})
+    draft=svc.store.get(rid)
+    draft["order"]["lines"][0]["price_basis"]="inclusive"
+    draft["provenance"]["lines.0.price_basis"]="人工复核：要求含税价"
+    svc.store.save(draft,"fixture")
+    class ScopedCatalog(Catalog):
+        price_basis_issue=SalesReference.price_basis_issue
+        def price(self,*args,**kwargs):
+            pytest.fail("Incompatible history basis must stop before querying the ERP")
+    svc.reference=ScopedCatalog()
+    svc.reference.gateway=SimpleNamespace(settings=SimpleNamespace(history_price_basis=configured))
+    view=svc.review(rid)
+    assert view["order"]["lines"][0]["unit_price"] is None
+    note=view["price_lookup_notes"]["lines.0.unit_price"]
+    assert message in note and "未查询" in note
+    assert any(i["path"]=="lines.0.unit_price" and i["message"]==note for i in view["issues"])
+    manual=await svc.lookup_price(rid,0)
+    assert manual["candidate"] is None and manual["message"]==note

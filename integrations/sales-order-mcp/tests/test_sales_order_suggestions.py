@@ -21,7 +21,7 @@ def make(tmp):
     svc=OrderService(Settings(data_dir=tmp),oracle=FakeOracle())
     svc.reference=Reference()
     data=order().model_dump(mode="json")
-    data.update(customer_name="简写",account_number=None,customer_po=None)
+    data.update(customer_name="完整客户A",account_number=None,customer_po=None)
     data["lines"][0].update(customer_item="CK",item_code=None,unit_price=None,price_basis="unknown")
     item=svc.store.create({"kind":"order","status":"review","order":data,"provenance":{},"warnings":[]})
     return svc,item["id"]
@@ -40,6 +40,18 @@ def test_first_view_and_change(tmp_path):
     assert changed["order"]["customer_po"].endswith("03")
     manual=svc.revise(rid,changed["revision"],{"lines.0.unit_price":"123.45"},"按原件",human=True)
     assert manual["order"]["lines"][0]["unit_price"]=="123.45"
+
+def test_unknown_history_basis_requires_employee_classification_before_prepare(tmp_path):
+    svc,rid=make(tmp_path)
+    view=svc.review(rid)
+    line=view["order"]["lines"][0]
+    assert line["unit_price"]=="42" and line["price_basis"]=="unknown"
+    assert any(issue["code"]=="tax_basis" for issue in view["issues"]) and not view["can_prepare"]
+    assert svc.review(rid)["order"]["lines"][0]["price_basis"]=="unknown"
+    revised=svc.revise(rid,view["revision"],{"lines.0.price_basis":"inclusive"},"核对历史参考金额税价",human=True)
+    assert revised["order"]["lines"][0]["unit_price"]=="42"
+    assert revised["order"]["lines"][0]["price_basis"]=="inclusive"
+    assert not any(issue["code"]=="tax_basis" for issue in revised["issues"])
 
 async def test_lookup_only_for_unpriced_lines_from_recognition_to_prepare(tmp_path):
     from unittest.mock import AsyncMock, Mock
@@ -90,7 +102,7 @@ def test_screenshot_keyword_comes_from_sender_not_recipient_or_sales_entity():
            {"name":"样例买方乙有限公司","account_number":"C3"}]
     ref.customers=lambda query,**opts: items if query=="样例工控" else []
     record={"order":{"customer_name":None},"customer_keywords":terms,"provenance":{}}
-    assert customer_reference(ref,record,set())==items[0]
+    assert customer_reference(ref,record,set()) is None
     assert [r["account_number"] for r in record["customer_candidates"]]==["C1","C2"]
     assert customer_keywords([], "@ExampleUser 早上好！帮忙订一台DEMO40002-A") == []
     assert customer_keywords([], "客户是样例工控，下单") == ["样例工控"]

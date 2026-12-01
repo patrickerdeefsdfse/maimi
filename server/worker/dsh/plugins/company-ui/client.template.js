@@ -1452,7 +1452,9 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
       const itemKey=row.key+'.item_code';
       const code=own(changes,itemKey)?changes[itemKey]:plain(lines[row.source].item_code);
       if(!code)return null;
-      if(quoteHeaderChanged||['unit','price_basis','customer_item','specification'].some(k=>own(changes,row.key+'.'+k))){
+      const basisChanged=own(changes,row.key+'.price_basis');
+      const basisForCode=changes[row.key+'.confirmedBasisCode']===code;
+      if(quoteHeaderChanged||(basisChanged&&!basisForCode)||['unit','customer_item','specification'].some(k=>own(changes,row.key+'.'+k))){
         return {status:'needs_context'};
       }
       if(!own(changes,itemKey))return null;
@@ -1466,7 +1468,7 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
       const base=plain(row?(row.source==null?null:lines[row.source][field]):header[field]);
       const quote=row&&['unit_price','price_basis'].includes(field)?selectedQuote(row):null;
       const quoted=quote?.status==='found';
-      const quotedValue=field==='unit_price'?(quoted?plain(quote.unit_price):''):(quoted&&quote.price_basis!=='unknown'?plain(quote.price_basis):base);
+      const quotedValue=field==='unit_price'?(quoted?plain(quote.unit_price):''):(quoted?plain(quote.price_basis):base);
       const value=own(changes,local)?changes[local]:quote?quotedValue:base;
       const issue=src===null?[]:(indexed.get(src)||[]);
       const rule=src!==null&&own(defaults,src)?defaults[src]:null;
@@ -1484,10 +1486,24 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
       const name=(row?'第 '+(displayIndex+1)+' 行 ':'')+label;
       const props={'aria-label':name,'aria-required':required,value,disabled:inactive,onChange:e=>{
         const inputValue=e.target.value;
-        if(field==='unit_price'&&row&&(quote||own(changes,row.key+'.item_code'))){
+        if(field==='price_basis'&&quoted&&quote.price_basis==='unknown'){
+          const itemKey=row.key+'.item_code';
+          const code=own(changes,itemKey)?changes[itemKey]:plain(lines[row.source].item_code);
+          setChanges(old=>({...old,[local]:inputValue,[row.key+'.confirmedBasisCode']:code}));
+          setNotice('');
+        }else if(field==='unit_price'&&row&&(quote||own(changes,row.key+'.item_code'))){
           setChanges(old=>{
             const next={...old,[local]:inputValue}, basis=row.key+'.price_basis';
-            if(quoted&&['inclusive','exclusive'].includes(quote.price_basis)&&!own(old,basis))next[basis]=quote.price_basis;
+            if(quoted&&!own(old,basis))next[basis]=quote.price_basis;
+            return next;
+          });setNotice('');
+        }else if(field==='item_code'&&row){
+          setChanges(old=>{
+            const next={...old}, marker=row.key+'.confirmedBasisCode';
+            if(inputValue===base)delete next[local];else next[local]=inputValue;
+            if(own(next,marker)&&next[marker]!==inputValue){
+              delete next[marker];if(!own(next,row.key+'.unit_price'))delete next[row.key+'.price_basis'];
+            }
             return next;
           });setNotice('');
         }else bind(local,inputValue,base);
@@ -1503,7 +1519,7 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
       if(Array.isArray(itemOptions)&&itemOptions.length&&!customerChanged&&!own(changes,row.key+'.customer_item')&&!own(changes,row.key+'.specification')){
         controlNode=h('div',{style:{display:'grid',gap:4}},
           input(),h('select',{'aria-label':name+'候选',value:'',disabled:inactive,
-            style:{...control,width:'100%',minWidth:0},onChange:e=>{if(e.target.value)bind(local,e.target.value,base);}},
+            style:{...control,width:'100%',minWidth:0},onChange:e=>{if(e.target.value)props.onChange(e);}},
             h('option',{value:''},'选择匹配料号'),...itemOptions.map(code=>h('option',{key:code,value:code},code))));
       }else if(field==='business_entity'&&companies.length){
         controlNode=h(React.Fragment,null,
@@ -1534,6 +1550,13 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
       if(changedLayout)result.line_layout=layout.map(row=>row.source);
       for(const [field] of orderFields){const key='header.'+field;if(own(changes,key))result[field]=nullable(changes[key]);}
       layout.forEach((row,i)=>{for(const [field] of itemFields){const key=row.key+'.'+field;if(own(changes,key))result['lines.'+i+'.'+field]=nullable(changes[key]);}});
+      layout.forEach((row,i)=>{
+        const quote=selectedQuote(row),basis=changes[row.key+'.price_basis'];
+        if(own(changes,row.key+'.confirmedBasisCode')&&['inclusive','exclusive'].includes(basis)
+            &&quote?.status==='found'&&quote.price_basis==='unknown'){
+          result['lines.'+i+'.unit_price']=plain(quote.unit_price);
+        }
+      });
       return result;
     }
     async function invoke(action,args){

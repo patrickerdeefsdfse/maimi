@@ -16,6 +16,8 @@ from .config import Settings
 from .ingest import EXTENSIONS, upload
 from .integrations import ArchiveService
 from .hongyi import archive_target_status
+from .customer_directory import CustomerDirectory
+from .oracle import OracleGateway
 from .service import OrderService
 from .store import digest
 
@@ -40,6 +42,8 @@ def create_app(settings=None, *, auth_key=None, provider=None, oracle=None, arch
                      transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
                      max_request_body_size=42 * 1024 * 1024)
     slots = asyncio.Semaphore(2)
+    gateway = oracle if oracle is not None else OracleGateway(base)
+    directory = CustomerDirectory.configured(root, gateway) if isinstance(gateway, OracleGateway) else None
 
     @server.tool()
     async def sales_order(action: str, arguments: dict, ctx: Context) -> dict:
@@ -58,6 +62,8 @@ def create_app(settings=None, *, auth_key=None, provider=None, oracle=None, arch
                          user_code=employee)
         scoped.data_dir.mkdir(parents=True, exist_ok=True)
         service = OrderService(scoped, provider=provider, oracle=oracle, store=store)
+        if service.reference is not None:
+            service.reference.directory = directory
         archive = ArchiveService(service, archive_apis)
         if action in {"approval_pending", "approval_detail", "approval_decide"}:
             from .order_approvals import OrderApprovals
@@ -179,5 +185,13 @@ def create_app(settings=None, *, auth_key=None, provider=None, oracle=None, arch
             if ("origin" in headers or "sec-fetch-site" in headers or
                     not secrets.compare_digest(supplied, ("Bearer "+key).encode())):
                 return await Response(status_code=403)(scope,receive,send)
+        if scope["type"] == "lifespan" and directory is not None:
+            task = asyncio.create_task(directory.run())
+            try:
+                await inner(scope,receive,send)
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+            return
         await inner(scope,receive,send)
     return guarded

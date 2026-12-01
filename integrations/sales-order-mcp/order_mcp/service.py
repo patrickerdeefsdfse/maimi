@@ -4,6 +4,7 @@ import secrets
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from datetime import datetime
+from time import time
 from zoneinfo import ZoneInfo
 from .config import Settings
 from .oracle import OracleGateway, OraclePrecreateRejected, OracleCreateUncertain
@@ -11,20 +12,67 @@ from .fastapi_extract import FastAPIExtractor
 from .fastapi_rows import mapped_orders
 from .rules import ENTITIES, MasterData, validate, export_xml
 from .schema import Issue, Line, Order
-from .order_suggestions import customer_keywords, history_basis
+from .order_suggestions import customer_keywords, history_basis, set_sales_company
 from pydantic import ValidationError
 from .store import Store, digest, now
 from .order_suggestions import ENTITIES_FOR_REVIEW, enrich, reset_reference_values, set_currency_hints, original_excerpt, refresh_item_roles
 
-REFERENCE_RULES = 3
+REFERENCE_RULES = 4
 
 
-def apply_business_defaults(record):
+def restore_reference_inputs(record):
+    """Use original evidence for editable drafts reviewed with an older reference rule."""
+    defaults = record.get("business_defaults", {})
+    provenance = record.get("provenance", {})
+    order = record["order"]
+    derived_account = defaults.get("account_number", {}).get("reference")
+    reservation = None
+    prior_po = defaults.get("customer_po", {})
+    if derived_account and prior_po.get("reference") and prior_po.get("value") == order.get("customer_po"):
+        reservation = (order.get("account_number"), order.get("customer_po"))
+    for path in list(defaults):
+        info = defaults[path]
+        if not info.get("reference") or str(provenance.get(path, "")).startswith("人工复核"):
+            continue
+        if path == "customer_po" and not derived_account:
+            continue
+        parts = path.split(".")
+        target = order if len(parts) == 1 else order["lines"][int(parts[1])]
+        field = parts[-1]
+        while info.get("reference") and target.get(field) == info.get("value"):
+            target[field] = info.get("previous")
+            if info.get("previous_source"):
+                provenance[path] = info["previous_source"]
+            else:
+                provenance.pop(path, None)
+            info = info.get("previous_default") or {}
+            if info:
+                defaults[path] = info
+            else:
+                defaults.pop(path, None)
+    return reservation
+
+
+DOMESTIC_TYPE_REASON = "按已核对的销售公司内销出货订单类型填写。"
+YUAN = {"CNY", "RMB", "人民币"}
+
+
+def default_domestic_type(record):
+    order = record["order"]
+    conflicts = record.get("header_conflicts", {})
+    if (order.get("order_type") or {"currency", "order_type", "business_entity"}.intersection(conflicts)
+            or (order.get("currency") or "CNY").strip().upper() not in YUAN
+            or str(record.get("provenance", {}).get("order_type", "")).startswith("人工复核")):
+        return None
+    return ENTITIES.get(order.get("business_entity"), (None, None))[0]
+
+
+def apply_business_defaults(record, *, materialize_order_type=True):
     """Materialize editable defaults once, keeping their source for the review card."""
     order = record["order"]
     defaults = record.setdefault("business_defaults", {})
     provenance = record.setdefault("provenance", {})
-    changed = False
+    changed = set_sales_company(record)
 
     def fill(target, field, path, value, reason):
         nonlocal changed
@@ -37,7 +85,9 @@ def apply_business_defaults(record):
 
     for index, line in enumerate(order.get("lines", [])):
         basis_path = f"lines.{index}.price_basis"
-        if line.get("price_basis") in (None, "", "unknown") and not str(provenance.get(basis_path, "")).startswith("人工复核"):
+        unclassified_history=defaults.get(f"lines.{index}.unit_price",{}).get("history_basis_unverified")
+        if (line.get("price_basis") in (None, "", "unknown") and not unclassified_history
+                and not str(provenance.get(basis_path, "")).startswith("人工复核")):
             fill(line, "price_basis", basis_path, "inclusive", "原单未注明单价口径，默认含税，可修改。")
         if not str(line.get("request_date") or "").strip():
             today = datetime.now(ZoneInfo("Asia/Shanghai")).date().isoformat()
@@ -47,14 +97,27 @@ def apply_business_defaults(record):
     kind = (order.get("order_type") or "").strip()
     original_currency = order.get("currency")
     currency = (original_currency or "").strip().upper()
-    yuan = {"CNY", "RMB", "人民币"}
-    if not kind and (not currency or currency in yuan):
-        kind = ENTITIES.get(order.get("business_entity"), ("", ""))[0]
+    # Absent and domestic currencies use the configured domestic order type.
+    conflicts = record.get("header_conflicts", {})
+    type_default = defaults.get("order_type", {})
+    incompatible = bool(currency and currency not in YUAN) or "currency" in conflicts
+    if incompatible and kind and type_default.get("value") == kind:
+        kind = type_default.get("previous") or ""
+        order["order_type"] = kind or None
+        del defaults["order_type"]
+        provenance.pop("order_type", None)
+        if type_default.get("previous_source"):
+            provenance["order_type"] = type_default["previous_source"]
+        changed = True
+    if not kind:
+        kind = default_domestic_type(record) or ""
+        if kind and materialize_order_type:
+            fill(order, "order_type", "order_type", kind, DOMESTIC_TYPE_REASON)
     domestic = "内销" in kind and "外销" not in kind
     independent = record.get("explicit_currency") or str(provenance.get("currency","")).startswith("人工复核")
     if domestic and original_currency != "CNY" and not independent and "currency" not in record.get("header_conflicts",{}):
         reason = "内销交易使用人民币。"
-        if currency and currency not in yuan:
+        if currency and currency not in YUAN:
             reason += f"原币种为 {original_currency}，请核对人民币单价和金额，系统未折算金额。"
         fill(order, "currency", "currency", "CNY", reason)
     elif not domestic and "currency" in defaults and defaults["currency"]["reason"].startswith("内销"):
@@ -138,7 +201,8 @@ class OrderService:
             warnings.append("识别服务未返回订单明细，已保留原件并提供空白草稿，请按原件录入。")
         drafts=[]
         excerpt = await asyncio.to_thread(original_excerpt,source) if len(groups)==1 and (
-            not groups[0][0].currency or not groups[0][0].customer_name) else ""
+            not groups[0][0].currency or not groups[0][0].customer_name
+            or groups[0][0].business_entity not in ENTITIES_FOR_REVIEW) else ""
         for order,provenance,positions in groups:
             resolved,master_provenance=self.master.resolve(order)
             draft={"kind":"order","status":"review","original_path":str(source),"file_name":file_name,
@@ -153,6 +217,11 @@ class OrderService:
                    for k in ("需方","买方","采购方","客户简称","发送人","发件人","群名称")]
             context="\n".join([visible,excerpt,source_text,chat_text if single_attachment else ""]) if len(groups)==1 else visible
             draft["customer_keywords"]=customer_keywords(names,context)
+            seller_rows = [rows[n-1] for n in positions if 0 < n <= len(rows)]
+            seller_text = "\n".join(str(row.get("原文") or "")[:6000] for row in seller_rows)
+            if len(groups) == 1:
+                seller_text += "\n" + excerpt + "\n" + source_text
+            set_sales_company(draft, seller_rows, seller_text)
             drafts.append(draft)
         return drafts,extracted
 
@@ -174,13 +243,16 @@ class OrderService:
         if record is None:
             record = self.store.get(rid)
         editable = record.get("status") in {"review","prepared"}
-        changed = editable and apply_business_defaults(record)
         legacy = editable and record.get("reference_reviewed") and record.get("reference_rules")!=REFERENCE_RULES
-        if editable and record.get("reference_rules")!=REFERENCE_RULES:
+        reservation = restore_reference_inputs(record) if legacy and self.reference else None
+        changed = editable and apply_business_defaults(record, materialize_order_type=False)
+        if editable and (record.get("reference_rules") or 0) < 3:
             if refresh_item_roles(record):
                 changed=True
-        if editable and self.reference and (legacy or not record.get("reference_reviewed")):
-            enrich(self,record)
+        next_attempt = record.get("reference_retry_after")
+        retry_due = next_attempt is not None and time() >= next_attempt
+        if editable and self.reference and (legacy or not record.get("reference_reviewed") or retry_due):
+            enrich(self, record, reservation=reservation)
             record["reference_reviewed"]=True
             record["reference_rules"]=REFERENCE_RULES
             changed=True
@@ -207,7 +279,15 @@ class OrderService:
                 issues.append(Issue(path="business_entity", code="warehouse_missing",
                     message=f"该销售公司指定的仓库 {warehouse} 在当前 Oracle 环境未建档，请 ERP 管理员核对发运组织。"))
         from .integrations import archive_state
-        reviewed = {k: v for k, v in record.items() if k not in {"original_path","originals","raw","confirmation"}}
+        reviewed = {k: v for k, v in record.items() if k not in {"original_path","originals","raw","confirmation","pending_po_reservation","reference_retry_after"}}
+        if record.get("status") in {"review", "prepared"}:
+            # Older drafts already submit this type via validate()/export_xml().
+            # Display it without modifying an existing confirmation or its signed input.
+            kind = default_domestic_type(record)
+            if kind:
+                reviewed["order"] = dict(record["order"], order_type=kind)
+                reviewed["business_defaults"] = dict(record.get("business_defaults", {}),
+                    order_type={"value": kind, "previous": None, "reason": DOMESTIC_TYPE_REASON})
         if "originals" in record:
             reviewed["source_names"] = [doc["file_name"] for doc in record["originals"]]
         for field,values in record.get("header_conflicts",{}).items():
@@ -217,9 +297,20 @@ class OrderService:
         for path,text in record.get("item_match_issues",{}).items():
             issues.append(Issue(path=path,code="item_match",message=text))
         price_notes=record.get("price_lookup_notes",{})
-        for issue in issues:
-            if issue.path in price_notes and issue.code=="required":
-                issue.message=price_notes[issue.path]
+        if price_notes:
+            public_provenance = dict(reviewed.get("provenance", {}))
+            observation_prefix = "原识别数值待核："
+            for issue in issues:
+                if issue.code != "required" or issue.path not in price_notes or not issue.path.endswith(".unit_price"):
+                    continue
+                issue.message = price_notes[issue.path]
+                observation = public_provenance.get(issue.path)
+                if isinstance(observation, str) and observation.startswith(observation_prefix):
+                    # The review card prints observations above field issues. Retain the source
+                    # after the actionable lookup result and leave the stored evidence intact.
+                    issue.message += " 原件识别：" + observation[len(observation_prefix):]
+                    del public_provenance[issue.path]
+            reviewed["provenance"] = public_provenance
         if record.get("segmented_po") and record["segmented_po"]==order.customer_po:
             issues.append(Issue(path="lines",code="line_limit",message="同一采购订单超过当前每单 500 行的上限，已分段展示。原 PO 整单尚不能提交，请核对原单并联系订单管理员。"))
         if "archive_status" in reviewed:
@@ -247,7 +338,7 @@ class OrderService:
             if not human:
                 raise ValueError("更改明细行须由员工在复核表中操作。")
             revise_line_layout(record, edits.pop("line_layout"))
-        reset_reference_values(record, set(edits))
+        reset_reference_values(record, set(edits), human=human)
         for path, value in edits.items():
             pieces = path.split(".")
             if (isinstance(value,(dict,list,bool)) or isinstance(value,str) and len(value)>500):
@@ -346,12 +437,16 @@ class OrderService:
         item_code = line.item_code
         if not order.account_number or not order.customer_name or not item_code:
             raise ValueError("请先核对客户账号、客户名称和本行订购项目，再查询价格。")
+        basis_issue=None
         if self.reference:
             if not order.business_entity or not order.currency:
                 raise ValueError("请先核对订单的销售公司和币种，再查询价格。")
-            candidate = await asyncio.to_thread(self.reference.price, order.account_number, order.customer_name,
-                item_code, order.business_entity, order.currency,history_basis(record,line_index,line.price_basis),
-                unit=line.unit,exclude_po=order.customer_po)
+            requested=history_basis(record,line_index,line.price_basis)
+            if callable(getattr(type(self.reference),"price_basis_issue",None)):
+                basis_issue=self.reference.price_basis_issue(requested)
+            candidate = None if basis_issue else await asyncio.to_thread(self.reference.price,
+                order.account_number, order.customer_name, item_code, order.business_entity, order.currency,
+                requested,unit=line.unit,exclude_po=order.customer_po)
         else:
             candidate = await asyncio.to_thread(self.oracle.price, order.account_number, order.customer_name, item_code)
         source = "oracle_history"
@@ -361,7 +456,7 @@ class OrderService:
             if not apis.config.get("price_list", {}).get("enabled"):
                 return {"order_id": rid, "revision": record["revision"], "line_index": line_index,
                         "candidate": None, "requires_confirmation": True,
-                        "message": "未找到匹配的历史订单价格，客户价目表接口尚未配置。请向提交人核对价格。"}
+                        "message": basis_issue or "未找到匹配的历史发货价格，客户价目表接口尚未配置。请向提交人核对价格。"}
             candidate = await apis.request("price_list", {"account_number": order.account_number,
                 "item_code": item_code, "business_entity": order.business_entity})
             source = "customer_price_list"
@@ -391,8 +486,8 @@ class OrderService:
         record["confirmation"] = {"hash": hashlib.sha256(token.encode()).hexdigest(), "order_digest": digest(record["order"])}
         saved = self.store.save(record, "prepared")
         return {"order_id": rid, "revision": saved["revision"], "confirmation_token": token,
-                "business_defaults": record.get("business_defaults", {}), "provenance": record.get("provenance", {}),
-                "order": record["order"], "normalized": result["normalized"], "issues": result["issues"],
+                "business_defaults": result.get("business_defaults", {}), "provenance": result.get("provenance", {}),
+                "order": result["order"], "normalized": result["normalized"], "issues": result["issues"],
                 "warnings": record["warnings"], "instruction": "向用户完整展示内容和警告，得到明确确认后才可提交。"}
 
     def export(self, rid, *, expected_revision=None):

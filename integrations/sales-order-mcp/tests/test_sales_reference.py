@@ -51,8 +51,25 @@ def test_mapping_scoped_to_exact_customer_and_item_and_master_org():
     assert ref.items("","A00019","test")==[]
     assert ref.items("A","A00019","test")==[{"item_code":"X123","customer_item":"A00019","unit":"PCS"}]
     sql,b=ref.calls[0]
-    assert "msi.organization_id=82" in sql and "mci.customer_item_number=:customer_item" in sql
+    assert "msi.organization_id=82" in sql and "upper(trim(mci.customer_item_number))=:customer_item" in sql
+    assert "master_organization_id=82" not in sql
     assert b["account"]=="A" and b["customer_item"]=="A00019"
+
+
+def test_batched_part_keys_preserve_punctuation_leading_zeros_and_original_spelling():
+    ref=Fixture([("R1","001-A"),("R2","001A")])
+    result=ref.items_many("42",[" ００１-ａ ","001-A","001a","01-A"])
+    assert result=={" ００１-ａ ":["R1"],"001-A":["R1"],"001a":["R2"]}
+    sql,binds=ref.calls[0]
+    assert set(v for k,v in binds.items() if k.startswith("part"))=={"001-A","001A","01-A"}
+    assert "msi.organization_id=82" in sql and "master_organization_id=82" not in sql
+
+
+def test_customer_only_model_does_not_query_other_customers_or_inventory():
+    ref=Fixture()
+    assert ref.items_by_model("42","D401EXAMPLE",customer_only=True)==[]
+    assert len(ref.calls)==1 and "cust.account_number=:account" in ref.calls[0][0]
+    assert ref.items_by_model(None,"D401EXAMPLE",customer_only=True)==[] and len(ref.calls)==1
 
 
 def test_history_uses_pickup_date_and_matching_basis_currency_entity_item_account():
@@ -64,7 +81,8 @@ def test_history_uses_pickup_date_and_matching_basis_currency_entity_item_accoun
     assert (result["currency"],result["price_basis"],result["latest_pickup_date"])==("CNY","exclusive","2025-02-01")
     sql,b=ref.calls[0]
     assert b==dict(account="A",customer_name="示例员甲客户",item="测试物料",entity="示例员甲主体",currency="CNY",unit="PCS",exclude_po=None)
-    assert "coalesce(d.latest_pickup_date,h.booked_date,h.ordered_date,h.creation_date)" in sql and "order by price_date desc nulls last" in sql
+    assert "w.latest_pickup_date price_date" in sql and "order by price_date desc nulls last" in sql
+    assert "ledger.ledger_id=ou.set_of_books_id" in sql and "ledger.description=:entity" in sql
     assert "msi.segment1=:item" in sql and "msi.inventory_item_id=l.inventory_item_id" in sql and "w.released_status not in ('R','D')" in sql
 
 
@@ -136,11 +154,10 @@ def test_lookup_tools_use_scoped_reference_without_mutating_review(tmp_path):
     assert workflow.store.get(draft["id"])["revision"]==draft["revision"]
 
 
-def test_recent_order_without_shipment_can_supply_price_but_skips_current_po():
-    ref=Fixture([("12.345", None, None, "PCS", date(2026,11,20))])
-    result=ref.price("C","客户","R1","主体","CNY",exclude_po="PO-NEW")
-    assert result["price"]=="12.345" and result["price_date"]=="2026-11-20"
-    assert result["latest_pickup_date"] is None and result["price_basis"]=="unknown"
+def test_history_requires_eligible_pickup_and_skips_current_po():
+    ref=Fixture()
+    assert ref.price("C","客户","R1","主体","CNY",exclude_po="PO-NEW") is None
     sql,binds=ref.calls[0]
+    assert "join wsh_delivery_details" in sql and "w.latest_pickup_date is not null" in sql
     assert binds["exclude_po"]=="PO-NEW" and "h.cust_po_number<>:exclude_po" in sql
     assert "nvl(h.cancelled_flag,'N')='N'" in sql
