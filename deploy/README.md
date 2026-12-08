@@ -8,6 +8,10 @@
 
 替换网关副本会沿用其 Deployment 中的分享地址、卷和挂载。恢复整套集群时，取同一发布点的 Deployment 和它引用的不可变 ConfigMap，并提供对应的已验证镜像。企业插件后台还需要已迁移至 030 的 PostgreSQL 数据库（含插件版本、授权、回执和审计）。用两个副本分别核对当前发布的模块摘要，经公司域名核对首页链接、更新清单和后台登录保护。历史模板及早期集群快照需要配合后续的发布和迁移记录使用。
 
+聊天工作区当前的节点内存读取权限见 kubernetes/chat-retention-node-health.json。它只向聊天管理账号开放两个指定节点的只读指标。当前管理器与工作区的部署摘要、准入配置名称及校验值见 server/release.json。传入一个 Deployment 的 JSON 给 kubernetes/unmounted_configmap_volumes.py，可生成带资源版本校验的补丁，只移除没有任何容器引用的 ConfigMap 卷。补丁应用前可先用服务端 dry run 核对。
+
+共享工作区存储的公开源码从部署环境读取 MAIMI_NFS_SERVER、MAIMI_NFS_EXPORT、MAIMI_CHAT_NAMESPACE_UID 和 MAIMI_EXECUTION_NAMESPACE_UID。由现场设置已挂载的 NFS 服务、导出路径及两个命名空间的固定 UID，运行时仍检查挂载来源、目录权限和卷声明身份。
+
 包含 `serving_ready` 的管理器使用鉴权的 `GET /v1/ready` 做启动和就绪检查，`GET /v1/status` 继续向运维报告需要处理的工作区。两组探针随对应角色的代码一起切换。目录中引用 r106 镜像的历史模板保留该镜像支持的旧端点。
 
 | 路径 | 设施和用途 |

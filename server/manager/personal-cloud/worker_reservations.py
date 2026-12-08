@@ -17,7 +17,7 @@ import uuid
 import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
-from sandbox_lifecycle import CapacityPolicy, LifecycleStore
+from sandbox_lifecycle import CapacityPolicy, LifecycleStore, changed_management_fields
 from execution_pool import PROFILES
 
 
@@ -141,6 +141,7 @@ class PostgresReservations(LifecycleStore):
         self._operation_waiters = 0
         self._owner_waiters = {}
         self._dsn = dsn
+        self._query_pool = None
         self._termination_verifier = termination_verifier
         self.max_hosts = max_hosts
         self.capacity = capacity or CapacityPolicy(maximum_hosts=max_hosts or 2)
@@ -148,8 +149,22 @@ class PostgresReservations(LifecycleStore):
         require(not max_hosts or max_hosts == self.capacity.maximum_hosts, 'CAPACITY_POLICY_MISMATCH')
 
     async def _connect(self):
-        return await psycopg.AsyncConnection.connect(self._dsn, autocommit=True,
-            row_factory=dict_row, connect_timeout=5, options='-c statement_timeout=15000 -c lock_timeout=8000')
+        from manager_db_pool import postgres_settings
+        return await psycopg.AsyncConnection.connect(self._dsn, **postgres_settings(self._dsn))
+
+    @asynccontextmanager
+    async def query_connection(self):
+        from manager_db_pool import new_query_pool
+        if self._query_pool is None:
+            self._query_pool = new_query_pool(self._dsn)
+        await self._query_pool.open()
+        async with self._query_pool.connection() as connection:
+            yield connection
+
+    async def close_query_pool(self):
+        if self._query_pool is not None:
+            await self._query_pool.close()
+            self._query_pool = None
 
     @asynccontextmanager
     async def operation(self, owner, *, wait=False):
@@ -266,16 +281,16 @@ class PostgresReservations(LifecycleStore):
 
     async def list_cache_cleanup(self):
         if not self.capacity.pool or self.role!='chat':return []
-        async with await self._connect() as connection:
+        async with self.query_connection() as connection:
             cur=await connection.execute("""SELECT r.owner_key FROM platform.worker_runtime_reservations r
                 JOIN platform.worker_runtime_owners o USING(owner_key)
                 WHERE r.purpose='worker' AND r.state='RELEASED' AND r.release_audit_id IS NOT NULL
-                AND o.storage_admitted AND r.released_at < clock_timestamp()-interval '300 seconds'
+                AND o.storage_admitted AND r.released_at < statement_timestamp()-interval '300 seconds'
                 AND NOT EXISTS(SELECT 1 FROM platform.worker_runtime_reservations newer WHERE newer.owner_key=r.owner_key AND newer.purpose='worker' AND newer.generation>r.generation)
                 AND NOT EXISTS(SELECT 1 FROM platform.worker_runtime_reservations busy WHERE busy.owner_key=r.owner_key AND busy.state<>'RELEASED')
                 AND NOT EXISTS(SELECT 1 FROM execution.worker_runtime_reservations busy WHERE busy.owner_key=r.owner_key AND busy.state<>'RELEASED')
                 AND NOT EXISTS(SELECT 1 FROM platform.worker_runtime_events e WHERE e.owner_key=r.owner_key AND e.event_type='CACHE_SWEEP_COMPLETE' AND (e.details->>'chat_generation')::bigint>=r.generation)
-                AND NOT EXISTS(SELECT 1 FROM platform.worker_runtime_events e WHERE e.owner_key=r.owner_key AND e.event_type='CACHE_SWEEP_ATTEMPT' AND e.created_at>clock_timestamp()-interval '300 seconds')
+                AND NOT EXISTS(SELECT 1 FROM platform.worker_runtime_events e WHERE e.owner_key=r.owner_key AND e.event_type='CACHE_SWEEP_ATTEMPT' AND e.created_at>statement_timestamp()-interval '300 seconds')
                 ORDER BY r.released_at LIMIT 1""")
             return [row['owner_key'] for row in await cur.fetchall()]
 
@@ -293,18 +308,18 @@ class PostgresReservations(LifecycleStore):
             await require_no_transfer(self,op)
 
     async def get(self, owner):
-        async with await self._connect() as connection:
+        async with self.query_connection() as connection:
             cur = await connection.execute(f"SELECT r.*,o.storage,o.storage_admitted FROM {self.schema}.worker_runtime_reservations r JOIN {self.schema}.worker_runtime_owners o USING(owner_key) WHERE owner_key=%s ORDER BY generation DESC LIMIT 1",(owner_key(owner),))
             return _record(await cur.fetchone())
 
     async def list_active(self, limit=1000):
         require(type(limit) is int and 1 <= limit <= 10000, 'INVALID_LIMIT')
-        async with await self._connect() as connection:
+        async with self.query_connection() as connection:
             cur = await connection.execute(f"SELECT r.*,o.storage,o.storage_admitted FROM {self.schema}.worker_runtime_reservations r JOIN {self.schema}.worker_runtime_owners o USING(owner_key) WHERE state<>'RELEASED' ORDER BY owner_key LIMIT %s",(limit,))
             return [_record(row) for row in await cur.fetchall()]
 
     async def get_storage(self, owner):
-        async with await self._connect() as connection:
+        async with self.query_connection() as connection:
             cur = await connection.execute(f'SELECT storage,storage_admitted FROM {self.schema}.worker_runtime_owners WHERE owner_key=%s',(owner_key(owner),))
             row = await cur.fetchone()
             return None if row is None or row['storage'] is None else dict(row['storage'],admitted=row['storage_admitted'])
@@ -484,24 +499,29 @@ class PostgresReservations(LifecycleStore):
                 if key not in ('expires_at','catalog_hash','policy_hash'): management[key] = value
             cur = await op.connection.execute(f'UPDATE {self.schema}.worker_runtime_reservations SET expires_at=%s,catalog_hash=%s,policy_hash=%s,management=%s,revision=revision+1,updated_at=clock_timestamp() WHERE owner_key=%s AND generation=%s RETURNING *',
                 (values.get('expires_at',row['expires_at']),values.get('catalog_hash',row['catalog_hash']),values.get('policy_hash',row['policy_hash']),Jsonb(management),op.owner,generation))
-            await self._event(op,generation,'MANAGEMENT_UPDATED',{'fields':sorted(values)})
+            changed = changed_management_fields(_record(row), values)
+            if changed:
+                await self._event(op, generation, 'MANAGEMENT_UPDATED', {'fields': changed})
             return _record(await cur.fetchone(),owner)
 
-    async def _state(self, op, generation, target, code=None):
+    async def _state(self, op, generation, target, code=None, *, termination=None):
         require(code is None or isinstance(code,str) and re.fullmatch(r'[A-Z][A-Z0-9_]{0,63}',code), 'INVALID_ERROR_CODE')
         async with op.connection.transaction():
             owner = await self._owner(op)
             row = await self._reservation(op,generation)
             require(row['state'] != 'RELEASED', 'RESERVATION_RELEASED')
             cur = await op.connection.execute(f'UPDATE {self.schema}.worker_runtime_reservations SET state=%s,last_error_code=%s,revision=revision+1,updated_at=clock_timestamp() WHERE owner_key=%s AND generation=%s RETURNING *',(target,code,op.owner,generation))
-            await self._event(op,generation,target,{'code':code} if code else {})
+            details = {'code': code} if code else {}
+            if target == 'UNCERTAIN' and code == 'WORKER_START_EXITED' and termination:
+                details['termination'] = termination
+            await self._event(op,generation,target,details)
             return _record(await cur.fetchone(),owner)
 
     async def mark_deleting(self, op, generation):
         return await self._state(op,generation,'DELETING')
 
-    async def mark_uncertain(self, op, generation, code='EXTERNAL_RESULT_UNKNOWN'):
-        return await self._state(op,generation,'UNCERTAIN',code)
+    async def mark_uncertain(self, op, generation, code='EXTERNAL_RESULT_UNKNOWN', *, termination=None):
+        return await self._state(op,generation,'UNCERTAIN',code,termination=termination)
 
     async def release(self, op, generation, evidence):
         require(self._termination_verifier is not None, 'TRUSTED_TERMINATION_VERIFIER_REQUIRED')

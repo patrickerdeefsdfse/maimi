@@ -22,11 +22,6 @@ let targetEmployees = [];
 let grantTotals = new Map();
 let pendingBatch = null;
 let batchRunning = false;
-let policies = [];
-let policyRevision = 0;
-
-const editingPolicies = new Map();
-const savingPolicies = new Set();
 let catalogTarget = null;
 let eventFilter = null;
 let employee = '';
@@ -58,10 +53,7 @@ function accessError(response) {
   authorized = false;
   canManageRoles = false;
   resetRole();
-  ++policyRevision;
   resetJobs();
-  policies = [];
-  editingPolicies.clear();
   targetEmployees = [];
   selectedPlugins.clear();
   cancelBatch();
@@ -72,7 +64,7 @@ function accessError(response) {
   clearCatalog();
   versions = [];
   checks.clear();
-  for (const id of ['versions','events','network-list']) el(id).replaceChildren();
+  for (const id of ['versions','events']) el(id).replaceChildren();
   for (const id of ['sections','grants-panel','releases-panel','activity-panel','guide-panel','roles-panel','retry-load']) el(id).hidden = true;
   if (el('confirm-change').open) el('confirm-change').close('cancel');
   el('archive').value = '';
@@ -154,22 +146,10 @@ function render() {
         + (totals?.job_limited ? '（含岗位受限 ' + totals.job_limited + ' 人）' : '')
         + (totals?.retained ? ' · 停用后保留 ' + totals.retained + ' 人' : ''),'state'));
     }
-    const linked = policies.filter(policy => matchesPolicy(plugin, policy));
-    for (const policy of linked) row.append(policyControls(policy));
     rows.append(row);
   }
   el('items').replaceChildren(rows);
-  const extras = policies.filter(policy => !plugins.some(plugin => matchesPolicy(plugin,policy))
-    && (policy.name + ' ' + policy.skill).toLowerCase().includes(query));
-  el('extra-network').hidden = !extras.length || (targetEmployees.length > 0 && scope !== 'all');
-  el('network-list').replaceChildren(...extras.map(policy => {
-    const row = node('li','','plugin');
-    const info = node('div','');
-    info.append(node('h3',policy.name), node('small','内置技能 · 仅管理沙箱'));
-    row.append(info,policyControls(policy));
-    return row;
-  }));
-  el('empty').hidden = Boolean(results.length || !el('extra-network').hidden);
+  el('empty').hidden = Boolean(results.length);
   syncBatch();
 }
 
@@ -353,9 +333,7 @@ function openLocation(initial = false) {
   if (!initial && name === panel) return;
   if (panel==='grants') {
     stopJobsPolling();
-    ++policyRevision;
-    editingPolicies.clear();
-    cancelBatch();
+        cancelBatch();
   }
   ++viewRevision;
   ++generation;
@@ -375,12 +353,7 @@ function openLocation(initial = false) {
   if (!authorized) return;
   if (!initial) el('page-title').focus();
   if (name === 'grants') {
-    policies = [];
-    const loaded = Promise.all([loadNetwork(), refreshJobs(), initial ? undefined : loadEnteredEmployee()]);
-    const version = viewRevision;
-    if (route === 'network') loaded.then(() => {
-      if (authorized && viewRevision === version && !el('catalog').hidden) el('network-scope-note').focus();
-    });
+      void Promise.all([refreshJobs(), initial ? undefined : loadEnteredEmployee()]);
     return;
   }
   statusText.textContent = '';
@@ -462,102 +435,6 @@ function actionButton(label,fn) {
   button.addEventListener('click', fn);
   return button;
 }
-// Project skill names match the gateway's skill-network catalog.
-const PROJECT_SKILLS = {meeting:'meeting-documents',heatcost:'drawing-cost-analysis',
-  service:'server-operations','infrastructure-monitor':'infrastructure-monitor',
-  'sales-orders':'sales-orders','sales-order-approval':'sales-order-approval'};
-function matchesPolicy(plugin, policy) {
-  if (plugin.delivery === 'bundled_skill') return plugin.skill === policy.skill;
-  if (plugin.kind === 'skill' || plugin.kind === 'native') return policy.skill === 'company-' + plugin.plugin_key;
-  return policy.project_key ? policy.project_key === plugin.plugin_key
-    : PROJECT_SKILLS[plugin.plugin_key] === policy.skill;
-}
-function policyControls(policy) {
-  const wrap = node('div','','inline-network');
-  if (!Object.hasOwn(NETWORK_LABEL,policy.network_mode) || !Number.isSafeInteger(policy.revision)) {
-    wrap.append(node('small','沙箱设置暂不可用'));
-    return wrap;
-  }
-  const current = policy.network_mode;
-  const next = current === 'public' ? 'confidential' : 'public';
-  const draft = editingPolicies.get(policy.skill);
-  const button = actionButton('沙箱保密', () => {
-    editingPolicies.set(policy.skill,{revision:policy.revision,next});
-    render();
-    focusPolicy(policy.skill,'apply');
-  });
-  button.className = 'network-switch';
-  button.dataset.skill = policy.skill;
-  button.dataset.action = 'edit';
-  button.setAttribute('role','switch');
-  button.setAttribute('aria-checked', String(current === 'confidential'));
-  button.setAttribute('aria-label','沙箱保密 · ' + policy.name);
-  button.disabled = savingPolicies.has(policy.skill) || !!draft;
-  wrap.append(button,node('span',NETWORK_LABEL[current],'state'));
-  if (draft && draft.revision === policy.revision) {
-    const confirm = node('div','','inline-confirm');
-    confirm.append(node('p',draft.next==='confidential'
-      ? '将所有员工和版本切换到离线沙箱，桌面端下次同步时撤下此技能。'
-      : '所有已获授权的员工和版本将可在联网工作区使用此技能。'));
-    const apply = actionButton(draft.next==='confidential' ? '确认设为保密' : '确认恢复联网',
-      () => saveNetwork(policy,draft));
-    const cancel = actionButton('取消', () => { editingPolicies.delete(policy.skill); render(); focusPolicy(policy.skill,'edit'); });
-    apply.dataset.skill = policy.skill;
-    apply.dataset.action = 'apply';
-    apply.disabled = cancel.disabled = savingPolicies.has(policy.skill);
-    confirm.append(apply,cancel);
-    wrap.append(confirm);
-  }
-  return wrap;
-}
-function focusPolicy(skill, action) {
-  const target = Array.from(el('catalog').querySelectorAll('button[data-skill]'))
-    .find(button => button.dataset.skill === skill && button.dataset.action === action && !button.disabled);
-  if (target) target.focus({preventScroll:true});
-}
-async function loadNetwork(notice = '') {
-  const revision = ++policyRevision;
-  el('reload-network').hidden = true;
-  el('network-status').textContent = '正在读取沙箱设置…';
-  try {
-    const data = await request(API+'/skill-network');
-    if (!authorized || revision !== policyRevision || panel !== 'grants') return;
-    if (!Array.isArray(data.items)) throw Error();
-    policies = data.items;
-    for (const [key,draft] of editingPolicies) {
-      if (!policies.some(p=>p.skill===key && p.revision===draft.revision)) editingPolicies.delete(key);
-    }
-    render();
-    el('network-status').textContent = notice;
-  } catch {
-    if (!authorized || revision !== policyRevision || panel !== 'grants') return;
-    policies = [];
-    editingPolicies.clear();
-    render();
-    el('network-status').textContent = (notice ? notice + ' ' : '') + '沙箱设置暂不可用。';
-    el('reload-network').hidden = false;
-  }
-}
-async function saveNetwork(policy, draft) {
-  if (!authorized || panel !== 'grants' || draft !== editingPolicies.get(policy.skill) || savingPolicies.has(policy.skill)) return;
-  savingPolicies.add(policy.skill);
-  render();
-  let notice;
-  try {
-    await request(API+'/skill-network',{skill:policy.skill,expected_revision:draft.revision,network_mode:draft.next});
-    notice = policy.name + '已设为' + NETWORK_LABEL[draft.next] + '。';
-  } catch (error) {
-    notice = error.status === 409 ? '配置已变化，请核对最新设置。' : '保存结果未确认，请核对当前设置。';
-  } finally {
-    savingPolicies.delete(policy.skill);
-    editingPolicies.delete(policy.skill);
-  }
-  if (authorized && panel === 'grants') {
-    await loadNetwork(notice);
-    focusPolicy(policy.skill,'edit');
-  }
-}
-el('reload-network').addEventListener('click',()=>loadNetwork());
 function renderVersions() {
   const list = document.createDocumentFragment();
   for (const row of versions) {

@@ -46,7 +46,7 @@ async def handle(request: Request, operation: str):
     employee = actor.user_no
     mode = getattr(actor, 'network_mode', 'public')
     if operation == 'bundled':
-        from .skill_network_policy import bundled_skills_for_workspace
+        from .builtin_skill_grants import bundled_skills_for_workspace
         value = {'skills': await asyncio.to_thread(bundled_skills_for_workspace, employee, mode)}
     elif operation == 'list':
         def catalog():

@@ -3,6 +3,7 @@
 ARG OFFICE_BASE_IMAGE=megmeet-personal-dsh:20260921-r11
 FROM ${OFFICE_BASE_IMAGE}
 USER root
+RUN rm -rf /opt/dsh
 COPY services/office-service/requirements.txt /opt/office-service/requirements.txt
 RUN /opt/office/venv/bin/python -m pip install --no-cache-dir -r /opt/office-service/requirements.txt \
     && mkdir -p /var/lib/megmeet-office/jobs \

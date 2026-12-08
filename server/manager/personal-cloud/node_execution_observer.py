@@ -8,17 +8,20 @@ This is not remote fencing and cannot make a failed sandbox node highly availabl
 from __future__ import annotations
 
 import asyncio
-from dataclasses import asdict, is_dataclass
+from dataclasses import asdict, dataclass, is_dataclass
 import hashlib
 import hmac
+import ipaddress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
 import re
 import ssl
+import socketserver
 import stat
 import subprocess
+import sys
 import time
 import urllib.parse
 import urllib.request
@@ -152,8 +155,17 @@ class ObserverClient:
         need(type(body.get('observed_at')) is int and abs(time.time()-body['observed_at']) <= MAX_AGE,'PROOF_TIME_INVALID')
         need(isinstance(body.get('boot_id'),str) and UUID.fullmatch(body['boot_id']),'PROOF_BOOT_INVALID')
         need(isinstance(body.get('observation_id'),str) and UUID.fullmatch(body['observation_id']),'PROOF_AUDIT_INVALID')
+        # Older nodes attest complete CRI absence. An empty, stopped sandbox
+        # is separately attested so old clients conservatively retain the claim.
+        all_absent = body.get('cri_absent') is True
+        stopped_only = body.get('sandbox_stopped_only') is True
+        if 'sandbox_stopped_only' in body or 'cri_containers_absent' in body:
+            need(body.get('cri_containers_absent') is True
+                 and type(body.get('cri_absent')) is bool
+                 and type(body.get('sandbox_stopped_only')) is bool
+                 and all_absent != stopped_only, 'PROOF_CRI_STATE_INVALID')
         need(body.get('execution_gone') is True and body.get('samples')==2 and body.get('same_boot') is True
-             and body.get('cri_absent') is True and body.get('pod_directory_absent') is True
+             and (all_absent or stopped_only) and body.get('pod_directory_absent') is True
              and body.get('cgroup_unpopulated') is True, 'EXECUTION_NOT_CONFIRMED_GONE')
         return body
 
@@ -165,13 +177,19 @@ class ObserverClient:
             body['identity']['handle_sha256'],body['observation_id'],hashlib.sha256(canonical(proof)).hexdigest())
 
 
+@dataclass(frozen=True)
+class NodeSample:
+    boot_id: str
+    stopped_sandbox_ids: frozenset[str]
+
+
 class LocalNodeReader:
     """Only fixed CRI list operations, filesystem metadata and cgroup counters."""
     def __init__(self, *, cri_binary, cri_socket, kubelet_root, cgroup_root='/sys/fs/cgroup',
                  boot_id_path='/proc/sys/kernel/random/boot_id'):
         need(Path(cri_binary).is_absolute() and Path(kubelet_root).is_absolute(),'NODE_PATH_INVALID')
         need(re.fullmatch(r'unix:///[a-zA-Z0-9/_.-]+',cri_socket),'CRI_SOCKET_INVALID')
-        self.command=[cri_binary,'crictl','--runtime-endpoint',cri_socket,'--timeout','5s']
+        self.command=[cri_binary,'crictl','--config=/dev/null','--runtime-endpoint',cri_socket,'--timeout','5s']
         self.kubelet_root=Path(kubelet_root)
         self.cgroup_root=Path(cgroup_root)
         self.boot_id_path=Path(boot_id_path)
@@ -219,12 +237,33 @@ class LocalNodeReader:
     def sample(self,target):
         boot=self.boot_id_path.read_text().strip()
         need(UUID.fullmatch(boot),'NODE_BOOT_ID_INVALID')
-        for kind in ('items','containers'):
-            for row in self._cri(kind):
-                need(isinstance(row,dict) and isinstance(row.get('labels'),dict),'CRI_ITEM_INVALID')
-                labels=row['labels']
-                if labels.get('io.kubernetes.pod.uid')==target['pod_uid']:
-                    raise ObservationError('POD_RUNTIME_REMAINS')
+        uid=target['pod_uid']
+        stopped=set()
+        other_sandboxes=set()
+        for row in self._cri('items'):
+            need(isinstance(row,dict) and isinstance(row.get('labels'),dict),'CRI_ITEM_INVALID')
+            metadata=row.get('metadata',{})
+            need(isinstance(metadata,dict),'CRI_ITEM_INVALID')
+            label=row['labels'].get('io.kubernetes.pod.uid')
+            metadata_uid=metadata.get('uid')
+            need(label or metadata_uid,'CRI_SANDBOX_IDENTITY_MISSING')
+            need(not label or not metadata_uid or label==metadata_uid,'CRI_SANDBOX_IDENTITY_CONFLICT')
+            if uid not in (label,metadata_uid):
+                if isinstance(row.get('id'),str):
+                    other_sandboxes.add(row['id'])
+                continue
+            need(row.get('state')=='SANDBOX_NOTREADY','POD_RUNTIME_REMAINS')
+            sandbox_id=row.get('id')
+            need(isinstance(sandbox_id,str) and re.fullmatch(r'[a-f0-9]{64}',sandbox_id),
+                 'CRI_SANDBOX_ID_INVALID')
+            stopped.add(sandbox_id)
+        for row in self._cri('containers'):
+            need(isinstance(row,dict) and isinstance(row.get('labels'),dict),'CRI_ITEM_INVALID')
+            container_uid=row['labels'].get('io.kubernetes.pod.uid')
+            sandbox_id=row.get('podSandboxId')
+            if container_uid==uid or sandbox_id in stopped:
+                raise ObservationError('POD_RUNTIME_REMAINS')
+            need(container_uid or sandbox_id in other_sandboxes,'CRI_CONTAINER_IDENTITY_MISSING')
         pods=self.kubelet_root/'pods'
         need(pods.is_dir() and not pods.is_symlink(),'KUBELET_PODS_UNAVAILABLE')
         try:
@@ -234,7 +273,7 @@ class LocalNodeReader:
         else:
             raise ObservationError('POD_DIRECTORY_REMAINS')
         self._cgroups_clear(target['pod_uid'])
-        return boot
+        return NodeSample(boot,frozenset(stopped))
 
 
 class NodeObserver:
@@ -254,15 +293,32 @@ class NodeObserver:
         first=self.reader.sample(target)
         time.sleep(self.interval)
         second=self.reader.sample(target)
-        need(first==second,'NODE_REBOOTED_DURING_OBSERVATION')
+        need(first.boot_id==second.boot_id,'NODE_REBOOTED_DURING_OBSERVATION')
+        need(second.stopped_sandbox_ids <= first.stopped_sandbox_ids,'POD_SANDBOX_CHANGED')
+        saw_stopped=bool(first.stopped_sandbox_ids)
         return signed({'schema':SCHEMA,'nonce':request['nonce'],'identity':target,
-            'observed_at':int(time.time()),'boot_id':second,'observation_id':str(uuid.uuid4()),
-            'execution_gone':True,'samples':2,'same_boot':True,'cri_absent':True,
+            'observed_at':int(time.time()),'boot_id':second.boot_id,'observation_id':str(uuid.uuid4()),
+            'execution_gone':True,'samples':2,'same_boot':True,'cri_absent':not saw_stopped,
+            'cri_containers_absent':True,'sandbox_stopped_only':saw_stopped,
             'pod_directory_absent':True,'cgroup_unpopulated':True},self.key_loader())
+
+
+class NumericThreadingHTTPServer(ThreadingHTTPServer):
+    """Bind a numeric address without HTTPServer's implicit reverse-name lookup."""
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name=self.server_address[0]
+        self.server_port=self.server_address[1]
+        print('MAIMI_OBSERVER_BOUND',file=sys.stderr,flush=True)
+
+    def server_activate(self):
+        super().server_activate()
+        print('MAIMI_OBSERVER_LISTEN_READY',file=sys.stderr,flush=True)
 
 
 def serve_from_env():
     """Explicit node service entry point; never invoked by importing a manager."""
+    print('MAIMI_OBSERVER_START_ENTRY',file=sys.stderr,flush=True)
     key_path=os.environ['MAIMI_OBSERVER_KEY_FILE']
     observer=NodeObserver(lambda:read_key(key_path),os.environ['MAIMI_OBSERVER_NODE_NAME'],
         os.environ['MAIMI_OBSERVER_INSTANCE'],LocalNodeReader(cri_binary=os.environ['MAIMI_OBSERVER_K3S_BINARY'],
@@ -272,6 +328,10 @@ def serve_from_env():
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args):
             pass
+        def do_GET(self):
+            self.send_response(200 if self.path=='/healthz' else 404)
+            self.send_header('Content-Length','0')
+            self.end_headers()
         def do_POST(self):
             self.connection.settimeout(5)
             acquired=False
@@ -290,8 +350,9 @@ def serve_from_env():
             self.send_response(code);self.send_header('Content-Type','application/json')
             self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload)
     bind=os.environ.get('MAIMI_OBSERVER_BIND','127.0.0.1')
+    need(isinstance(ipaddress.ip_address(bind),ipaddress.IPv4Address),'OBSERVER_BIND_NUMERIC_IPV4_REQUIRED')
     port=int(os.environ.get('MAIMI_OBSERVER_PORT','8096'))
-    ThreadingHTTPServer((bind,port),Handler).serve_forever()
+    NumericThreadingHTTPServer((bind,port),Handler).serve_forever()
 
 
 if __name__=='__main__':

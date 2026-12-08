@@ -151,13 +151,8 @@ def record_chat_turn(
 
 
 def _connect():
-    import psycopg
-    from psycopg.rows import dict_row
-
-    url = os.getenv("DATABASE_URL", "").strip()
-    if not url:
-        raise RuntimeError("DATABASE_URL is not configured")
-    return psycopg.connect(url, row_factory=dict_row)
+    from .db_pool import transaction
+    return transaction()
 
 
 def assert_personal_conversation(*, user_no: str, client_conversation_id: str) -> None:

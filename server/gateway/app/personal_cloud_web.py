@@ -1,5 +1,6 @@
 """Browser entry for the employee's existing native cloud Host and data."""
 import hashlib
+import json
 import re
 import httpx
 from fastapi import APIRouter, Request, WebSocket
@@ -17,7 +18,8 @@ WEB_SCRIPTS = {'entry_script': "const status = document.getElementById('state');
 
 
 from .personal_cloud_queue import ENTRY_SCRIPT, with_queue_recovery
-WEB_SCRIPTS['entry_script'] = ENTRY_SCRIPT
+from pathlib import Path
+WEB_SCRIPTS['entry_script'] = Path(__file__).with_name('browser_entry_timing.js').read_text(encoding='utf8') + '\n' + ENTRY_SCRIPT
 WEB_SCRIPTS['session_script'] = with_queue_recovery(WEB_SCRIPTS['session_script'])
 
 # These programs contain no server-rendered identity or business data. The
@@ -37,7 +39,7 @@ WEB_SCRIPTS['entry_script'] = WEB_SCRIPTS['entry_script'].replace(
 WEB_SCRIPTS['session_script'] = WEB_SCRIPTS['session_script'].replace(
     "      if(value==='connected') {",
     "      if(value==='connected') {\n        target.__MEGMEET_ENTRY_TIMING__?.mark('transport_ready');")
-from .connection_repair import adapt_session_script
+from .workspace_session_bridge import adapt_session_script
 WEB_SCRIPTS['session_script'] = adapt_session_script(WEB_SCRIPTS['session_script'])
 from .workspace_contention import adapt_contention_session, credential_manifest
 WEB_SCRIPTS['session_script'] = adapt_contention_session(WEB_SCRIPTS['session_script'])
@@ -213,8 +215,11 @@ UPLOAD_SCRIPT = r"""(() => {
 })();"""
 
 router=APIRouter()
-from . import confidential_web
-router.include_router(confidential_web.router)
+
+@router.get('/maimi/confidential',include_in_schema=False)
+def previous_workspace_bookmark():
+    return RedirectResponse('/maimi/web/',status_code=303,headers=HEADERS)
+
 router.include_router(image_router)
 router.include_router(file_router)
 router.include_router(web_idle.router)
@@ -257,12 +262,86 @@ BRIDGE_URLS['upload'] = '/maimi/web/upload.js'
 BRIDGE_URLS['image'] = '/maimi/web/image.js'
 # Stable endpoints also work across rolling versions; only exact versioned requests can be cached.
 BRIDGE_URLS.update({name:web_login_entry.program_url(name,body) for name,body in BRIDGE_PROGRAMS.items()})
+# Compose the four programs currently served by the web gateway, in native bootstrap order.
+# Legacy bridge URLs remain available to open tabs across rolling releases.
+WORKSPACE_PROGRAM = "\n;\n".join(BRIDGE_PROGRAMS[name] for name in ("upload", "session", "image", "files"))
+# Keep immutable programs from both sides of this rolling upgrade available.
+# The frozen previous session component is small; the other large programs are shared.
+import gzip as _gzip
+_prior_session_js = _gzip.decompress(Path(__file__).with_name('web_prior_session.js.gz').read_bytes()).decode('utf8')
+_prior_programs = {**BRIDGE_PROGRAMS, 'session':_prior_session_js}
+_PRIOR_WORKSPACE_PROGRAM = "\n;\n".join(_prior_programs[name] for name in ("upload","session","image","files"))
+_timing_v1 = json.loads(_gzip.decompress(Path(__file__).with_name('web_timing_v1.json.gz').read_bytes()))
+_v1_programs = {**BRIDGE_PROGRAMS, 'session':_timing_v1['session']}
+_V1_WORKSPACE_PROGRAM = "\n;\n".join([*(_v1_programs[k] for k in ("upload","session","image","files")), _timing_v1['editor']])
+_V1_WORKSPACE_DIGEST = hashlib.sha256(_V1_WORKSPACE_PROGRAM.encode()).hexdigest()
+_V1_WORKSPACE_URL = '/maimi/web/static/' + _V1_WORKSPACE_DIGEST + '-workspace.js'
+BRIDGE_ASSETS[_V1_WORKSPACE_URL] = (_V1_WORKSPACE_PROGRAM, _V1_WORKSPACE_DIGEST)
+# Some deployments prefix the session component with their entry timing script.
+# Preserve the exact prior bundle advertised by those gateways as well.
+_session_file = Path(__file__).with_name('cloud_session.js').read_text(encoding='utf8')
+if not BRIDGE_PROGRAMS['session'].endswith(_session_file):
+    raise ValueError('Unrecognized session program composition')
+_session_prefix = BRIDGE_PROGRAMS['session'].removesuffix(_session_file)
+_site_v1 = {**_v1_programs, 'session':_session_prefix + _timing_v1['session']}
+_SITE_V1_PROGRAM = "\n;\n".join([*(_site_v1[k] for k in ("upload","session","image","files")), _timing_v1['editor']])
+_SITE_V1_BYTES = _SITE_V1_PROGRAM.encode()
+_SITE_V1_DIGEST = hashlib.sha256(_SITE_V1_BYTES).hexdigest()
+_SITE_V1_URL = '/maimi/web/static/' + _SITE_V1_DIGEST + '-workspace.js'
+BRIDGE_ASSETS[_SITE_V1_URL] = (_SITE_V1_PROGRAM, _SITE_V1_DIGEST)
+WORKSPACE_PROGRAM += "\n;\n" + Path(__file__).with_name('browser_editor_timing.js').read_text(encoding='utf8')
+WORKSPACE_BYTES = WORKSPACE_PROGRAM.encode("utf-8")
+WORKSPACE_DIGEST = hashlib.sha256(WORKSPACE_BYTES).hexdigest()
+WORKSPACE_URL = "/maimi/web/static/" + WORKSPACE_DIGEST + "-workspace.js"
+import gzip as _gzip
+WORKSPACE_GZIP = _gzip.compress(WORKSPACE_BYTES, compresslevel=6, mtime=0)
+BRIDGE_ASSETS[WORKSPACE_URL] = (WORKSPACE_PROGRAM, WORKSPACE_DIGEST)
+_PRIOR_WORKSPACE_DIGEST = hashlib.sha256(_PRIOR_WORKSPACE_PROGRAM.encode()).hexdigest()
+_PRIOR_WORKSPACE_URL = '/maimi/web/static/' + _PRIOR_WORKSPACE_DIGEST + '-workspace.js'
+BRIDGE_ASSETS[_PRIOR_WORKSPACE_URL] = (_PRIOR_WORKSPACE_PROGRAM, _PRIOR_WORKSPACE_DIGEST)
+_ACTIVE_WORKSPACE_URL = WORKSPACE_URL
+
+
+_PRIOR_WORKSPACE_BYTES = _PRIOR_WORKSPACE_PROGRAM.encode()
+_PRIOR_WORKSPACE_GZIP = _gzip.compress(_PRIOR_WORKSPACE_BYTES, compresslevel=6, mtime=0)
+_V1_WORKSPACE_BYTES = _V1_WORKSPACE_PROGRAM.encode()
+_V1_WORKSPACE_GZIP = _gzip.compress(_V1_WORKSPACE_BYTES, compresslevel=6, mtime=0)
+_SITE_V1_GZIP = _V1_WORKSPACE_GZIP if _SITE_V1_URL == _V1_WORKSPACE_URL else _gzip.compress(_SITE_V1_BYTES, compresslevel=6, mtime=0)
+
+def workspace_script(request):
+    from .portal_assets import accepts_gzip
+    compressed = accepts_gzip(request.headers.get("accept-encoding", "")) and "range" not in request.headers
+    if request.url.path == _PRIOR_WORKSPACE_URL:
+        data = _PRIOR_WORKSPACE_GZIP if compressed else _PRIOR_WORKSPACE_BYTES
+        digest = _PRIOR_WORKSPACE_DIGEST
+    elif request.url.path == _V1_WORKSPACE_URL:
+        data = _V1_WORKSPACE_GZIP if compressed else _V1_WORKSPACE_BYTES
+        digest = _V1_WORKSPACE_DIGEST
+    elif request.url.path == _SITE_V1_URL:
+        data = _SITE_V1_GZIP if compressed else _SITE_V1_BYTES
+        digest = _SITE_V1_DIGEST
+    else:
+        data = WORKSPACE_GZIP if compressed else WORKSPACE_BYTES
+        digest = WORKSPACE_DIGEST
+    etag = 'W/"' + digest + '"'
+    headers = {"Cache-Control": "private, max-age=31536000, immutable", "Vary": "Accept-Encoding",
+               "ETag": etag, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"}
+    validators = {tag.strip().removeprefix("W/") for tag in request.headers.get("if-none-match", "").split(",")}
+    if "*" in validators or etag[2:] in validators:
+        return Response(status_code=304, headers=headers)
+    headers["Content-Length"] = str(len(data))
+    if compressed:
+        headers["Content-Encoding"] = "gzip"
+    return Response(data if request.method == "GET" else b"", media_type="text/javascript", headers=headers)
+
 ENTRY_PROGRAM_URL=web_login_entry.program_url('entry',WEB_SCRIPTS['entry_script'])
-PUBLIC_WEB_PATHS=PUBLIC_WEB_PATHS|frozenset(COSMIC_ASSETS)|frozenset(BRIDGE_ASSETS)|{web_idle.PROGRAM_URL}|confidential_web.PUBLIC_PATHS
+PUBLIC_WEB_PATHS=PUBLIC_WEB_PATHS|{'/maimi/confidential'}|frozenset(COSMIC_ASSETS)|frozenset(BRIDGE_ASSETS)|{web_idle.PROGRAM_URL}
 @router.api_route('/maimi/web/static/{name}',methods=['GET','HEAD'])
 async def fixed_bridge(request:Request,name:str):
     item=BRIDGE_ASSETS.get(request.url.path)
     if item is None or request.url.query:return Response(status_code=404,headers={'Cache-Control':'no-store'})
+    if request.url.path in (WORKSPACE_URL, _PRIOR_WORKSPACE_URL, _V1_WORKSPACE_URL, _SITE_V1_URL):
+        return workspace_script(request)
     body,digest=item
     return Response(body if request.method=='GET' else b'',media_type='text/javascript',headers={
         'Cache-Control':'private, max-age=31536000, immutable',
@@ -277,7 +356,7 @@ async def entry(request:Request):
     auto_login=request.cookies.get('megmeet_web_signed_out') != '1'
     if not request.cookies.get(iam.SESSION_COOKIE) and not request.url.query:
         return web_login_entry.signed_out_view(auto_login,HEADERS)
-    preload=''.join('<link rel="preload" as="script" href="'+BRIDGE_URLS[name]+'">' for name in ('upload','session','image','files'))
+    preload = '<link rel="preload" as="script" fetchpriority="low" href="' + _ACTIVE_WORKSPACE_URL + '">'
     html=WAITING_HTML.replace('__AUTO_LOGIN__','true' if auto_login else 'false').replace('__PRELOAD__',preload)
     html = html.replace('<meta name="theme-color" content="#040815">', '<meta name="theme-color" content="#edf4e9">', 1)
     html = html.replace('src="/maimi/web/entry.js"','src="'+ENTRY_PROGRAM_URL+'"',1)
@@ -340,8 +419,7 @@ async def chat(request:Request):
     html = html.replace('</head>', version_links('<link rel="stylesheet" href="/maimi/plugins/assets/entry.css">')+'</head>', 1)
     html = html.replace('</head>', '<script defer src="'+web_idle.PROGRAM_URL+'"></script></head>', 1)
     # Install the standard upload adapter before native transport creation.
-    # Restore independent blocking scripts to isolate the recent bridge change.
-    html=html.replace('</head>','<script src="'+BRIDGE_URLS['upload']+'"></script><script src="'+BRIDGE_URLS['session']+'"></script><script src="'+BRIDGE_URLS['image']+'"></script><script src="'+BRIDGE_URLS['files']+'"></script></head>',1)
+    html = html.replace('</head>', '<script src="' + _ACTIVE_WORKSPACE_URL + '"></script></head>', 1)
     # Validate the ordinary route before its image bridge can upload prompt parts.
     return HTMLResponse(html,headers={**HEADERS,**{
         key:value for key,value in upstream.headers.items() if key.lower()=='server-timing'}})

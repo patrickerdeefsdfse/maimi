@@ -749,7 +749,9 @@ router = APIRouter()
 async def login(request: Request):
     async def run(service):
         destination=request.query_params.get('return_to')
-        allowed_destinations={'/maimi/web/','/maimi/plugins/','/maimi/confidential'}
+        if destination=='/maimi/confidential':
+            destination='/maimi/web/'
+        allowed_destinations={'/maimi/web/','/maimi/plugins/'}
         if os.getenv('MAIMI_CLUSTER_MONITOR_ENABLED') == 'true':
             allowed_destinations.add('/maimi/monitor/')
         if destination is not None and (destination not in allowed_destinations or len(request.query_params.getlist('return_to'))!=1):
@@ -762,8 +764,7 @@ async def login(request: Request):
         # Only a fixed local product destination is supported. Binding the
         # marker to this OAuth flow prevents stale/cross-flow redirect changes.
         if destination:
-            marker=({'/maimi/monitor/':'monitor.','/maimi/plugins/':'plugins.',
-                     '/maimi/confidential':'confidential.'}.get(destination,''))+_digest(binding)
+            marker=({'/maimi/monitor/':'monitor.','/maimi/plugins/':'plugins.'}.get(destination,''))+_digest(binding)
             response.set_cookie(WEB_DESTINATION_COOKIE,marker,max_age=service.config.state_ttl,
                 httponly=True,secure=service.config.secure_cookie,samesite='lax',path='/v1/iam')
         else:
@@ -807,7 +808,9 @@ async def callback(request: Request):
         elif binding and hmac.compare_digest(web_marker,'plugins.'+_digest(binding)):
             destination='/maimi/plugins/'
         elif binding and hmac.compare_digest(web_marker,'confidential.'+_digest(binding)):
-            destination='/maimi/confidential'
+            destination='/maimi/web/'
+        if destination == '/maimi/web/':
+            destination += '#maimi-workspace-return'
         response = RedirectResponse(service.config.public_origin + destination,
                                     status_code=303, headers=_headers())
         response.delete_cookie(WEB_SIGNED_OUT_COOKIE, path='/', secure=service.config.secure_cookie,

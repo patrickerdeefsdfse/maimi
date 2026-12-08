@@ -1,6 +1,6 @@
 # 麦米服务端
 
-此快照的组件版本见 [release.json](release.json)，发布源码文件及摘要见 [source-map.json](source-map.json)。
+正式部署的组件版本、工作区准入镜像和构建基础镜像见 [release.json](release.json)。[source-map.json](source-map.json) 保存文件级核对结果，核对日期见清单内的 `snapshot_date`。
 
 | 路径 | 职责 |
 | --- | --- |
@@ -18,9 +18,9 @@
 
 网关以 server/gateway 为 Docker 构建上下文。门户自带默认背景与图标。部署方可在 MAIMI_PORTAL_ASSETS 挂载 wallpaper.jpg、logo.png、background.png、background-alt.png 来应用站点素材。管理员和项目服务的员工名单由 MAIMI_AUTHORIZED_STAFF_GROUP_1 和 MAIMI_AUTHORIZED_STAFF_GROUP_2 配置，搜索设置名可定位对应授权点，留空时不授予相应权限。员工照片接口由 MAIMI_PROJECT_PHOTO_URL 配置。IAM、PG、Redis、模型及业务服务凭据通过私有配置提供。
 
-管理程序与工作区分别以 server/manager 和 server/worker 为构建上下文。两个构建均提供 chat（默认）和 execution 目标。执行池的覆盖源码单独保存在对应的 execution-overrides 目录。它们从信任的发布镜像按摘要加载底层引擎和二进制资源，然后复制受维护的服务代码。维护时应保留原基础镜像的来源与摘要。若从通用 Node 基座全新组装，需要准备 Linux amd64 Node 24、按 worker/dsh/package-lock.json 安装依赖，提供锁中 dsh-files 的私有 tarball，并复原相应的工具链、Office 和插件资源。
+管理程序与工作区分别以 server/manager 和 server/worker 为构建上下文。两个构建均提供 chat（默认）和 execution 目标。执行池的覆盖源码单独保存在对应的 execution-overrides 目录。它们从信任的发布镜像按摘要加载底层引擎和二进制资源，然后复制受维护的服务代码。维护时应保留原基础镜像的来源与摘要。若从通用 Node 基座全新组装，需要准备 Linux amd64 Node 24、按 worker/dsh/package-lock.json 安装依赖，复原公司工具链、Office 运行时和已准入的插件资源。
 
-公司 UI 的可维护 JavaScript 在 `worker/dsh/plugins/company-ui/client.template.js`。工作区 Dockerfile 的 `company-ui` 阶段从已安装的公司客户端读取两份授权品牌图片和展示用的地址样例，按清单摘要验证重建的 `client.js`。同一阶段运行 `worker/patch-native-chat.py`，让原生聊天在显示回复时隐藏销售订单复核表的控制标记。该脚本可识别已验收的 rc.5 原版和已打补丁的版本，并校验最终文件摘要。升级到其他上游版本时，需重新验收原生渲染并更新摘要。最终镜像从该阶段复制两份客户端文件。修改公司 UI 时还要更新网关 `connection_repair.py` 中的资源摘要白名单并验证双 AP 真实插件请求。完整五机部署另依赖受控镜像、独立基础设施、授权的企业服务和证书。
+公司 UI 的 JavaScript 在 `worker/dsh/plugins/company-ui/client.template.js`。镜像构建会生成公司客户端模块，网页资源摘要从上游构建产物生成。原生聊天渲染器经过 `worker/patch-native-chat.py` 处理，隐藏历史销售订单控制标记并保留人工确认卡片。升级时需要核对该渲染器的摘要并在浏览器验证复核表、技能选择器和重连行为。
 
 工卡、会议、成本和企业技能的处理器在 gateway/maimi_projects 与 worker/dsh 中。公司 PPT 模板、会议签名文件、OCR 模型、字体及文档二进制依赖通过企业制品库提供。office 中的旧独立服务源码用于开发和迁移参考，未将其描述为当前集群已运行的单独服务。
 

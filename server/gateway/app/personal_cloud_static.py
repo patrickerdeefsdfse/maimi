@@ -2,6 +2,8 @@
 from __future__ import annotations
 import hashlib
 import logging
+import json
+from pathlib import Path
 import time
 from .iam_oauth import IAMFailure
 
@@ -17,6 +19,14 @@ ASSETS = {
     '/assets/vendor-BNsW4eBh.css': (29288, '9860041e810431da5a6b83e63f883ab8ff4fc49b4af3fc76681b46f778783a9f', 'text/css'),
     '/assets/vendor-CCJJTK99.js': (740575, '38f95ea3ff85b49dc4d8f237db208bbaedd2cb8c31611215c246dde41786ff21', 'text/javascript'),
 }
+# Keep the pinned assets for workers that are still draining. Each new worker
+# supplies its index-derived manifest at build time. A name collision with
+# different bytes must be caught before the gateway starts serving requests.
+for _name, _entry in json.loads(Path(__file__).with_name("frontend-assets.json").read_bytes()).items():
+    _entry = tuple(_entry)
+    if _name in ASSETS and ASSETS[_name] != _entry:
+        raise ValueError("DSH asset name collision")
+    ASSETS[_name] = _entry
 PHASES = ('auth', 'workspace', 'retention', 'catalog', 'lease', 'resume', 'manager', 'recheck', 'host', 'body', 'upstream', 'static')
 
 

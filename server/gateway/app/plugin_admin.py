@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from .portal_assets import PLUGIN, asset_response, version_links
 from .badge_grants import BADGE_GRANT_QUERY, BADGE_KEY, default_badge_grant
 from .history_store import _connect
-from .skill_network_policy import BUNDLED, BUNDLED_GRANTS
+from .builtin_skill_grants import BUNDLED, BUNDLED_GRANTS
 
 router = APIRouter()
 ASSETS = Path(__file__).with_name('plugin_admin_assets')
@@ -173,9 +173,8 @@ WHERE (p.enabled OR (g.enabled AND r.state='withdrawn'))
                         device_reports.setdefault((report['plugin_key'],report['version'],report['client']),[]).append(receipt)
             if any(r.get('kind') for r in rows.values()):
                 from .plugin_distribution import _available
-                from .skill_network_policy import CONFIDENTIAL, PUBLIC
-                for client, mode in (('web',CONFIDENTIAL),('desktop',PUBLIC)):
-                    distributable[client] = {(r['plugin_key'],r['version']) for r in _available(cur,employee,client,network_mode=mode).values()}
+                for client in ('web','desktop'):
+                    distributable[client] = {(r['plugin_key'],r['version']) for r in _available(cur,employee,client).values()}
     for key,name in DEFAULT_GRANTS.items():
         rows.setdefault((key,VERSION),dict(plugin_key=key,version=VERSION,name=name,enabled=None))
     for row in rows.values():

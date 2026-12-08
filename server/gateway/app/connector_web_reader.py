@@ -42,7 +42,7 @@ async def read_public_page_async(value: str) -> dict:
             process = await asyncio.create_subprocess_exec(
                 sys.executable, "-I", "-B", os.path.abspath(__file__),
                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL)
+                stderr=asyncio.subprocess.DEVNULL, env={"PATH": os.defpath})
             output, _ = await process.communicate(value.encode("utf-8"))
             if process.returncode or len(output) > 128 * 1024:
                 raise WebReadFailure("web_page_unavailable")
@@ -55,13 +55,18 @@ async def read_public_page_async(value: str) -> dict:
     except (OSError, ValueError, TypeError):
         raise WebReadFailure("web_page_unavailable") from None
     finally:
-        if process is not None and process.returncode is None:
-            try:
-                process.kill()
-            except ProcessLookupError:
-                pass
-            await process.wait()
-        _read_slots.release()
+        try:
+            if process is not None and process.returncode is None:
+                try:
+                    process.kill()
+                except ProcessLookupError:
+                    pass
+                # Bing imports the synchronous reader in a stdlib-only child.
+                from anyio import CancelScope
+                with CancelScope(shield=True):
+                    await process.wait()
+        finally:
+            _read_slots.release()
 
 
 def public_address(address: str) -> bool:

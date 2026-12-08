@@ -6,7 +6,6 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
 from . import enterprise_tasks, plugin_distribution as dist
-from . import skill_network_policy as network_policy
 from .plugin_packages import MAX_ARCHIVE, parse_package
 
 router=APIRouter(route_class=enterprise_tasks.CloudRoute)
@@ -36,24 +35,6 @@ class Receipt(Pin):
     status:Literal['installed','removed','failed']
     device_id:UUID | None=Field(default=None,strict=False)
     usable:bool | None=None
-
-
-class NetworkReview(Payload):
-    skill:str=Field(min_length=1,max_length=160)
-    network_mode:Literal['public','confidential']
-    expected_revision:int=Field(ge=0)
-
-
-@router.get('/v1/plugin-admin/skill-network')
-async def network_catalog(request:Request):
-    configured_admin(request)
-    return {'items': await asyncio.to_thread(network_policy.policy_catalog)}
-
-
-@router.post('/v1/plugin-admin/skill-network')
-async def review_network(body:NetworkReview,request:Request):
-    admin=configured_admin(request)
-    return await asyncio.to_thread(network_policy.review,admin,body.skill,body.network_mode,body.expected_revision)
 
 
 @router.get('/v1/plugin-admin/releases')

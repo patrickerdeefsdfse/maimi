@@ -20,6 +20,7 @@ from starlette.background import BackgroundTask
 
 from .iam_oauth import IAMFailure
 from . import personal_cloud as cloud
+from .personal_cloud_transport import close_stream
 from . import usage_producer as metering
 
 router = APIRouter()
@@ -154,7 +155,7 @@ async def bridge(request: Request, suffix: str, internal=False):
     if action is None or request.url.query:
         raise IAMFailure(404, 'office_route_not_found')
     actor = await actor_for(request, internal)
-    from .confidential_policy import forbid_external_tools
+    from .task_network_scope import forbid_external_tools
     forbid_external_tools(actor)
     if action in ('create', 'capabilities'):
         pause = office_pause_seconds()
@@ -239,12 +240,10 @@ async def bridge(request: Request, suffix: str, internal=False):
                     if total != expected_size:
                         raise IAMFailure(502, 'office_response_invalid')
                 finally:
-                    await response.aclose()
-                    await client.aclose()
+                    await close_stream(client, response)
 
             async def close():
-                await response.aclose()
-                await client.aclose()
+                await close_stream(client, response)
             handed_off = True
             return StreamingResponse(stream(), media_type='application/octet-stream',
                 headers={**HEADERS, 'Content-Length': size}, background=BackgroundTask(close))
@@ -272,9 +271,7 @@ async def bridge(request: Request, suffix: str, internal=False):
         raise IAMFailure(503, 'office_service_unavailable') from None
     finally:
         if not handed_off:
-            if response is not None:
-                await response.aclose()
-            await client.aclose()
+            await close_stream(client, response)
 
 
 @router.api_route(PREFIX + '/{suffix:path}', methods=['GET', 'POST', 'PUT', 'DELETE'])

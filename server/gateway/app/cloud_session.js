@@ -59,7 +59,16 @@
       let timeout;
       const expired=new Promise((resolve,reject)=>{timeout=later(()=>{controller.abort();reject(Error('CONTROL_TIMEOUT'));},15000);});
       try {return await Promise.race([expired,(async()=>{
-        const response=await options.request(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),credentials:'same-origin',cache:'no-store',signal:controller.signal,...(keepalive?{keepalive:true}:{})});
+        const headers = {'Content-Type':'application/json'};
+        if (path === options.presenceURL && body.present && body.foreground) {
+          const elapsed = target.__MAIMI_TAKE_EDITOR_MS__?.();
+          if (Number.isInteger(elapsed)) headers['X-Maimi-Editor-Ms'] = String(elapsed);
+          else {
+            const workspace = target.__MAIMI_TAKE_WORKSPACE_EDITOR_MS__?.();
+            if (Number.isInteger(workspace)) headers['X-Maimi-Workspace-Editor-Ms'] = String(workspace);
+          }
+        }
+        const response=await options.request(path,{method:'POST',headers,body:JSON.stringify(body),credentials:'same-origin',cache:'no-store',signal:controller.signal,...(keepalive?{keepalive:true}:{})});
         // Keep the timeout active through body parsing; headers alone are not completion.
         const value=(response.ok||response.status===409||response.status===503)&&response.status!==204?await response.json():null;
         return {status:response.status,ok:response.ok,value};
@@ -231,6 +240,7 @@
     }
     const api=Object.freeze({
       getSnapshot:()=>state,
+      readyForTyping:()=>active() && nativeReady() && !replaceTransport && !pending && state.status==='ready',
       subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn);},
       recover,attachNative,auth,start,pause,beforeSend,released,
       visibility:()=>{publish({});void presence(true,true);if(foreground())nativeState();},

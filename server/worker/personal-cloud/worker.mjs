@@ -1,7 +1,10 @@
+import {writeFileSync} from 'node:fs';
 // Private native DSH wrapper. IAM/access tokens and actual model keys never enter.
 import { spawn } from 'node:child_process';
 import {readWorkerIdentity,workerReady} from './worker-identity.mjs';
 import {isManagedProviderReady} from './provider-readiness.mjs';
+import {managedCatalogAlreadyActive} from './startup-catalog.mjs';
+import {startListener} from './startup-listener.mjs';
 const workerIdentity=readWorkerIdentity(process.env);
 import {createCardStoreClient,validateExpiryRequest} from './card-store-client.mjs';
 import {FileTransferGate,withNodeTransfer} from './project-file-transfer-gate.mjs';
@@ -52,6 +55,11 @@ function readProjectHistoryQuery(params,action){
    if(!/^(?:[1-9]|[1-4][0-9]|50)$/.test(raw))throw invalid();result[field]=Number(raw);
   }else{if(!uuid.test(raw))throw invalid();result[field]=raw;}
  }
+ if(params.has('selection_only')){
+  if(action!=='state'||params.getAll('selection_only').length!==1
+     ||params.get('selection_only')!=='1'||Object.keys(result).length)throw invalid();
+  result.selection_only=true;
+ }
  return result;
 }
 // END R27 HISTORY QUERY
@@ -59,7 +67,6 @@ function readProjectHistoryQuery(params,action){
 import { extractDrawingFields } from '/opt/dsh/toolkit/drawing-extraction.mjs';
 import * as yaml from '/opt/dsh/node_modules/yaml/dist/index.js';
 import { prepareManagedProfile } from './managed-profile.mjs';
-import { prepareCommunityProfile } from './community-profile.mjs';
 import { enterpriseProfile } from './enterprise-profile.mjs';
 import { nativeBootstrapSummary } from './native-bootstrap-summary.mjs';
 import { normalizeScopedCredentialMode } from './scoped-credential-mode.mjs';
@@ -103,7 +110,6 @@ for(const dir of ['/state/dsh','/state/home','/state/cache']) await mkdir(dir,{r
 await normalizeScopedCredentialMode();
 await prepareManagedProfile({home:'/state/dsh',catalogConfig:providerPatch(catalog,localModelBase),
  defaultConfig:{provider:'deepseek-official',model:catalog.data.some(m=>m.id===COMPANY_CHAT_MODEL)?COMPANY_CHAT_MODEL:'megmeet-unavailable'},yaml});
-await prepareCommunityProfile({home:'/state/dsh',runtimeRoot:'/opt/dsh',yaml});
 await writeFile('/state/profile.json',JSON.stringify([
  // DSH's startup default schema requires a string, even for an empty catalog.
  // This placeholder grants nothing: provider models=[] and Gateway checks each call.
@@ -125,8 +131,18 @@ await writeFile('/state/profile.json',JSON.stringify([
 ]),{mode:0o600});
 // The native loader otherwise copies its library into /tmp, which is
 // deliberately noexec in employee Hosts. Load the immutable image binary.
-const childEnv={MAIMI_WORKSPACE_STATE_BACKEND:workspaceStateBackend,PATH:process.env.PATH,HOME:'/state/home',DSH_HOME:'/state/dsh',XDG_CACHE_HOME:'/state/cache',DSH_TELEMETRY_MODE:'DISABLED',NARB_DISABLE_NATIVE_CACHE:'1',NODE_OPTIONS:'--max-old-space-size=512',MEGMEET_MODEL_TOKEN:routeToken,MAIMI_SHARED_ATTACHMENT_CACHE:'/workspace/.maimi-cache',CLOUD_OWNER_KEY:process.env.CLOUD_OWNER_KEY,CLOUD_WORKER_GENERATION:String(workerIdentity.generation)};
+const childEnv={MAIMI_WORKSPACE_STATE_BACKEND:workspaceStateBackend,PATH:process.env.PATH,HOME:'/state/home',DSH_HOME:'/state/dsh',XDG_CACHE_HOME:'/state/cache',DSH_TELEMETRY_MODE:'DISABLED',NARB_DISABLE_NATIVE_CACHE:'1',NODE_COMPILE_CACHE:'/opt/maimi-node-cache',NODE_OPTIONS:'--max-old-space-size=512',MEGMEET_MODEL_TOKEN:routeToken,MAIMI_SHARED_ATTACHMENT_CACHE:'/workspace/.maimi-cache',CLOUD_OWNER_KEY:process.env.CLOUD_OWNER_KEY,CLOUD_WORKER_GENERATION:String(workerIdentity.generation)};
 let buffer='',cookie='',nativeId='',server,stopping=false;
+let bootstrapPhase='WAITING_NATIVE', phaseAt=performance.now(), reportedBootFailure=false;
+const systemErrorCodes=new Set(['EACCES','EPERM','ENOENT','EBUSY','ENOSPC','ENOMEM','ECONNRESET','ECONNREFUSED','ETIMEDOUT','UND_ERR_CONNECT_TIMEOUT','UND_ERR_SOCKET','ERR_MODULE_NOT_FOUND','ERR_PACKAGE_PATH_NOT_EXPORTED','HISTORY_PAGINATION_INVALID']);
+function recordBootFailure(error) {
+ if(reportedBootFailure)return;
+ reportedBootFailure=true;
+ const safeCode=value=>systemErrorCodes.has(value)?value:undefined;
+ const data=JSON.stringify({phase:bootstrapPhase,ms:Math.max(0,Math.round(performance.now()-phaseAt)),name:['Error','TypeError','RangeError','TimeoutError','AbortError'].includes(error?.name)?error.name:'Error',code:safeCode(error?.code),cause:safeCode(error?.cause?.code)});
+ console.error('PERSONAL_NATIVE_HOST_START_FAILED',data);
+ try{writeFileSync('/dev/termination-log',data,{flag:'r+'});}catch{}
+}
 const child=spawn(process.execPath,['--expose-internals','/opt/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js','--profile','web','--patch','/state/profile.json','--host','127.0.0.1','--port','3085','--no-open'],{cwd:'/workspace',env:childEnv,stdio:['ignore','pipe','pipe','ipc']});
 child.on('message',message=>workspaceHealth.message(message));
 child.on('disconnect',()=>{if(!stopping)workspaceHealth.mark();});
@@ -151,15 +167,13 @@ function waitForBootstrapOutput() {
 child.stdout.on('data',collectBootstrapOutput);
 child.stderr.on('data',collectBootstrapOutput);
 child.on('exit',(code,signal)=>{
- if(!server&&buffer)console.error('NATIVE_STARTUP_FAILED',buffer
-  .replaceAll(routeToken,'[redacted]').replaceAll(lease,'[redacted]')
-  .replace(/([?&]token=)[A-Za-z0-9_-]+/g,'$1[redacted]').replace(/Bearer\s+[A-Za-z0-9_.-]+/g,'Bearer [redacted]').slice(-6000));
+ if(!server&&!stopping)recordBootFailure();
  server?.close();console.log('NATIVE_CHILD_EXIT',code);process.exit(stopping&&(code===0||signal==='SIGTERM')?0:(code||1));
 });
 for(const sig of ['SIGTERM','SIGINT'])process.on(sig,()=>{stopping=true;server?.close();child.kill('SIGTERM')});
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
-async function rpcArgs(method,args){
- const r=await fetch(base+'/api/'+method,{method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),headers:{Cookie:cookie,Origin:base,'Content-Type':'application/json'},body:JSON.stringify({type:'client-request',rpcId:randomUUID(),method,payload:{args}})});
+async function rpcArgs(method,args,timeoutMs=15000){
+ const r=await fetch(base+'/api/'+method,{method:'POST',redirect:'error',signal:AbortSignal.timeout(timeoutMs),headers:{Cookie:cookie,Origin:base,'Content-Type':'application/json'},body:JSON.stringify({type:'client-request',rpcId:randomUUID(),method,payload:{args}})});
  const body=await r.json();if(!r.ok||body.result?.ok!==true){console.error(JSON.stringify(nativeBootstrapSummary(method,r.status,body)));throw new Error('cloud native bootstrap contract failed');}return body.result.value;
 }
 const rpc=(method,request)=>rpcArgs(method,{request});
@@ -509,8 +523,15 @@ async function updateCatalog(req,res){
   res.end(JSON.stringify({status:'updated',native_reload_required:false}));
  }catch{res.writeHead(503);res.end(JSON.stringify({detail:'native_catalog_update_failed'}));}
 }
-let bootstrapPhase='WAITING_NATIVE';
+function nextBootstrapPhase(next){
+ console.info('PERSONAL_NATIVE_PHASE',JSON.stringify({phase:bootstrapPhase,ms:Math.round(performance.now()-phaseAt)}));
+ bootstrapPhase=next;phaseAt=performance.now();
+}
 try {
+ const allowed=req=>{const got=req.headers.authorization||'';const expected='Bearer '+routeToken;return /^Bearer [A-Za-z0-9_-]{43}$/.test(got)&&timingSafeEqual(Buffer.from(got,'ascii'),Buffer.from(expected,'ascii'))};
+ const listener=startListener(allowed);
+ server=listener.server;
+ await once(server,'listening');
  const nativeDeadline = Date.now() + 60000;
  for(let n=0;n<120 && Date.now()<nativeDeadline;n++){
   const token=buffer.match(bootstrapTokenPattern)?.[1];
@@ -527,26 +548,34 @@ try {
         !['ECONNREFUSED','ECONNRESET','ETIMEDOUT','UND_ERR_SOCKET','UND_ERR_CONNECT_TIMEOUT'].includes(error?.cause?.code)) throw error;
    }
   }
-  if (token) await delay(500);
+  if (token) await delay(Math.min(50, Math.max(0,nativeDeadline-Date.now())));
   else await waitForBootstrapOutput();
  }
  buffer=null;if(!cookie)throw new Error('cloud native bootstrap timeout');
  // Persisted settings from an older lease must never override today's catalog.
- bootstrapPhase='MODEL_CATALOG';await applyCatalog(catalog);
- bootstrapPhase='WORKSPACE_CREATE';
- nativeId=(await rpc('workspace/create',{path:'/workspace'})).workspace.workspaceId;
- bootstrapPhase='WORKSPACE_RENAME';await rpc('workspace/rename',{workspaceId:nativeId,title:'云端工作区'});
- bootstrapPhase='PERSISTENCE_PROVIDERS';
+ nextBootstrapPhase('MODEL_CATALOG');
+ // Read back the live, redacted native configuration. The profile was just seeded from
+ // this employee's current catalog. Reapply on any difference or unavailable read-back.
+ const wantedProvider=providerPatch(catalog,localModelBase);
+ const wantedDefault={provider:'deepseek-official',model:catalog.data.some(m=>m.id===COMPANY_CHAT_MODEL)?COMPANY_CHAT_MODEL:'megmeet-unavailable'};
+ const nativeSettings=catalog.data.length ? await rpcArgs('settings/describe',{},1000).catch(()=>null) : null;
+ if(!managedCatalogAlreadyActive(nativeSettings,wantedProvider,wantedDefault)) await applyCatalog(catalog);
+ nextBootstrapPhase('WORKSPACE_CREATE');
+ const opened=(await rpc('workspace/create',{path:'/workspace'})).workspace;
+ nativeId=opened.workspaceId;
+ if(opened.title!=='云端工作区'){
+  nextBootstrapPhase('WORKSPACE_RENAME');await rpc('workspace/rename',{workspaceId:nativeId,title:'云端工作区'});
+ }
+ nextBootstrapPhase('PERSISTENCE_PROVIDERS');
  const providerResponse=await fetch(base+'/api/megmeet-cloud/provider-readiness',{headers:{Cookie:cookie},redirect:'error',signal:AbortSignal.timeout(14000)});
  const providerState=await providerResponse.json();
  if(!providerResponse.ok||!isManagedProviderReady(providerState))throw Error('managed persistence providers are not ready: HTTP '+providerResponse.status+' stage '+(['provider_imports','history_provider','attachment_provider','workspace_provider','postgres_read'].includes(providerState.stage)?providerState.stage:'unreported'));
  workspaceHealth.assert();
  await statePortability.finishStartup();
- bootstrapPhase='PUBLIC_PROXY';
- const allowed=req=>{const got=req.headers.authorization||'';const expected='Bearer '+routeToken;return /^Bearer [A-Za-z0-9_-]{43}$/.test(got)&&timingSafeEqual(Buffer.from(got,'ascii'),Buffer.from(expected,'ascii'))};
+ nextBootstrapPhase('PUBLIC_PROXY');
  const headers=req=>{const h={...req.headers,host:'127.0.0.1:3085',origin:base,cookie};delete h.authorization;delete h['x-megmeet-client-lease'];delete h['x-megmeet-user-confirm'];delete h['x-megmeet-project-user'];delete h['x-forwarded-host'];delete h['x-forwarded-proto'];return h};
  const safePath=req=>req.url.startsWith('/')&&!req.url.startsWith('//')&&!/[\\\r\n]/.test(req.url);
- server=http.createServer(async(req,res)=>{
+ const handleRequest=async(req,res)=>{
   let requestHold,attachmentScopeRelease;
   try{
   if(!allowed(req)||!safePath(req)){res.writeHead(401);res.end();return;}
@@ -702,7 +731,7 @@ try {
   if(path.startsWith('/api/megmeet-cloud/')||path.startsWith('/__megmeet/outputs/')||path.startsWith('/__megmeet/attachments/')||path.startsWith('/__megmeet/history/')||path.startsWith('/__megmeet/workspace-state/')||path.startsWith('/__megmeet/office')||path.startsWith('/__megmeet/web')||path.startsWith('/__megmeet/scope/')||path.startsWith('/__megmeet/search/')||path==='/__megmeet/tool-execute'){res.writeHead(404);res.end();return;}
   let bytes=null,dispatch=false,dispatchTask,envelope,visionPreparation;
   try{
-   const customPluginRoute=['/api/maimi/plugins/catalog','/api/maimi/outputs/status',...['detail','fleet','skills','backfill','attachment','balance'].map(x=>'/api/dsh-context/'+x)].includes(path);
+   const customPluginRoute=['/api/maimi/plugins/catalog','/api/maimi/outputs/status'].includes(path);
    if(customPluginRoute){
     if(req.method!=='POST')throw Error('plugin method invalid');
     const body=await readJson(req,16384);const clientLease=req.headers['x-megmeet-client-lease'];
@@ -858,7 +887,7 @@ try {
    res.end(JSON.stringify(envelope?.rpcId?{type:'server-response',rpcId:envelope.rpcId,result:{ok:false,error:{code:error.nativeCode||'session/agent-busy',message:error.message,details:error.reason?{reason:error.reason}:{}}}}:{detail:'personal_cloud_task_busy'}));
   }
   }finally{if(res.destroyed)attachmentScopeRelease?.();requestHold?.handlerDone();}
- });
+ };
  server.on('upgrade',(req,socket,head)=>{
   if(!allowed(req)||req.url.split('?')[0]!=='/api/remote.mux'){socket.end('HTTP/1.1 401 Unauthorized\r\n\r\n');return;}
   observeCatalogLease(req);
@@ -870,5 +899,6 @@ try {
   socket.once('close',finishUpgrade);up.once('error',finishUpgrade);
   up.on('error',()=>socket.destroy());socket.on('error',()=>up.destroy());socket.on('close',()=>up.destroy());up.on('close',()=>socket.destroy());
  });
- server.listen(3084,'0.0.0.0',()=>console.log('PERSONAL_NATIVE_HOST_READY'));
-} catch {console.error('PERSONAL_NATIVE_HOST_START_FAILED phase='+bootstrapPhase);child.kill('SIGTERM');process.exitCode=1;}
+ listener.activate(handleRequest);
+ console.log('PERSONAL_NATIVE_HOST_READY');
+} catch (error) {server?.close();recordBootFailure(error);child.kill('SIGTERM');process.exitCode=1;}

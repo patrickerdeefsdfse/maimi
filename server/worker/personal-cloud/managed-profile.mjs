@@ -3,6 +3,37 @@ import { constants } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 
+// The cloud file service implements individual writes/edits on the execution
+// worker. Native multi-file patch transactions require additional provider APIs.
+export function configureWebToolCapabilities(yaml, document) {
+  let bindings = 0;
+  const excluded = new Set([
+    '@deepseek-ai/dsh-plugin-manager/tools','@deepseek-ai/dsh-plugin-market/tools',
+    '@deepseek-ai/dsh-workflow-ptc','@deepseek-ai/dsh-tool-workflow','@deepseek-ai/dsh-ptc-runtime-node',
+    '@deepseek-ai/dsh-tool-registry-ptc',
+  ]);
+  const excludedIds = new Set(['tool-plugin-manager','tool-plugin-market','workflow-ptc','tool-workflow',
+    'ptc-runtime','tool-registry-ptc','preset-ptc']);
+  yaml.visit(document, {
+    Map(_, row) {
+      const name = row.get('name');
+      const id = row.get('id');
+      if (excluded.has(name) || (name === undefined && excludedIds.has(id)) ||
+          (name === '@deepseek-ai/dsh-agent-preset' && row.get('config')?.get?.('id') === 'ptc')) {
+        if (row.get('disabled') !== true) row.set('disabled', document.createNode(true));
+        return;
+      }
+      if (name !== '@deepseek-ai/dsh-tool-fs' && !(name === undefined && row.get('id') === 'tool-fs')) return;
+      if (!row.has('config')) row.set('config', document.createNode({}));
+      const config = row.get('config');
+      if (!yaml.isMap(config)) throw new Error('invalid native web file tool configuration');
+      if (config.get('applyPatch') !== false) config.set('applyPatch', document.createNode(false));
+      bindings++;
+    },
+  });
+  return bindings;
+}
+
 // The current DSH settings editor writes profile config, and deliberately
 // refuses changes hidden by launch overlays. Seed just our managed entries in
 // that writable profile layer; leave employee UI and tool preferences intact.
@@ -28,21 +59,26 @@ export async function prepareManagedProfile({home, profile='web', catalogConfig,
   const text=await boundedRead(patchFile);
   const document=yaml.parseDocument(text??'[]\n',{customTags:[{tag:'tag:yaml.org,2002:js',resolve:value=>value}]});
   if(document.errors.length||!yaml.isSeq(document.contents))throw Error('cloud profile patch invalid');
-  const retired = new Set(['design-md-themes','maimi-background','dsh-any-background','deepseek-harness-design-md-themes']);
+  const retired = new Set(['design-md-themes','maimi-background','dsh-any-background','deepseek-harness-design-md-themes','dshp-file-change-viewer','dshp-web-style','dshp-widget-kit','dshp-token-meter','maimi-context','maimi-documents']);
   document.contents.items = document.contents.items.filter(row => {
     if (!yaml.isMap(row)) return true;
     if (retired.has(row.get('id'))) return false;
     const insert = row.get('insert');
     if (!yaml.isSeq(insert)) return true;
     insert.items = insert.items.filter(item => !yaml.isMap(item) || !retired.has(item.get('id')));
-    return insert.items.length > 0 || row.items.length > 1;
+    if (!insert.items.length) row.delete('insert');
+    return row.items.length > 0;
   });
   const managed=new Set(['agent-default-model','llm-pi-ai']);
+  configureWebToolCapabilities(yaml, document);
   document.contents.items=document.contents.items.filter(row=>!yaml.isMap(row)||!managed.has(row.get('id')));
   document.add(document.createNode({id:'agent-default-model',config:defaultConfig}));
   document.add(document.createNode({id:'llm-pi-ai',config:catalogConfig}));
-  if(text!==null)await backupOnce(patchFile);
-  await atomic(patchFile,String(document));
+  const nextPatch=String(document);
+  if(nextPatch!==text){
+    if(text!==null)await backupOnce(patchFile);
+    await atomic(patchFile,nextPatch);
+  }
   // DSH imports this old document asynchronously. Preserve its exact bytes,
   // then let native DSH import all non-model preferences without racing today's
   // authoritative catalog/default with a former employee lease's settings.

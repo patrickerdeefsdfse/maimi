@@ -70,8 +70,16 @@ export class PgSessionPersistence extends SessionPersistence {
   catch(error){if(error instanceof SessionPersistenceNotFoundError)return undefined;throw error;}
  }
  async list(options={}){
-  const items=[];let after='';
-  do{const value=await this.transport('list',{after},options);for(const item of value.items){assertVersion(item.header);items.push(snapshot(item));}after=value.next;}while(after!==null);
+  const items=[], seen=new Set();let after='';
+  do{
+   options.signal?.throwIfAborted();
+   const value=await this.transport('list',{after},options);
+   if(!Array.isArray(value?.items) || (value.next!==null &&
+       (typeof value.next!=='string'||!value.next||!value.items.length||seen.has(value.next))))
+    throw Error('HISTORY_PAGINATION_INVALID');
+   for(const item of value.items){assertVersion(item.header);items.push(snapshot(item));}
+   after=value.next;if(after!==null)seen.add(after);
+  }while(after!==null);
   return items;
  }
  async flush(){const results=await Promise.allSettled([...this.handles].filter(h=>h.access==='write').map(h=>h.flush()));aggregate(results,'history flush failed');}

@@ -24,6 +24,7 @@ from urllib.parse import urlsplit
 import zlib
 
 import httpx
+from . import personal_cloud_transport
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
@@ -514,7 +515,7 @@ class PersonalModelBroker:
         self.vision_state = vision_state if vision_state is not None else _VISION_STATE
 
     async def credential(self, actor: TrustedActor):
-        from .confidential_policy import check_model_destination
+        from .task_network_scope import check_model_destination
         check_model_destination(actor, self.base_url)
         current = await self.actor_validator(actor)
         check_model_destination(current, self.base_url)
@@ -656,8 +657,6 @@ class PersonalModelBroker:
 
     async def open(self, actor: TrustedActor, body: dict, *, web=False):
         body = validate_body(body)
-        from .confidential_policy import check_model_turn
-        await check_model_turn(actor, body["messages"])
         current, credential = await self.credential(actor)
         selected = next((item for item in self.catalog(credential) if item.code == body["model"]), None)
         if selected is None:
@@ -665,9 +664,13 @@ class PersonalModelBroker:
         image_input = web and _includes_image(body["messages"])
         if image_input and selected.input_modalities == ("text",):
             raise IAMFailure(422, "personal_model_image_not_supported")
-        client = httpx.AsyncClient(timeout=httpx.Timeout(120, connect=10), verify=True,
-                                   trust_env=False, follow_redirects=False, transport=self.transport)
+        timeout = httpx.Timeout(120, connect=10)
+        if self.transport is None:
+            client = personal_cloud_transport.client("model", timeout)
+        else:
+            client = httpx.AsyncClient(timeout=timeout, trust_env=False, follow_redirects=False, transport=self.transport)
         meter = metering.model(current)
+        response = None
         try:
             request = client.build_request("POST", self.base_url + "/chat/completions",
                                            headers={"Authorization": "Bearer " + credential.api_key}, json=body)
@@ -690,7 +693,7 @@ class PersonalModelBroker:
         except BaseException as exc:
             if meter:
                 meter.finish("cancelled" if isinstance(exc, asyncio.CancelledError) else "failed")
-            await client.aclose()
+            await personal_cloud_transport.close_stream(client, response)
             if isinstance(exc, (IAMFailure, asyncio.CancelledError, KeyboardInterrupt, SystemExit)):
                 raise
             raise IAMFailure(502, "personal_model_upstream_unavailable") from None
@@ -728,8 +731,7 @@ class PersonalModelBroker:
         finally:
             if meter:
                 meter.finish("unknown")
-            await response.aclose()
-            await client.aclose()
+            await personal_cloud_transport.close_stream(client, response)
 
     async def streaming(self, actor: TrustedActor, body: dict, *, web=False):
         client, response, current, expires = await self.open(actor, {**body, "stream": True}, web=web)
@@ -737,8 +739,7 @@ class PersonalModelBroker:
         if "text/event-stream" not in response.headers.get("content-type", ""):
             if meter:
                 meter.finish("failed")
-            await response.aclose()
-            await client.aclose()
+            await personal_cloud_transport.close_stream(client, response)
             raise IAMFailure(502, "personal_model_response_invalid")
 
         async def chunks():
@@ -772,8 +773,7 @@ class PersonalModelBroker:
             finally:
                 if meter:
                     meter.finish("unknown")
-                await response.aclose()
-                await client.aclose()
+                await personal_cloud_transport.close_stream(client, response)
         return StreamingResponse(chunks(), media_type="text/event-stream", headers=HEADERS)
 
 

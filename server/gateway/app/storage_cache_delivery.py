@@ -8,13 +8,13 @@ def pending():
         cur.execute("SET LOCAL statement_timeout='5s'")
         cur.execute('''SELECT e.file_id,e.owner_key FROM platform.storage_events e
           LEFT JOIN platform.storage_cache_receipts c USING(file_id)
+          LEFT JOIN platform.personal_cloud_retention a
+            ON a.owner_key=e.owner_key AND a.last_access_at>statement_timestamp()-interval '2 minutes'
+          LEFT JOIN platform.worker_runtime_reservations r
+            ON r.owner_key=a.owner_key AND r.state='READY' AND r.purpose='worker'
           WHERE e.action='expired' AND c.cleared_at IS NULL
-          AND (c.attempted_at IS NULL OR c.attempted_at<clock_timestamp()-interval '4 minutes')
-          AND NOT EXISTS (
-            SELECT 1 FROM platform.personal_cloud_retention a WHERE a.owner_key=e.owner_key
-            AND a.last_access_at>clock_timestamp()-interval '2 minutes'
-            AND NOT EXISTS (SELECT 1 FROM platform.worker_runtime_reservations r
-              WHERE r.owner_key=e.owner_key AND r.purpose='worker' AND r.state='READY'))
+          AND (c.attempted_at IS NULL OR c.attempted_at<statement_timestamp()-interval '4 minutes')
+          AND (a.owner_key IS NULL OR r.owner_key IS NOT NULL)
           ORDER BY e.event_id LIMIT 100''')
         return cur.fetchall()
 

@@ -1,5 +1,5 @@
 {
-  "snapshot_date": "2026-11-30",
+  "snapshot_date": "2026-12-08",
   "upstream_desktop": {
     "version": "0.15.10",
     "dsh": "0.2.2-rc.5",
@@ -7,33 +7,60 @@
   },
   "deployed_components": {
     "gateway": {
-      "generation": 99,
-      "image": "docker.io/library/maimi-secured-gateway@sha256:e9fbdaedcf77a3e4a40c2de732a1f6b28fca761c8f933d39e80a198be7246334"
+      "generation": 116,
+      "image": "docker.io/library/maimi-secured-gateway@sha256:592dbdac612d624711cab7c73267e5c7a4cff68bb3f71cab1a5dc29ccf8b0cf2"
     },
     "orders": {
-      "generation": 26,
-      "image": "docker.io/library/maimi-secured-sales-orders@sha256:6037c2115ac68ed82e6271b6d56d47cf72c164cd429f0df4c4a9c8c103b81051"
+      "generation": 30,
+      "image": "docker.io/library/maimi-secured-sales-orders@sha256:007afc0bab264113e54a4303ebc31dd14fc6a6851ec4ec6272ae83027faadae5"
     },
     "chat": {
-      "generation": 60,
-      "image": "docker.io/library/maimi-secured-personal-cloud-manager@sha256:148bf201e4149dc881b0c629a1a537433f0e76e4e9220d36f0d57f0952240565"
+      "generation": 76,
+      "image": "docker.io/library/maimi-secured-personal-cloud-manager@sha256:8102dab3b0dfbac1da548f7cb4cd703d75e3abae6ca92ea503f951896afdee81"
     },
     "execution": {
-      "generation": 54,
-      "image": "docker.io/library/maimi-secured-personal-cloud-manager@sha256:148bf201e4149dc881b0c629a1a537433f0e76e4e9220d36f0d57f0952240565"
-    },
-    "office-engine": {
-      "generation": 5,
-      "image": "docker.io/library/maimi-office-dependencies-office@sha256:36c8611593951a6d3b930a00b79c0730fd26e3486cf5edb2c8cdd2a2d39e006e"
+      "generation": 64,
+      "image": "docker.io/library/maimi-secured-personal-cloud-manager@sha256:62731b01836256ae35373a8f984a3d2a39403f8bf2a72b6d772787590ddbd56c"
     },
     "office-api": {
-      "generation": 6,
-      "image": "docker.io/library/maimi-office-dependencies-office@sha256:36c8611593951a6d3b930a00b79c0730fd26e3486cf5edb2c8cdd2a2d39e006e"
+      "generation": 9,
+      "image": "docker.io/library/maimi-office-dependencies-office@sha256:cb49922533e85622cbcd217db5df64d09cd77b7961a079aba38835a56222e68c"
+    },
+    "storage": {
+      "generation": 2,
+      "image": "docker.io/library/maimi-r95-production-manager@sha256:8a6f7971d69cfbfb3c7d19dcbf797d699c581937530888c8b93b7f82469a2f18"
     }
   },
   "worker_base_images": {
-    "chat": "docker.io/library/maimi-task-files@sha256:7309715f82e4ff295b9a251e0483f92b05d1923690837ab3bf454f3cd8baa404",
-    "execution": "docker.io/library/maimi-task-files@sha256:af096a056071bde56064964ee1264cfd855d6508c6de489c12a36cb0a3f21d0b"
+    "chat": "docker.io/library/maimi-task-files@sha256:c44ae9a87517296dda162c1bc0b41f63c0fe6a5f3ea37d8ad7151c4771fb3353",
+    "execution": "docker.io/library/maimi-task-files@sha256:a1a5a2ab9517bf5d2479e1fa8786a7a430731f1231f16cc36114bbd89eba9004"
   },
-  "build_scope": "Linux images are immutable deployment inputs supplied by the operator. See server/README.md for build contexts, mounts and site settings."
+  "build_scope": "Worker base images identify the build parents. cloud_dsh.worker_images are the immutable runtime images admitted by both live managers. The office engine is served by office-api. upstream_desktop records the previously published client.",
+  "cloud_dsh": {
+    "version": "0.2.3-alpha.4",
+    "node": "24.22.3",
+    "worker_images": {
+      "chat": "docker.io/library/maimi-task-files@sha256:5600b3aaa42abeb81dfdd8e9d325b31f203f3581b1bd1b050b944e63c6cc80c4",
+      "execution": "docker.io/library/maimi-task-files@sha256:cbeb3f5d24c773139ea1665c3156a17b9d10c085a9ec877dc309900469793a05"
+    },
+    "admission": {
+      "chat": {
+        "admission": "maimi-native-chat-5600b3aaa42abeb8",
+        "admission_sha256": "f16610c3350f988a155f61021406c111d996e5bf8c5a13bccca357b11baf5e0e"
+      },
+      "execution": {
+        "admission": "maimi-native-execution-cbeb3f5d24c77313",
+        "admission_sha256": "1f7c918d1cd4f54dae24a22a90752c3ac5a3c098554ecd96391d869b340a01be"
+      }
+    }
+  },
+  "gateway_schema_migration": "039_worker_management_retention.sql",
+  "chat_idle_seconds": {
+    "weekday_beijing": "08:30-19:00",
+    "low_load": 3600,
+    "normal": 900,
+    "queued": 60,
+    "completed": 30,
+    "iam_idle": 7200
+  }
 }

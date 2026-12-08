@@ -784,10 +784,6 @@ class ProjectRuntime:
 
     async def authorize(self, access, *, operation='authorize'):
         require_online_project(access.actor,metadata_only=access.metadata_only,session_id=access.session_id)
-        if operation != 'cancel' and not access.metadata_only:
-            from .skill_network_policy import resolve_skill_network_mode
-            if await asyncio.to_thread(resolve_skill_network_mode, access.permit['selected']) == 'confidential':
-                raise failure('project_operation_unavailable',403)
         # The manager fences even read-only host lookups by owner. Parallel photo
         # fetches keep independent permit, identity and generation validations.
         async with access.host_lookup_lock:
@@ -1451,10 +1447,6 @@ async def dispatch(lease, operation, body):
     svc, ctx = r.service(access)
     if operation == 'catalog':
         items = await svc.catalog(ctx)
-        if getattr(access.actor,'task_network_mode','public')=='public':
-            from .skill_network_policy import reviewed_confidential_names
-            private=await asyncio.to_thread(reviewed_confidential_names, [row['plugin_key'] for row in items])
-            items=[row for row in items if row['plugin_key'] not in private]
         if body.get('approval_catalog') is not True:
             items = [row for row in items if row['plugin_key'] != 'sales-order-approval']
         return {'items': items}

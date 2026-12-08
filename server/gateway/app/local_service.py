@@ -65,9 +65,7 @@ async def identity_for(service,request,clock=time.time):
 
 async def require_service_access(identity):
     from app.plugin_admin import project_granted
-    from app.skill_network_policy import resolve_skill_network_mode
     require(await asyncio.to_thread(project_granted,identity.employee,'service'),'SERVICE_NOT_AUTHORIZED')
-    require(await asyncio.to_thread(resolve_skill_network_mode,['service'])!='confidential','CONFIDENTIAL_WORKSPACE_REQUIRED')
 
 class RedisGrants:
     """Only non-secret scope metadata and one-way capability digests are persisted."""

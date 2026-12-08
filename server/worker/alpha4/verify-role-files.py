@@ -1,0 +1,44 @@
+"""Verify the role-specific source files after the shared worker overlay is assembled."""
+import argparse
+import hashlib
+from pathlib import Path
+
+
+ROLE_FILES = {
+    "chat": {
+        "personal-cloud/worker.mjs": "personal-cloud/worker.mjs",
+        "personal-cloud/startup-catalog.mjs": "personal-cloud/startup-catalog.mjs",
+        "personal-cloud/startup-listener.mjs": "personal-cloud/startup-listener.mjs",
+        "personal-cloud/native-model-scope.mjs": "personal-cloud/native-model-scope.mjs",
+        "personal-cloud/native-task-context.mjs": "personal-cloud/native-task-context.mjs",
+        "dsh/office-adapter/preview-converter.mjs": "dsh/office-adapter/preview-converter.mjs",
+        "dsh/toolkit/session-tools.mjs": "dsh/toolkit/session-tools.mjs",
+    },
+    "execution": {
+        "personal-cloud/execution-agent.mjs": "personal-cloud/execution-agent.mjs",
+        "personal-cloud/worker.mjs": "execution-overrides/personal-cloud/worker.mjs",
+        "dsh/toolkit/session-tools.mjs": "execution-overrides/dsh/toolkit/session-tools.mjs",
+    },
+}
+
+
+def checksum(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def source_digests(source, role):
+    return {target: checksum(source / path) for target, path in ROLE_FILES[role].items()}
+
+
+def verify(installed, expected):
+    for target, digest in expected.items():
+        if checksum(installed / target) != digest:
+            raise ValueError(f"Worker source checksum mismatch: {target}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("role", choices=ROLE_FILES)
+    parser.add_argument("--installed", type=Path, default=Path("/opt"))
+    args = parser.parse_args()
+    verify(args.installed, source_digests(Path(__file__).resolve().parents[1], args.role))

@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from uuid import uuid5, NAMESPACE_URL
 from dataclasses import replace
-from functools import lru_cache
+from collections import OrderedDict
+from threading import Lock
 import asyncio
 import gzip
 import hashlib
@@ -33,14 +34,30 @@ from .personal_cloud_static import PhaseTimings, exact_asset, read_verified_asse
 from .portal_assets import accepts_gzip
 from .personal_cloud_plugin_static import plugin_plan, read_verified_plugins
 from .host_catalog import HostCatalogRefused, manager_catalog
-from .connection_repair import connection_bundle_plan, read_repaired_connection_bundle
+from .native_program_assets import native_program_plan, read_native_program
 
 router=APIRouter()
 
 
-@lru_cache(maxsize=8)
+_compressed_assets = OrderedDict()
+_asset_lock = Lock()
+
+
 def _gzip_verified_asset(data: bytes) -> bytes:
-    return gzip.compress(data, compresslevel=4, mtime=0)
+    digest = hashlib.sha256(data).digest()
+    with _asset_lock:
+        cached = _compressed_assets.get(digest)
+        if cached is not None:
+            _compressed_assets.move_to_end(digest)
+            return cached
+    compressed = gzip.compress(data, compresslevel=4, mtime=0)
+    if len(compressed) <= 2 * 1024 * 1024:
+        with _asset_lock:
+            _compressed_assets[digest] = compressed
+            _compressed_assets.move_to_end(digest)
+            if len(_compressed_assets) > 8:
+                _compressed_assets.popitem(last=False)
+    return compressed
 
 
 async def verified_asset_representation(body, headers, request_headers):
@@ -56,43 +73,11 @@ async def verified_asset_representation(body, headers, request_headers):
     return await asyncio.to_thread(_gzip_verified_asset, body)
 
 
-# Exact final bytes reconstructed from the deployed worker and the gateway's
-# reviewed adapter. An unknown build continues to use the original response.
-_REPAIRED_JS_DIGESTS = {
-    5321350: '88605d4faee859ab79dbefee1201eb00a02d0481ef5215c624b1b0f9e2596af0',
-    5319959: '2d67b40fff5e531dbbb41cddd3096df676d5eb7304ed626c2adf0b6735c49fa3',
-    5272660: 'ee79679a7822472e8583dd6c65959db538961e975c1208bec0752d4707998784',
-    5318871: '398c9e858aa6a28ac391e363b50ac72499497bbaa1473fac0a91b373f8fcb526',
-}
-
-
-def _compress_known_repair(body, expected):
-    if hashlib.sha256(body).hexdigest() == expected:
-        return gzip.compress(body, compresslevel=4, mtime=0)
-    return None
-
-
-async def repaired_script_representation(body, headers, request_headers):
-    expected = _REPAIRED_JS_DIGESTS.get(len(body))
-    if expected is None or request_headers.get('range'):
-        return body
-    headers['Vary'] = 'Accept-Encoding'
-    if accepts_gzip(request_headers.get('accept-encoding', '')):
-        compressed = await asyncio.to_thread(_compress_known_repair, body, expected)
-        if compressed is not None:
-            headers['content-encoding'] = 'gzip'
-            headers.pop('accept-ranges', None)
-            return compressed
-    return body
-
-
-async def connection_asset_response(upstream, validate, plan, headers, request_headers):
-    body, tag = await read_repaired_connection_bundle(upstream, validate, plan, with_etag=True)
+async def native_program_response(upstream, validate, plan, headers, request_headers):
+    body, tag = await read_native_program(upstream, validate, plan)
     for name in ('content-length', 'etag', 'last-modified', 'content-encoding'):
         headers.pop(name, None)
-    headers['X-Maimi-Connection-Adapter'] = 'r90'
     if tag is None:
-        body = await repaired_script_representation(body, headers, request_headers)
         return Response(body, headers=headers)
     # The server rechecks the current actor, lease and full program before a
     # conditional response. Employee content always follows the no-store path.
@@ -138,27 +123,24 @@ async def actor_for(request):
     if user is None:raise IAMFailure(401,'authentication_required')
     actor = _actor(user,request.cookies.get(iam.SESSION_COOKIE,''))
     if request.scope.get('maimi_confidential_workspace'):
-        from .skill_network_policy import confidential_skills_for_employee
-        if not await asyncio.to_thread(confidential_skills_for_employee, actor.user_no):
-            raise IAMFailure(403,'confidential_workspace_not_assigned')
-        actor = replace(actor, network_mode='confidential')
+        raise IAMFailure(403,'workspace_network_mode_invalid')
     return actor
 
 
 def personal_workspace_id(actor: TrustedActor) -> str:
     if not isinstance(actor, TrustedActor) or not actor.user_no or len(actor.user_no)>100:
         raise IAMFailure(401, 'trusted_actor_required')
-    namespace = 'megmeet:personal-cloud:v1:' if actor.network_mode == 'public' else 'megmeet:confidential-cloud:v1:'
-    if actor.network_mode not in ('public','confidential'):
+    if actor.network_mode != 'public':
         raise IAMFailure(403,'workspace_network_mode_invalid')
+    namespace = 'megmeet:personal-cloud:v1:'
     return str(uuid5(NAMESPACE_URL, namespace+actor.user_no))
 
 
 def ensure_personal_workspace(actor: TrustedActor) -> dict:
     """Internal DB binding; stable across department/device/session changes."""
     workspace_id = personal_workspace_id(actor)
-    kind = 'personal' if actor.network_mode == 'public' else 'confidential'
-    name = '云端工作区' if kind == 'personal' else '保密工作区'
+    kind = 'personal'
+    name = '云端工作区'
     read_binding = '''SELECT id::text AS workspace_id,owner_user_no,name,kind,default_model,enabled,
         TRUE AS can_chat,FALSE AS can_share,TRUE AS can_publish,TRUE AS can_retrieve
         FROM platform.hybrid_workspaces WHERE kind=%s AND owner_user_no=%s AND id=%s'''
@@ -338,18 +320,7 @@ async def lease_actor(token):
         data=json.loads(raw)
         task_mode=data.get('task_network_mode','public')
         task_sid=data.get('task_session_id')
-        if task_mode=='restricted':
-            from .task_network_scope import LEASE,session_id
-            digest=data.get('parent_digest','')
-            if not session_id(task_sid) or not re.fullmatch('[0-9a-f]{64}',digest):
-                raise IAMFailure(401,'personal_cloud_lease_invalid')
-            parent_raw=await service.store.redis.get(LEASE+digest)
-            parent=json.loads(parent_raw) if parent_raw else {}
-            if (parent.get('task_network_mode','public')!='public' or parent.get('network_mode','public')!='public'
-                or parent.get('expires_at',0)<=time.time() or any(parent.get(k)!=data.get(k)
-                    for k in ('sid','user_no','account_no','grant_key','network_mode'))):
-                raise IAMFailure(401,'personal_cloud_lease_expired')
-        elif task_mode!='public' or task_sid is not None or 'parent_digest' in data:
+        if task_mode!='public' or task_sid is not None or 'parent_digest' in data:
             raise IAMFailure(401,'personal_cloud_lease_invalid')
         if data.get('grant_key'):
             grant_raw=await service.store.redis.get(data['grant_key'])
@@ -359,12 +330,8 @@ async def lease_actor(token):
         user=await service.authenticate(data['sid'])
         if not user or user['user_no']!=data['user_no'] or user['account_no']!=data['account_no']:raise IAMFailure(401,'personal_cloud_lease_expired')
         mode=data.get('network_mode','public')
-        if mode not in ('public','confidential'):raise IAMFailure(401,'personal_cloud_lease_invalid')
+        if mode!='public':raise IAMFailure(401,'personal_cloud_lease_invalid')
         actor=_actor(user,data['sid'])
-        if mode=='confidential':
-            from .skill_network_policy import confidential_skills_for_employee
-            if not await asyncio.to_thread(confidential_skills_for_employee,actor.user_no):
-                raise IAMFailure(403,'confidential_workspace_not_assigned')
         return replace(actor,network_mode=mode,task_network_mode=task_mode,task_session_id=task_sid)
     return await iam._with_service(validate)
 
@@ -440,6 +407,15 @@ async def client_presence(request:Request):
             # must never be interpreted as permission to refresh a busy UI.
             if exc.status!=503:raise
     await actor_for(request)
+    if present and value.get('foreground') is True and not request.headers.get('authorization'):
+        # Optional duration on an existing authenticated page heartbeat, counted once by the sender.
+        from .browser_timings import observe
+        direct = request.headers.get('x-maimi-editor-ms')
+        workspace = request.headers.get('x-maimi-workspace-editor-ms')
+        if direct is None:
+            observe(workspace, source='workspace')
+        elif workspace is None:
+            observe(direct)
     return JSONResponse({'status':'ready','closed_retention_seconds':7200,'busy':busy},headers=HEADERS)
 
 
@@ -621,7 +597,7 @@ async def native_http(request:Request,path:str):
             upstream,client_lease,_=await touch_host(request,actor,activity=True,include_lease=True)
             upload_progress=time.monotonic()
     timing.mark('body')
-    from .task_network_scope import request_session,restricted_lease,scope_for_request
+    from .task_network_scope import request_session,scope_for_request
     submitted=None
     if request.method=='POST' and (path in ('/api/session/prompt','/__megmeet/tools/selection') or
        request.headers.get('content-type','').partition(';')[0].strip().lower()=='application/json'):
@@ -630,7 +606,7 @@ async def native_http(request:Request,path:str):
     task_sid=request_session(path,request.query_params,submitted)
     selected=()
     if path in ('/api/session/prompt','/__megmeet/tools/selection') and request.method=='POST':
-        from .confidential_policy import prompt_skill_names
+        from .task_network_scope import prompt_skill_names
         try:
             if not task_sid:raise ValueError()
             if path == '/api/session/prompt':
@@ -641,16 +617,13 @@ async def native_http(request:Request,path:str):
                     raise ValueError()
         except (AttributeError,KeyError,TypeError,ValueError):
             raise IAMFailure(400,'personal_cloud_request_invalid') from None
-    alternate=None
-    if task_sid:
+    if task_sid and path in ('/api/session/prompt','/__megmeet/tools/selection'):
         original=client_lease
         rid=submitted['payload']['args']['request'].get('requestId') or submitted.get('rpcId') if path=='/api/session/prompt' else None
         async def scope(service):
             prompt = submitted['payload']['args']['request'] if path == '/api/session/prompt' else None
             return await scope_for_request(service.store.redis,original,owner_key(actor),task_sid,selected,path,rid,prompt)
         client_lease=await iam._with_service(scope)
-        if path=='/api/session/cancel':
-            alternate=restricted_lease(original,owner_key(actor),task_sid) if original==client_lease else original
     if retention.enabled():
         # Body and endpoint must agree before interpreting a native identity.
         envelope=None
@@ -691,7 +664,7 @@ async def native_http(request:Request,path:str):
             upload_error=error
             upload_observation=(error.protocol,error.file_format,
                 'STILL_ENCRYPTED' if error.code=='personal_cloud_upload_still_encrypted' else 'INVALID_MULTIPART')
-    connection_plan=connection_bundle_plan(request.method,path,request.url.query,request.headers)
+    connection_plan=native_program_plan(request.method,path,request.url.query,request.headers)
     headers={k:v for k,v in request.headers.items() if k.lower() in ('content-type','accept','range','if-none-match','if-modified-since')}
     if connection_plan:
         headers.pop('if-none-match',None);headers.pop('if-modified-since',None)
@@ -707,7 +680,6 @@ async def native_http(request:Request,path:str):
         raise IAMFailure(401,'personal_cloud_identity_changed')
     timing.mark('lease')
     headers['X-Megmeet-Client-Lease']=client_lease
-    if alternate:headers['X-Maimi-Task-Cancel-Lease']=alternate
     if upload_observation is not None:
         protocol,category,result=upload_observation
         observe_upload(protocol,bool(request.query_params.get('filename')),bool(request.query_params.get('size')),category,result)
@@ -729,42 +701,22 @@ async def native_http(request:Request,path:str):
     try:
         url=httpx.URL(upstream['origin']+path).copy_with(query=request.url.query.encode())
         response=await client.send(client.build_request(request.method,url,headers=headers,content=bytes(body)),stream=True)
+    except asyncio.CancelledError:
+        await personal_cloud_transport.close_stream(client)
+        raise
     except Exception:
-        await client.aclose();raise IAMFailure(502,'personal_cloud_native_unavailable') from None
+        await personal_cloud_transport.close_stream(client)
+        raise IAMFailure(502,'personal_cloud_native_unavailable') from None
     out={k:v for k,v in response.headers.items() if k.lower() in ('content-type','content-length','content-encoding','content-range','accept-ranges','etag','last-modified','content-disposition')}
     out.update(HEADERS)
     timing.mark('upstream')
-    async def close():await response.aclose();await client.aclose()
-    native_picker=request.method=='POST' and path=='/api/skills/list'
-    project_picker=request.method=='GET' and path=='/__megmeet/tools/catalog'
-    if (native_picker or project_picker) and response.status_code==200:
-        try:
-            raw=bytearray()
-            async for chunk in response.aiter_bytes():
-                raw.extend(chunk)
-                if len(raw)>2*1024*1024:
-                    raise IAMFailure(502,'personal_cloud_catalog_invalid')
-            envelope=json.loads(raw)
-            if project_picker and isinstance(envelope,dict) and isinstance(envelope.get('items'),list):
-                from .skill_network_policy import additional_project_picker
-                seen={row.get('plugin_key') for row in envelope['items'] if isinstance(row,dict)}
-                items=await asyncio.to_thread(additional_project_picker,actor.user_no)
-                envelope['items'].extend(row for row in items if row['plugin_key'] not in seen)
-                return JSONResponse(envelope,headers=HEADERS)
-            result=envelope.get('result') if isinstance(envelope,dict) else None
-            value=result.get('value') if isinstance(result,dict) and result.get('ok') is True else None
-            if isinstance(value,dict) and isinstance(value.get('skills'),list):
-                from .skill_network_policy import additional_picker_skills
-                names={row.get('name') for row in value['skills'] if isinstance(row,dict)}
-                additional=await asyncio.to_thread(additional_picker_skills,actor.user_no)
-                value['skills'].extend(row for row in additional if row['name'] not in names)
-            return JSONResponse(envelope,headers=HEADERS)
-        finally:await close()
+    async def close():
+        await personal_cloud_transport.close_stream(client, response)
     if connection_plan:
         async def validate_connection_asset():
             if await actor_for(request)!=actor:raise IAMFailure(401,'personal_cloud_identity_changed')
         try:
-            return await connection_asset_response(response, validate_connection_asset, connection_plan, out, request.headers)
+            return await native_program_response(response, validate_connection_asset, connection_plan, out, request.headers)
         finally:await close()
     if (plugins is not None or exact_asset(request.method,path,request.url.query)) and response.status_code==200:
         async def validate_static():
@@ -857,7 +809,7 @@ async def _worker_model_response(request:Request,operation:str):
         await asyncio.to_thread(retention.access,owner_key(actor),actor.user_no,activity=True)
         return JSONResponse({'authenticated':True},headers={**HEADERS,'X-Maimi-Task-Transport':actor.task_network_mode})
     broker=model.get_broker()
-    from .confidential_policy import check_model_destination
+    from .task_network_scope import check_model_destination
     check_model_destination(actor,broker.base_url)
     async def validate(current):
         latest=await lease_actor(lease)
@@ -882,8 +834,6 @@ async def _worker_model_response(request:Request,operation:str):
         if len(raw)>model.MAX_BODY:raise IAMFailure(413,'personal_model_request_too_large')
     try:body=model.validate_body(json.loads(raw))
     except (TypeError,ValueError):raise IAMFailure(400,'personal_model_request_invalid') from None
-    from .confidential_policy import prepare_selected_skills
-    body=await prepare_selected_skills(actor,body,request.headers.get('x-maimi-task-skills'),owner_key(actor))
     if body.get('stream') is True:return await broker.streaming(actor,body,web=True)
     return JSONResponse(await broker.complete(actor,body,web=True),headers=HEADERS)
 
@@ -950,7 +900,7 @@ async def worker_connector(request:Request,operation:str):
     authorization=request.headers.get('authorization','')
     lease=authorization[7:] if authorization.startswith('Bearer ') else ''
     actor=await lease_actor(lease)
-    from .confidential_policy import forbid_external_tools
+    from .task_network_scope import forbid_external_tools
     forbid_external_tools(actor)
     if operation=='catalog' and request.method=='GET':
         return JSONResponse(await connectors.respond(connectors.service().catalog(actor)),headers=HEADERS)

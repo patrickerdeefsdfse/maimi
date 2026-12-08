@@ -62,6 +62,9 @@ with tempfile.TemporaryDirectory(prefix='shared-office-runtime-') as temporary:
     call('image_transform', 'image', input='source.png', output='resized.png', options={'width': 800})
     ocr = call('offline_ocr', 'ocr', input='source.png', options={})
     assert '12345' in ocr['text'], 'OCR did not read synthetic digits'
+    image.save(root / 'scanned.pdf', 'PDF', resolution=100)
+    scan = call('scanned_pdf_ocr', 'ocr', input='scanned.pdf', options={'start_page': 1, 'max_pages': 1})
+    assert '12345' in scan['text'], 'OCR did not read the scanned PDF'
 
 print(json.dumps({'status': 'PASS', 'checks': checks, 'default_child_memory_bytes': 3 * 1024**3,
                   'network': 'none', 'real_company_data': False}))

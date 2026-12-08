@@ -1,4 +1,5 @@
 """Private records per authenticated conversation and a company-wide order ledger."""
+from copy import copy
 import json
 import time
 import uuid
@@ -22,6 +23,12 @@ class CloudStore(Store):
                 CREATE INDEX IF NOT EXISTS record_archive_status ON records(
                     json_extract(data,'$.status'),json_extract(data,'$.archive_status'));
             """)
+
+    def for_conversation(self, employee, conversation):
+        """Reuse the initialized schema. SQLite connections remain per operation."""
+        scoped = copy(self)
+        scoped.scope = (employee, conversation)
+        return scoped
 
     def create(self, data):
         record = dict(data, id=uuid.uuid4().hex, revision=1)

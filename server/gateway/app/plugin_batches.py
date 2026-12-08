@@ -13,6 +13,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
+from .db_pool import dedicated
 from .history_store import _connect
 from .enterprise_tasks import CloudRoute
 
@@ -170,7 +171,7 @@ def run_one(conn):
 
 
 def worker_connection():
-    conn = _connect()
+    conn = dedicated()
     try:
         with conn.transaction():
             conn.execute("SET statement_timeout TO '10s'")

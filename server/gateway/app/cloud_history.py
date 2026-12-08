@@ -14,6 +14,7 @@ import re
 
 import httpx
 from psycopg.types.json import Jsonb
+from .db_pool import dedicated
 from .history_store import _connect
 from .iam_oauth import IAMFailure
 
@@ -109,7 +110,7 @@ def audit(cur,owner,sid,action,digest):
 
 async def maintain_owner(owner,user,rpc=storage_rpc):
     """One bounded, nonoverlapping employee pass; no model or SSO credentials."""
-    with _connect() as guard,guard.cursor() as gc:
+    with dedicated() as guard,guard.cursor() as gc:
         gc.execute('SELECT pg_try_advisory_lock(hashtextextended(%s,0)) AS locked',('cloud-history:'+owner,))
         if not gc.fetchone()['locked']:return {'status':'busy'}
         try:

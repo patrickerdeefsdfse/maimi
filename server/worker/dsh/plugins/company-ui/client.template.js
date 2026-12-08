@@ -4,8 +4,9 @@ window.__ModuleLoader__.load({
     const { jsx } = require("react/jsx-runtime");
     const mark = () => jsx("span", { className: "mm-sidebar-wordmark-container", children: jsx("img", { src: "data:image/svg+xml;base64,{{MAIMI_ASSET:wordmark.svg}}", alt: "MEGMEET", width: 144, height: 14, "data-megmeet-sidebar-image": "wordmark-v1", className: "mm-sidebar-wordmark", style: { display: "block", objectFit: "contain", flex: "none" } }) });
     const wordmark = () => null;
-    const hero = () => jsx("img", { src: "data:image/png;base64,{{MAIMI_ASSET:software-icon.png}}", alt: "MEGMEET", width: 84, height: 84, "data-megmeet-hero-image": "r5", style: { display: "block", width: 84, height: 84, objectFit: "contain", flex: "none" } });
+    const hero = () => jsx("img", { src: "data:image/png;base64,{{MAIMI_ASSET:chat-hero.png}}", alt: "MEGMEET", width: 84, height: 84, "data-megmeet-hero-image": "r5", style: { display: "block", width: 84, height: 84, objectFit: "contain", flex: "none" } });
     return { inject: ["slots"], apply(ctx) {
+      if (typeof globalThis.__MEGMEET_ATTACH_CONNECTION_R90__ === "function") globalThis.__MEGMEET_ATTACH_CONNECTION_R90__(ctx);
       ctx.effect(() => (function installOfficeResponseBridge(target = globalThis) {
   const previous = target.fetch;
   if (typeof previous !== 'function') throw new TypeError('Office preview fetch unavailable');
@@ -184,6 +185,9 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
   }
   async function loadSkillCatalog(id, onProgress, force=false) {
     if (!id) return {plugins:[],error:''};
+    if(!force && ['native:','projects:','legacy:'].every(prefix=>skillState.peek(prefix+id)!==undefined)){
+      return {plugins:pickerRows(id,true),error:''};
+    }
     const sources = [
       nativeReviewCatalog(id,force),
       skillState.load('projects:'+id, async () => {
@@ -208,11 +212,14 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
   function readToolState(id){
     if(toolReads.has(id))return toolReads.get(id);
     const version=toolReadVersions.get(id)||0;
-    const promise=request('/__megmeet/tools/state?session_id='+encodeURIComponent(id),undefined,false,{timeoutMs:15000}).then(value=>{
+    const promise=request('/__megmeet/tools/state?session_id='+encodeURIComponent(id)+'&selection_only=1',undefined,false,{timeoutMs:15000}).then(value=>{
       if((toolReadVersions.get(id)||0)!==version||skillState.pending.get(id)==='saving')return toolStates.get(id)||value;
+      const previous=toolStates.get(id), recovering=skillState.pending.get(id)==='unknown';
       toolStates.set(id,value);
-      if(skillState.pending.get(id)==='unknown')skillState.settled(id);
-      announce();return value;
+      if(recovering)skillState.settled(id);
+      const visible=state=>JSON.stringify([state?.selected,state?.pending,state?.catalogNames]);
+      if(!previous||recovering||visible(previous)!==visible(value))announce();
+      return value;
     }).finally(()=>{if(toolReads.get(id)===promise)toolReads.delete(id);});
     toolReads.set(id,promise);return promise;
   }
@@ -591,8 +598,10 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
         try {
           const force=event?.type==='focus';
           if (force && live) { setPlugins(null); setError(''); }
-          const value = await loadSkillCatalog(sessionId, rows => { if (live) setPlugins(rows); }, force);
-          if (live) { setPlugins(value.plugins); setError(value.error); }
+          const show=rows=>{if(live)setPlugins(previous=>
+            previous?.length===rows.length && previous.every((item,i)=>item===rows[i])?previous:rows);};
+          const value=await loadSkillCatalog(sessionId,show,force);
+          if(live){show(value.plugins);setError(value.error);}
         } catch { if (live) setError('技能暂时无法加载，请稍后重试。'); }
         finally { pending = false; }
       };
@@ -655,7 +664,7 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
     });
   }
   function ToolPending({sessionId,useSession}){
-    const session=useSession?.(s=>s),id=sessionId||session?.id||session?.sessionId;
+    const observedId=useSession?.(s=>s?.id||s?.sessionId),id=sessionId||observedId;
     const [message,setMessage]=useState(''),[busy,setBusy]=useState(false),attempted=useRef(new Set());observe();
     const pending=toolStates.get(id)?.pending||[];
     useEffect(()=>{setMessage('');},[id]);
@@ -899,17 +908,62 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
     scoped.uiConversation.events.register(timeline.definition);
     scoped.slots.inject('conversation.chat.node',()=>scoped.slots.register({name:'conversation.chat.node',key:'megmeet-project-result',inject:sessionId=>({sessionId})},timeline.ProjectNode));
   });
+  function startSelectionPolling(id) {
+    const fastMs=3000, idleMs=60000, activeMs=15000, coalesceMs=600;
+    let stopped=false, timer, busy=false, failures=0;
+    let activeUntil=0, lastRead=-Infinity;
+    const visible=()=>!stopped && document.visibilityState!=='hidden';
+    function schedule(delay) {
+      clearTimeout(timer);
+      if(visible())timer=setTimeout(read,delay);
+    }
+    async function read() {
+      if(busy||!visible())return;
+      busy=true;lastRead=Date.now();
+      try{await readToolState(id);failures=0;}
+      catch{failures=Math.min(5,failures+1);}
+      finally{
+        busy=false;
+        const pending=skillState.pending.has(id);
+        const interval=failures?Math.min(idleMs,fastMs*2**failures):
+          pending||Date.now()<activeUntil?fastMs:idleMs;
+        schedule(interval);
+      }
+    }
+    function wake() {
+      if(!visible())return;
+      activeUntil=Date.now()+activeMs;
+      if(!busy)schedule(Math.max(0,coalesceMs-(Date.now()-lastRead)));
+    }
+    function interact(event) {
+      if(!visible())return;
+      const idle=Date.now()>=activeUntil;
+      activeUntil=Date.now()+activeMs;
+      if(idle||event.target?.closest?.('[data-megmeet-plugin-picker]'))wake();
+    }
+    function visibility() {if(visible())wake();else clearTimeout(timer);}
+    window.addEventListener('focus',wake);
+    document.addEventListener('visibilitychange',visibility);
+    document.addEventListener('pointerdown',interact,true);
+    document.addEventListener('keydown',interact,true);
+    wake();
+    return ()=>{
+      stopped=true;clearTimeout(timer);
+      window.removeEventListener('focus',wake);
+      document.removeEventListener('visibilitychange',visibility);
+      document.removeEventListener('pointerdown',interact,true);
+      document.removeEventListener('keydown',interact,true);
+    };
+  }
   function Launcher({ useSession, useInput, sessionId }) {
     const trigger=useRef(null),[open,setOpen]=useState(false),[error,setError]=useState('');
     observe();
-    const session=useSession?.(s=>s),input=useInput?.(s=>s),id=sessionId||session?.id||session?.sessionId;
+    const observedId=useSession?.(s=>s?.id||s?.sessionId),input=useInput?.(s=>s),id=sessionId||observedId;
     useEffect(()=>{
       if(!id)return;let live=true;setError('');
       skillState.guard(id,getFacade(id));
       void loadSkillCatalog(id).catch(()=>{});
-      const refresh=()=>{if(live&&document.visibilityState!=='hidden')void readToolState(id).catch(()=>{});};
-      refresh();const timer=setInterval(refresh,3000);window.addEventListener('focus',refresh);
-      return()=>{live=false;clearInterval(timer);window.removeEventListener('focus',refresh);};
+      return startSelectionPolling(id);
     },[id]);
     const toolBusy=skillState.pending.get(id)==='saving';
     const toolIds=(toolStates.get(id)?.selected||[]).filter(key=>key!=='web-search');

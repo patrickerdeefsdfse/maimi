@@ -42,7 +42,7 @@ export class TaskAuthority {
 // Read-only calls do not acquire another conversation's task authority.
 export const READ_RPC = new Set(['session/list','session/search','session/page','session/attachment','session/projections',
   'workspaceFiles/stat','workspaceFiles/readBytes','officeToPdf/generation','officeKit/generation',
-  'session/modelCatalog','session/canOpenWorkspacePath','session/workspaceDesktop',
+  'session/modelCatalog','models/catalog','session/canOpenWorkspacePath','session/workspaceDesktop',
   'workspace/list','workspace/files','workspace/stat','settings/get','settings/list','settings/describe',
   'commands/list','agentPreset/list','permissionPreset/list',
   'agentPresets/list','agentPresets/read','permissionPresets/catalog','pluginInventory/list',
@@ -106,7 +106,7 @@ export function validateNativeRpc(path, method, body, nativeId) {
   const request = body.payload?.args?.request;
   if (endpoint === 'workspace/create' && request?.path !== '/workspace')
     throw Error('网页版和个人云端只使用本人的云端工作区。');
-  if (['workspace/archive','workspace/remove','workspace/delete','workspace/rename'].includes(endpoint))
+  if (['workspace/archiveAllSessions','workspace/archive','workspace/remove','workspace/delete','workspace/rename'].includes(endpoint))
     throw Error('个人云端工作区不能删除、归档或重命名。');
   if (endpoint === 'session/create' && (request?.cwd != null
     || (request?.workspaceId != null && request.workspaceId !== nativeId)))

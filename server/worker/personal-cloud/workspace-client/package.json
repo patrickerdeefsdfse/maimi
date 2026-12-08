@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-api-workspace-controller",
-  "version": "0.2.2-rc.5",
+  "version": "0.2.3-alpha.4",
   "private": true,
   "type": "module",
   "description": "Company Client-only discovery adapter; original upstream Host stays disabled.",

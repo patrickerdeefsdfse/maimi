@@ -106,7 +106,8 @@ async function enter() {
          typeof opened.native_workspace_id!=='string' || !opened.native_workspace_id) throw Error();
       forgetAttempt();
       globalThis.__MEGMEET_ENTRY_TIMING__?.mark('workspace_ready');
-      location.replace(handoff?'/maimi/web/chat?recover=1':'/maimi/web/chat');
+      const chatURL = handoff ? '/maimi/web/chat?recover=1' : '/maimi/web/chat';
+      location.replace(chatURL + (globalThis.maimiLoginEditorHandoff?.() || ''));
       return;
     }
     if(current===epoch){status.textContent='本次等待已结束。登录、聊天和文件仍保留，请点击重新连接。';retry.hidden=false;}

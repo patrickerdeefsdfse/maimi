@@ -1,5 +1,5 @@
 // Enterprise policy layered over the complete, unmodified upstream profile.
-export const REVIEWED_RUNTIME = '0.2.2-rc.5';
+export const REVIEWED_RUNTIME = '0.2.3-alpha.4';
 export function enterpriseProfile({ manageBundledSkills = false } = {}) {
   return [
     ...(process.env.MAIMI_WORKSPACE_STATE_BACKEND==='postgres'?[
@@ -12,8 +12,11 @@ export function enterpriseProfile({ manageBundledSkills = false } = {}) {
     {id:'system-prompt',disabled:true},
     {insert:[{id:'maimi-system-prompt',name:'file:///opt/personal-cloud/company-system-prompt.mjs',config:{personaPrefix:''}}]},
     {id:'llm-deepseek-account',disabled:true},
-    {id:'session-log-deepseek',config:{enabled:false,maxBytes:8*1024*1024}},
-    {id:'session-telemetry-otel',config:{mode:'DISABLED'}},
+    ...['session-log-deepseek','otel','session-telemetry-otel','deepseek-account',
+      'ui-settings-account','ui-account-notifications','ui-connector-account','mcp-account',
+      'plugin-recommendations','client-ui-plugin-recommendations','creation-recommendations',
+      'client-ui-creation-recommendations','action-cards','client-ui-action-cards',
+      'message-feedback','ui-message-feedback','open-in-app'].map(id=>({id,disabled:true})),
     {id:'desktop-product-telemetry',disabled:true},
     {id:'product-analytics',disabled:true},
     {id:'ui-plugin-manager',disabled:true},
@@ -34,6 +37,9 @@ export function enterpriseProfile({ manageBundledSkills = false } = {}) {
     {id:'attachment-local',disabled:true},
     {id:'office-kit',disabled:true},
     {id:'subprocess',disabled:true},
+    // The cloud execution provider cannot run the native PTC control process.
+    // Historical workflow cards remain readable through their UI projection.
+    ...['preset-ptc','ptc-runtime','workflow-ptc','tool-workflow'].map(id=>({id,disabled:true})),
     // Native search requests bounded stdout from the remote execution service.
     {id:'tool-fs-search',config:{rawOutputMaxBytes:8*1024*1024}},
     {id:'bash-sandbox',disabled:true},
@@ -48,8 +54,6 @@ export function enterpriseProfile({ manageBundledSkills = false } = {}) {
       {id:'maimi-nas-attachments',name:'file:///opt/personal-cloud/native-attachment-plugin.mjs'},
       {id:'maimi-managed-outputs',name:'file:///opt/personal-cloud/managed-outputs-plugin.mjs'},
       {id:'maimi-managed-plugins',name:'file:///opt/dsh/plugins/managed/r73/index.mjs',config:{surface:'web'}},
-      {id:'maimi-context',name:'file:///opt/dsh/plugins/managed/r73/context/index.mjs',config:{surface:'web',workspaceRoot:'/workspace'}},
-      {id:'maimi-documents',name:'file:///opt/dsh/plugins/managed/r73/files/index.mjs',config:{surface:'web'}},
       {id:'maimi-genui',name:'file:///opt/dsh/plugins/managed/r73/genui/index.mjs',config:{surface:'web'}},
     ]},
   ];

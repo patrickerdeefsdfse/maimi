@@ -83,7 +83,21 @@ export function createToolkit({ remote, local, authorize = async () => {}, now =
       for(const name of ['history_before','history_children_of'])if(body[name]!=null){if(!uuid.test(body[name]))fail('PROJECT_HISTORY_QUERY_INVALID');query[name]=body[name];}
       if(body.history_limit!=null){if(!Number.isInteger(body.history_limit)||body.history_limit<1||body.history_limit>50)fail('PROJECT_HISTORY_QUERY_INVALID');query.history_limit=body.history_limit;}
       if(query.history_job_ids&&(query.history_before||query.history_children_of))fail('PROJECT_HISTORY_QUERY_INVALID');
-      const projection = projects ? await projects.read('results', body.session_id, context, query) : {};
+      if(body.selection_only!==undefined){
+        if(body.selection_only!==true||Object.keys(query).length)fail('PROJECT_HISTORY_QUERY_INVALID');
+        query.selection_only=true;
+      }
+      let projection = {};
+      if(projects){
+        try {
+          projection=await projects.read('results',body.session_id,context,query);
+        } catch(error) {
+          // A previous gateway does not recognise this optional read shape.
+          // Reissue only that read through the normal permission checks.
+          if(!query.selection_only||error?.status!==400||error?.code!=='PROJECT_GATEWAY_UNAVAILABLE')throw error;
+          projection=await projects.read('results',body.session_id,context,{});
+        }
+      }
       return { selected: selections.get(scope)?.ids || [], pending: [...pending.values()].filter(p => p.scope === scope).map(p => p.public), results: projection.results || [], jobs: projection.jobs || [], history:projection.history||[], history_next_cursor:projection.history_next_cursor||null, history_remaining_job_ids:projection.history_remaining_job_ids||[] };
     }
     if (['invoke','cancel-job','form-ticket','secure-form'].includes(action)) {

@@ -128,8 +128,8 @@ def _address(address, allowed):
     return tuple(address)
 
 
-def _identity(info, role, accepted):
-    if not isinstance(info, dict) or info.get('run_id') != accepted or not isinstance(role, (list, tuple)) or not role or role[0] not in ('master', b'master'):
+def _identity(info, accepted):
+    if not isinstance(info, dict) or info.get('run_id') != accepted or info.get('role') not in ('master', b'master'):
         raise SharedStateUnavailable('shared_state_primary_changed_recovery_required')
 
 
@@ -168,9 +168,9 @@ class _AsyncClient:
             # Identity checks and the business command use that same socket.
             await self._raw.connection_pool.get_master_address()
             async with self._raw.client() as connected:
-                _identity(await connected.info('server'), await connected.role(), self._config['run_id'])
+                _identity(await connected.execute_command('INFO', 'server', 'replication'), self._config['run_id'])
                 result = await getattr(connected, name)(*args, **kwargs)
-                _identity(await connected.info('server'), await connected.role(), self._config['run_id'])
+                _identity(await connected.execute_command('INFO', 'server', 'replication'), self._config['run_id'])
                 await self._sentinel.discover_master(self._config['name'])
                 return result
         except SharedStateUnavailable:
@@ -204,9 +204,9 @@ class _SyncClient:
                 return getattr(self._raw, name)(*args, **kwargs)
             self._raw.connection_pool.get_master_address()
             with self._raw.client() as connected:
-                _identity(connected.info('server'), connected.role(), self._config['run_id'])
+                _identity(connected.execute_command('INFO', 'server', 'replication'), self._config['run_id'])
                 result = getattr(connected, name)(*args, **kwargs)
-                _identity(connected.info('server'), connected.role(), self._config['run_id'])
+                _identity(connected.execute_command('INFO', 'server', 'replication'), self._config['run_id'])
                 self._sentinel.discover_master(self._config['name'])
                 return result
         except SharedStateUnavailable:
@@ -238,6 +238,10 @@ def async_client(redis_url='', *, purpose='security', **kwargs):
     _require(mode == 'sentinel')
     from redis.asyncio.sentinel import Sentinel
     config = _configuration(purpose)
+    if purpose=='security' and os.getenv('MAIMI_REDIS_SECURITY_FENCE')=='postgres-v1':
+        from .redis_fence import SecureRedis, AsyncSecureRedis
+        data, sentinels = _options(config, False, kwargs)
+        return AsyncSecureRedis(SecureRedis(config, data, sentinels))
     class AllowedSentinel(Sentinel):
         async def discover_master(self, service_name):
             if config['purpose'] == 'security':
@@ -287,6 +291,10 @@ def sync_client(redis_url='', *, purpose='security', **kwargs):
     _require(mode == 'sentinel')
     from redis.sentinel import Sentinel
     config = _configuration(purpose)
+    if purpose=='security' and os.getenv('MAIMI_REDIS_SECURITY_FENCE')=='postgres-v1':
+        from .redis_fence import SecureRedis
+        data, sentinels = _options(config, False, kwargs)
+        return SecureRedis(config, data, sentinels)
     class AllowedSentinel(Sentinel):
         def discover_master(self, service_name):
             if config['purpose'] == 'security':

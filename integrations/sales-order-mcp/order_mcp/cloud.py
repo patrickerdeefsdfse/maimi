@@ -41,6 +41,7 @@ def create_app(settings=None, *, auth_key=None, provider=None, oracle=None, arch
     server = FastMCP("maimi-sales-orders", stateless_http=True, json_response=True,
                      transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
                      max_request_body_size=42 * 1024 * 1024)
+    ledger = CloudStore(root, "", "")
     slots = asyncio.Semaphore(2)
     gateway = oracle if oracle is not None else OracleGateway(base)
     directory = CustomerDirectory.configured(root, gateway) if isinstance(gateway, OracleGateway) else None
@@ -51,13 +52,13 @@ def create_app(settings=None, *, auth_key=None, provider=None, oracle=None, arch
         h = ctx.request_context.request.headers
         role = h.get("x-maimi-order-source")
         if role == "scheduler" and action == "pending" and not arguments:
-            return {"items": CloudStore(root, "", "").pending()}
+            return {"items": await asyncio.to_thread(ledger.pending)}
         employee, sid = h.get("x-maimi-order-employee", ""), h.get("x-maimi-order-session", "")
         if not EMPLOYEE.fullmatch(employee) or not SESSION.fullmatch(sid) or role not in {"model","human","archive"}:
             raise ValueError("订单操作缺少合法的员工或会话身份。")
         if (role == "archive") != (action == "archive"):
             raise ValueError("归档任务不允许此操作。")
-        store = CloudStore(root, employee, sid)
+        store = ledger.for_conversation(employee, sid)
         scoped = replace(base, data_dir=root / "documents" / digest([employee,sid]), input_roots=(),
                          user_code=employee)
         scoped.data_dir.mkdir(parents=True, exist_ok=True)
@@ -122,7 +123,7 @@ def create_app(settings=None, *, auth_key=None, provider=None, oracle=None, arch
             if not display_name.strip() or len(display_name)>120:
                 raise ValueError("缺少可信员工姓名。")
             async with slots:
-                source = upload(name, arguments.get("data",""), scoped)
+                source = await asyncio.to_thread(upload, name, arguments.get("data", ""), scoped)
                 if action=="stage_file":
                     from .order_batch import accept
                     origin=arguments["origin_id"]
@@ -179,6 +180,10 @@ def create_app(settings=None, *, auth_key=None, provider=None, oracle=None, arch
     inner = server.streamable_http_app()
     async def guarded(scope, receive, send):
         if scope["type"] == "http":
+            client = scope.get("client")
+            if (scope.get("method") == "GET" and scope.get("path") == "/__maimi/live"
+                    and client and client[0] in ("127.0.0.1", "::1")):
+                return await Response(status_code=204, headers={"Cache-Control":"no-store"})(scope,receive,send)
             from starlette.datastructures import Headers
             headers = Headers(scope=scope)
             supplied = headers.get("authorization","").encode()

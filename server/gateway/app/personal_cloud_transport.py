@@ -1,6 +1,7 @@
 """Pool internal HTTP sockets, keeping cookies and credentials request-scoped."""
 import asyncio
 
+import anyio
 import httpx
 
 
@@ -26,7 +27,7 @@ async def start():
         limits = httpx.Limits(max_connections=None, max_keepalive_connections=32, keepalive_expiry=5)
         _transports[loop] = {
             name: BorrowedTransport(httpx.AsyncHTTPTransport(limits=limits, trust_env=False))
-            for name in ("manager", "worker")
+            for name in ("manager", "worker", "model")
         }
 
 
@@ -40,3 +41,15 @@ def client(name, timeout):
     transport = _transports.get(asyncio.get_running_loop(), {}).get(name)
     options = {"transport": transport} if transport is not None else {}
     return httpx.AsyncClient(timeout=timeout, trust_env=False, follow_redirects=False, **options)
+
+
+async def close_stream(client, response=None):
+    """Release a response even when its downstream request has been cancelled."""
+    with anyio.CancelScope(shield=True):
+        try:
+            if response is not None:
+                with anyio.fail_after(5):
+                    await response.aclose()
+        finally:
+            with anyio.fail_after(5):
+                await client.aclose()

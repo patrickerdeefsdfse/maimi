@@ -3,11 +3,11 @@
 
 async def terminal_execution(manager, record):
     if (getattr(manager.store, 'role', None) != 'execution' or record.get('purpose') != 'worker'
-            or record.get('status') not in ('ready', 'deleting') or not record.get('handle')):
+            or record.get('status') not in ('starting', 'uncertain', 'ready', 'deleting') or not record.get('handle')):
         return False
     handle = manager.handle(record)
     provider = manager.provider
-    expected = provider.manifests(provider.check_handle(handle))['pod']
+    expected = provider.bound_manifests(provider.check_handle(handle), handle)['pod']
     status, pod = await provider.call('GET', provider.base + '/pods/' + handle.name)
     if status != 200 or provider.verify(expected, pod, terminating=True) != handle.pod_uid:
         return False

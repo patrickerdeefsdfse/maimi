@@ -1,0 +1,22 @@
+{
+  "apiVersion": "v1",
+  "kind": "List",
+  "items": [
+    {
+      "apiVersion": "rbac.authorization.k8s.io/v1",
+      "kind": "ClusterRole",
+      "metadata": {"name": "maimi-chat-retention-node-health"},
+      "rules": [
+        {"apiGroups": ["", "metrics.k8s.io"], "resources": ["nodes"],
+         "resourceNames": ["maimi-a1", "maimi-a2"], "verbs": ["get"]}
+      ]
+    },
+    {
+      "apiVersion": "rbac.authorization.k8s.io/v1",
+      "kind": "ClusterRoleBinding",
+      "metadata": {"name": "maimi-chat-retention-node-health"},
+      "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": "maimi-chat-retention-node-health"},
+      "subjects": [{"kind": "ServiceAccount", "namespace": "maimi-production", "name": "maimi-manager"}]
+    }
+  ]
+}

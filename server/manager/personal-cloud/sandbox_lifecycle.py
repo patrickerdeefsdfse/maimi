@@ -12,6 +12,22 @@ from psycopg.errors import LockNotAvailable
 LOCK = 671246335705837649
 
 
+def changed_management_fields(previous, incoming):
+    """Record policy and activity transitions without logging heartbeat renewals."""
+    changed = []
+    for key, value in incoming.items():
+        before = previous.get(key)
+        if key in ('expires_at', 'touched', 'work_touched', 'clients'):
+            continue
+        if key == 'closed_at':
+            before, value = before is not None, value is not None
+        elif key == 'completed_at':
+            before, value = bool(before), bool(value)
+        if before != value:
+            changed.append(key)
+    return sorted(changed)
+
+
 @dataclass(frozen=True)
 class CapacityPolicy:
     # Conservative fallback; deployment must explicitly choose test/prod budgets.
@@ -155,9 +171,26 @@ class LifecycleStore:
             return record
 
     async def waiting_on_node(self, execution_node=''):
-        async with await self._connect() as connection:
+        async with self.query_connection() as connection:
             cur=await connection.execute(f"SELECT count(*) n FROM {self.schema}.worker_runtime_queue WHERE state='WAITING' AND expires_at>clock_timestamp() AND (%s='' OR execution_node=%s)",(execution_node,execution_node))
             return (await cur.fetchone())['n']
+
+    async def chat_retention_load(self, node):
+        budget = self.capacity.pool.node(node)
+        async with self.query_connection() as connection:
+            cursor = await connection.execute(f"""SELECT count(*) AS occupied,
+                coalesce(sum(cpu_millis), 0) AS cpu, coalesce(sum(memory_mib), 0) AS memory,
+                coalesce(sum(ephemeral_mib), 0) AS ephemeral,
+                EXISTS (SELECT 1 FROM {self.schema}.worker_runtime_queue
+                    WHERE state='WAITING' AND execution_node=%s AND expires_at>clock_timestamp()) AS waiting
+                FROM {self.schema}.worker_runtime_reservations
+                WHERE state<>'RELEASED' AND execution_node=%s""", (node, node))
+            row = await cursor.fetchone()
+        # A full memory or CPU budget prevents new admissions even when slots are free.
+        load = max(float(row[key]) / limit for key, limit in (
+            ('occupied', budget.slots), ('cpu', budget.cpu), ('memory', budget.memory),
+            ('ephemeral', budget.ephemeral)))
+        return row['waiting'], load
 
     async def cancel_waiting(self, op, request_id):
         from worker_reservations import _uuid
@@ -173,7 +206,7 @@ class LifecycleStore:
             return {'status': 'cancelled' if changed else 'not_waiting'}
 
     async def expire_waiting(self):
-        async with await self._connect() as connection:
+        async with self.query_connection() as connection:
             async with connection.transaction():
                 await connection.execute('SELECT pg_advisory_xact_lock(%s)', (self.admission_lock,))
                 await self._expire_queue(connection)
@@ -198,7 +231,7 @@ class LifecycleStore:
     async def serving_ready(self):
         # Check the actual admission connection and its required ledger privileges.
         # No worker is created and the probe cost is independent of the queue size.
-        async with await self._connect() as connection:
+        async with self.query_connection() as connection:
             cursor = await connection.execute(f"""SELECT
                 NOT pg_is_in_recovery() AND current_setting('transaction_read_only') = 'off'
                 AND has_schema_privilege(%(schema)s, 'USAGE')
@@ -214,7 +247,7 @@ class LifecycleStore:
             return (await cursor.fetchone())['ready'] is True
 
     async def lifecycle_metrics(self):
-        async with await self._connect() as connection:
+        async with self.query_connection() as connection:
             # Single statement provides one MVCC snapshot, including timed-out waiters.
             cur = await connection.execute(f"""SELECT
               (SELECT jsonb_object_agg(state,n) FROM (SELECT state,count(*) n FROM {self.schema}.worker_runtime_reservations WHERE state<>'RELEASED' GROUP BY state) r) states,

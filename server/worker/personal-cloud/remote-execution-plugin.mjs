@@ -48,8 +48,8 @@ export async function readWorkspaceBytes(call,target,signal,maxBytes,imageLimit=
 // its standard executor; unknown/composite tools conservatively use standard.
 export function executionResourceClass(toolName,operation,requested){
  if(requested)return requested;
- if(['office_render','office_convert','office_recalculate'].includes(toolName))return 'office';
- return operation.startsWith('fs.')&&['read','write','edit','read_image','str_replace_editor'].includes(toolName)?'light':'standard';
+ if(['document_render','document_convert','document_recalculate','office_render','office_convert','office_recalculate'].includes(toolName))return 'office';
+ return operation.startsWith('fs.')&&['read','write','edit','read_image','str_replace_editor','apply_patch'].includes(toolName)?'light':'standard';
 }
 // Use the same restricted parser on C for a small workbook already pinned by this session.
 export function documentResourceClass(args,lease){

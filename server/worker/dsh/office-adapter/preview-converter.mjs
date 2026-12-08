@@ -1,6 +1,7 @@
 // DSH still owns authorization, source versions, PDF validation and preview cache.
 // Only its conversion backend uses the authenticated desktop office bridge.
 import path from 'node:path';
+import { currentToolScope } from '/opt/personal-cloud/native-task-context.mjs';
 import { PROTOCOL, runEngine } from './transport.mjs';
 
 export async function createConverter(options = {}) {
@@ -11,7 +12,9 @@ export async function createConverter(options = {}) {
     async render({ inputPath, outputPath }, signal) {
       if (!path.isAbsolute(inputPath) || !path.isAbsolute(outputPath)
           || path.dirname(inputPath) !== path.dirname(outputPath)) throw Error('OFFICE_PREVIEW_PATH_INVALID');
+      const nativeScope = currentToolScope();
       const result = await runEngine(config, { protocol: PROTOCOL, operation: 'convert',
+        nativeScope, officeSessionId: nativeScope.rootSessionId,
         workspace: path.dirname(inputPath), input: path.basename(inputPath),
         output: path.basename(outputPath), options: {} },
       AbortSignal.any([stopped.signal, signal].filter(Boolean)));

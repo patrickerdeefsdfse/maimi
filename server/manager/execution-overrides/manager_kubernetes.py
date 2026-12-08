@@ -230,8 +230,10 @@ class ManagerService:
         return value
 
     async def ready(self, record):
-        credentials = await self.credentials(record)
-        value = await self.provider.ready(self.handle(record), credentials['route_token'])
+        async def current_route_token():
+            credentials = await self.credentials(record)
+            return credentials['route_token']
+        value = await self.provider.ready(self.handle(record), current_route_token)
         if (not isinstance(value, dict) or value.get('pod_uid') != record['handle']['pod_uid']
                 or value.get('generation') != record['generation']
                 or not re.fullmatch(r'http://[a-z0-9-]+:3084', value.get('origin', ''))
@@ -415,7 +417,11 @@ class ManagerService:
                     resource_class=record.get('resource_class','legacy'),node_name=record.get('execution_node',''))
                 async with self.startup_slots:
                     await self.store.assert_operation(op)
-                    uids = await self.provider.ensure_owner_storage(spec, record.get('storage_uids') or None)
+                    uids = record.get('storage_uids')
+                    if not record.get('storage_admitted') or not uids:
+                        uids = await self.provider.ensure_owner_storage(spec, uids or None)
+                    # create_worker verifies the recorded UIDs, volume placement and
+                    # network scope immediately before creating any worker Pod.
                     if not temporary:
                         await self.store.bind_storage(op, record['generation'], dict(uids,
                             namespace=self.provider.config.namespace,
@@ -614,7 +620,7 @@ class ManagerService:
                     attention = record.get('attention_required')
                     if attention and not (getattr(self.store,'role',None)=='execution'
                             and record['purpose']=='worker' and record.get('handle')
-                            and record['status'] in ('ready','deleting')):
+                            and record['status'] in ('starting','uncertain','ready','deleting')):
                         continue
                     try:
                         if attention and record['status']=='ready':
@@ -664,6 +670,9 @@ class ManagerService:
             except Exception:
                 result = await self.provider.observe_deleted(self.handle(record))
                 if not result.get('api_absent'):
+                    if await terminal_execution(self, record):
+                        await self.terminate(op, record)
+                        return
                     raise
                 await self.store.mark_uncertain(op, record['generation'])
                 await self.finish_termination(op, record)
@@ -777,12 +786,18 @@ def create_app(service, token, *, run_reaper=True, metrics_token=None):
                 api.close()
             if service.owns_client:
                 await service.client.aclose()
+            close_pool = getattr(service.store, 'close_query_pool', None)
+            if close_pool is not None:
+                await close_pool()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, openapi_url=None)
     app.state.manager = service
 
     @app.middleware('http')
     async def authenticated_bounded(request, call_next):
+        if (request.method == 'GET' and request.url.path == '/__maimi/live'
+                and request.client and request.client.host in ('127.0.0.1', '::1')):
+            return PlainTextResponse('', status_code=204, headers={'Cache-Control': 'no-store'})
         supplied = request.headers.get('authorization', '')
         expected = metrics_token if request.url.path == '/metrics' and metrics_token else token
         if not hmac.compare_digest(supplied.encode(), ('Bearer ' + expected).encode()):

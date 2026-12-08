@@ -38,7 +38,9 @@ def main():
     script=(src/"client.template.js").read_bytes()
     old=args.installed_client.read_bytes() if args.installed_client else None
     for name,pin in spec["assets"].items():
-        if old is None:
+        if name == "chat-hero.png":
+            body=(src/name).read_bytes()
+        elif old is None:
             body=(args.assets/name).read_bytes()
         else:
             mime={"wordmark.svg":"svg+xml","software-icon.png":"png"}[name]

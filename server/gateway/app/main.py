@@ -41,8 +41,6 @@ from .entry_compression import EntryCompression
 app.add_middleware(EntryCompression)
 from .path_check import PathCheck
 app.add_middleware(PathCheck)
-from .confidential_policy import ConfidentialEntry
-app.add_middleware(ConfidentialEntry)
 from .cosmic_entry import router as cosmic_router
 app.include_router(cosmic_router)
 app.include_router(iam_router)
@@ -88,6 +86,8 @@ async def start_managed_retention():
 async def stop_managed_retention():
     app.state.managed_stop.set()
     await asyncio.gather(*app.state.managed_tasks,return_exceptions=True)
+    from .db_pool import shutdown
+    await asyncio.to_thread(shutdown)
 
 
 @app.exception_handler(IAMFailure)
@@ -194,16 +194,13 @@ def health() -> dict[str, object]:
 def ready() -> dict[str, object]:
     """Return readiness only when migrations and runtime dependencies work."""
     failures: list[str] = []
-    if os.getenv("MAIMI_WORKSPACE_STATE_BACKEND")=="postgres":
-        try:
-            from .native_workspace_state import schema_ready
-            schema_ready()
-        except Exception:
-            failures.append("workspace_state_schema_or_privileges")
     try:
         from .history_store import _connect
 
         with _connect() as conn, conn.cursor() as cur:
+            if os.getenv("MAIMI_WORKSPACE_STATE_BACKEND") == "postgres":
+                from .native_workspace_state import check_schema_cursor
+                check_schema_cursor(cur)
             cur.execute(
                 """
                 SELECT to_regclass('platform.schema_migrations') AS schema_migrations,

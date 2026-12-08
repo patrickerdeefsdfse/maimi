@@ -6,7 +6,9 @@ Python 3.10+, HTTPX for bounded control-plane read connections. Namespace RBAC a
 """
 from __future__ import annotations
 
+from copy import deepcopy
 import asyncio
+ISSUE_FAST_EXECUTION_PROBE = True
 import hashlib
 import json
 import os
@@ -61,7 +63,7 @@ class ImageAdmission:
     files_image: str = ""
 
     def __post_init__(self):
-        require(self.runtime in ("0.2.1-rc.3", "0.2.1-rc.5", "0.2.2-rc.1", "0.2.2-rc.2", "0.2.2-rc.3", "0.2.2-rc.5"), "RUNTIME_ADMISSION_REFUSED")
+        require(self.runtime in ("0.2.1-rc.3", "0.2.1-rc.5", "0.2.2-rc.1", "0.2.2-rc.2", "0.2.2-rc.3", "0.2.2-rc.5", "0.2.3-alpha.4"), "RUNTIME_ADMISSION_REFUSED")
         require(all(isinstance(v, str) and re.fullmatch(IMAGE_PATTERN, v) for v in
                     (self.worker_image, self.card_image)), "IMAGE_ADMISSION_REFUSED")
         require(isinstance(self.release_sha256, str) and re.fullmatch(r"[0-9a-f]{64}", self.release_sha256), "IMAGE_ADMISSION_REFUSED")
@@ -126,7 +128,7 @@ class Config:
             require(self.pool_role=='chat' and self.workspace_state_backend=='postgres' and self.shared_files_backend=='nfs' and bool(self.shared_files_prefix) and self.execution_pool is not None,'RELOCATABLE_STATE_SCOPE_REFUSED')
             require(self.state_storage_class=='maimi-prod-local-state-retain' and re.fullmatch(r'/data/[a-zA-Z0-9_/-]{1,200}',self.local_state_root) and '..' not in self.local_state_root,'LOCAL_STATE_ROOT_REQUIRED')
         require(self.workspace_state_backend in ('','postgres'),'WORKSPACE_STATE_BACKEND_INVALID')
-        require(not self.workspace_state_backend or (self.pool_role=='chat' and self.image_admission.runtime in ('0.2.1-rc.5','0.2.2-rc.1','0.2.2-rc.2','0.2.2-rc.3','0.2.2-rc.5')),'WORKSPACE_STATE_BACKEND_SCOPE_REFUSED')
+        require(not self.workspace_state_backend or (self.pool_role=='chat' and self.image_admission.runtime in ('0.2.1-rc.5','0.2.2-rc.1','0.2.2-rc.2','0.2.2-rc.3','0.2.2-rc.5','0.2.3-alpha.4')),'WORKSPACE_STATE_BACKEND_SCOPE_REFUSED')
         require(self.shared_files_backend in ('nfs','single-node-local-test'),'SHARED_BACKEND_INVALID')
         local_test = self.shared_files_backend == 'single-node-local-test'
         if local_test:
@@ -474,6 +476,8 @@ class KubernetesWorkerProvider:
             "volumes": volumes}
         if resource:
             pod_spec['containers'][0]['resources']['limits'] = dict(resources,cpu=str(resource.cpu_limit//1000))
+        if ISSUE_FAST_EXECUTION_PROBE and cfg.execution_pool and cfg.pool_role == "execution" and spec.mode == "worker":
+            pod_spec["containers"][0]["readinessProbe"]["periodSeconds"] = 1
         if cfg.runtime_class:
             pod_spec["runtimeClassName"] = cfg.runtime_class
         if cfg.shared_files_backend=='single-node-local-test':
@@ -533,6 +537,19 @@ class KubernetesWorkerProvider:
         require(isinstance(observed, dict), "RESOURCE_IDENTITY_REFUSED")
         meta = observed.get("metadata", {})
         require(isinstance(meta, dict) and uid(meta.get("uid")) and (terminating or not meta.get("deletionTimestamp")), "RESOURCE_IDENTITY_REFUSED")
+        if terminating and expected["kind"] == "Pod" and expected["metadata"]["labels"].get(PREFIX+"component") == "execution-worker":
+            hash_key = PREFIX + "spec-sha256"
+            observed_hash = meta.get("annotations", {}).get(hash_key)
+            if observed_hash != expected["metadata"]["annotations"][hash_key]:
+                alternate = deepcopy(expected)
+                probe = alternate["spec"]["containers"][0]["readinessProbe"]
+                period = probe["periodSeconds"]
+                if period in (1, 2):
+                    probe["periodSeconds"] = 3 - period
+                    digest = hashlib.sha256(json.dumps(alternate["spec"], sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+                    if digest == observed_hash:
+                        alternate["metadata"]["annotations"][hash_key] = digest
+                        expected = alternate
         comparable = observed
         if expected["kind"] == "Pod" and isinstance(observed.get("spec"), dict):
             # These three concrete bool fields are json omitempty in core/v1.
@@ -734,6 +751,9 @@ class KubernetesWorkerProvider:
         from k8s_worker_proofs import authenticated_ready
         state = await self.inspect_worker(handle, readiness_only=True)
         require(state["ready"], "WORKER_PREPARING")
+        # A cold Pod cannot be contacted until Kubernetes has verified its endpoint.
+        if callable(route_token):
+            route_token = await route_token()
         result = await authenticated_ready(handle, state, route_token, self.worker_http)
         after = await self.inspect_worker(handle)
         require(after.get("endpoint") == state["endpoint"] and after["ready"], "WORKER_CHANGED_DURING_READY")

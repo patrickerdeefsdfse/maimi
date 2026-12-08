@@ -26,6 +26,8 @@ def collect():
         row=cur.fetchone()
         result.append('maimi_storage_source_copies_pending '+str(row['pending']))
         result.append('maimi_storage_source_copies_manual_review '+str(row['manual_review']))
+    from .browser_timings import lines as browser_timing_lines
+    result.extend(browser_timing_lines())
     return '\n'.join(result)+'\n'
 @router.get(PATH)
 async def metrics(request:Request):

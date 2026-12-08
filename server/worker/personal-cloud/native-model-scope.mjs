@@ -104,7 +104,12 @@ export function createNativeModelScopes({agents,subagents,issueCredential,releas
       deny('CLOUD_TOOL_CROSS_SESSION');
     return scope;
   }
-  return {claim,runPrompt,intercept,resolveCredential,revoke,captureToolScope,validateToolScope,
+  // Preview renderers receive file paths only. Resolve the live DSH initiator
+  // for each render, even when several sessions share a converter instance.
+  function currentToolScope(){
+    return captureToolScope(agents.currentInitiator());
+  }
+  return {claim,runPrompt,intercept,resolveCredential,revoke,captureToolScope,currentToolScope,validateToolScope,
     busy:()=>[...generations.values()].some(value=>value.streams>0),
     metadata:()=>[...generations.values()].map(({root,generation,revoked,streams})=>({root,generation,revoked,streams}))};
 }

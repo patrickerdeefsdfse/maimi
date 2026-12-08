@@ -12,9 +12,14 @@ def need(ok,code,status=400):
 def internal_route(request):return request.method=='POST' and request.url.path in {PREFIX+'/'+x for x in OPS}
 def schema_ready():
     with _connect() as conn,conn.cursor() as cur:
-        cur.execute('SELECT owner_key,unit_name,format_version,revision,value,writer_generation,last_write_id,content_sha256,updated_at FROM platform.native_workspace_state LIMIT 0')
-        cur.execute("SELECT has_table_privilege(current_user,'platform.native_workspace_state','SELECT') AND has_table_privilege(current_user,'platform.native_workspace_state','INSERT') AND has_table_privilege(current_user,'platform.native_workspace_state','UPDATE') AS allowed")
-        need(cur.fetchone()['allowed'] is True,'workspace_database_privileges_missing',503)
+        check_schema_cursor(cur)
+
+
+def check_schema_cursor(cur):
+    cur.execute('SELECT owner_key,unit_name,format_version,revision,value,writer_generation,last_write_id,content_sha256,updated_at FROM platform.native_workspace_state LIMIT 0')
+    cur.execute("SELECT has_table_privilege(current_user,'platform.native_workspace_state','SELECT') AND has_table_privilege(current_user,'platform.native_workspace_state','INSERT') AND has_table_privilege(current_user,'platform.native_workspace_state','UPDATE') AS allowed")
+    need(cur.fetchone()['allowed'] is True,'workspace_database_privileges_missing',503)
+
 def validate_document(value):
     need(type(value) is dict and set(value)=={'tables','global'},'workspace_document_invalid')
     need(type(value['tables']) is dict and set(value['tables'])=={'workspaces'} and type(value['tables']['workspaces']) is dict,'workspace_document_invalid')

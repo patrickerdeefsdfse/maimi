@@ -1,4 +1,4 @@
-"""Hide sales-review control lines in the pinned rc.5 chat renderer."""
+"""Hide sales-review control lines in the reviewed chat renderers."""
 
 import argparse
 import hashlib
@@ -7,6 +7,12 @@ from pathlib import Path
 
 UPSTREAM_SHA256 = "eef53e82b8cd584d2f0e543a4a93395f9d90df3bba1218891bd99d07d788de5c"
 RELEASE_SHA256 = "61c1664bac123ebd3227f398e9b8d7480c3fdc062cfad7ca59039a4893eef604"
+
+RENDERERS = {
+    UPSTREAM_SHA256: RELEASE_SHA256,
+    "0e4d33aef8ac8203e15a7e1c417ff21e0eff78a6501040730c47ff2c2062b501":
+        "8e47ff652bad3634cfeecd7d007704f478dcd0da6efbb34845fc89d956cc38ee",
+}
 
 # Keep this projection inside AssistantMarkdown. Other message views and
 # the conversation's order-card reader still receive the complete event.
@@ -23,9 +29,9 @@ blocks=withoutReviewMarkers;'''
 
 def render(raw):
     digest = hashlib.sha256(raw).hexdigest()
-    if digest == RELEASE_SHA256:
+    if digest in RENDERERS.values():
         return raw
-    if digest != UPSTREAM_SHA256:
+    if digest not in RENDERERS:
         raise ValueError(f"Unsupported native chat SHA256 {digest}. Requalify the renderer for this DSH version.")
     start = raw.index(b"function AssistantMarkdown(")
     end = raw.index(b"const rendered=[];", start)
@@ -34,7 +40,7 @@ def render(raw):
     if region.count(anchor) != 1:
         raise ValueError("Expected exactly one block index in AssistantMarkdown")
     result = raw[:start] + region.replace(anchor, PROJECTION + anchor) + raw[end:]
-    if hashlib.sha256(result).hexdigest() != RELEASE_SHA256:
+    if hashlib.sha256(result).hexdigest() != RENDERERS[digest]:
         raise ValueError("Patched native chat differs from the qualified release")
     return result
 
@@ -48,7 +54,7 @@ def main():
     if not args.output.exists() or args.output.read_bytes() != result:
         with args.output.open("xb") as output:
             output.write(result)
-    print(RELEASE_SHA256)
+    print(hashlib.sha256(result).hexdigest())
 
 
 if __name__ == "__main__":

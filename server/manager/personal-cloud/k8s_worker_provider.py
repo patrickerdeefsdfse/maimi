@@ -69,8 +69,38 @@ class OutcomeUnknown(ProviderError):
     pass
 
 
+def termination_diagnostic(terminated):
+    reason = terminated.get("reason")
+    known = ("Completed", "Error", "OOMKilled", "StartError", "ContainerCannotRun", "ContainerStatusUnknown")
+    diagnostic = {"reason": reason if reason in known else "Unknown"}
+    if type(terminated.get("exitCode")) is int:
+        diagnostic["exit_code"] = terminated["exitCode"]
+    signal = terminated.get("signal")
+    if type(signal) is int and 0 < signal < 128:
+        diagnostic["signal"] = signal
+    message = terminated.get("message")
+    if isinstance(message, str) and 0 < len(message) <= 4096:
+        try:
+            report = json.loads(message)
+        except (ValueError, RecursionError):
+            report = None
+        if isinstance(report, dict) and report.get("phase") in ('CONFIG', 'BOOT', 'START', 'WAITING_NATIVE', 'MODEL_CATALOG', 'WORKSPACE_CREATE', 'WORKSPACE_RENAME', 'PERSISTENCE_PROVIDERS', 'PUBLIC_PROXY', 'CHILD_EXIT', 'BOOTSTRAP'):
+            info = {"phase":report["phase"]}
+            if type(report.get("ms")) is int and 0 <= report["ms"] <= 3_600_000:
+                info["ms"] = report["ms"]
+            if report.get("name") in ('Error', 'TypeError', 'RangeError', 'TimeoutError', 'AbortError'):info["name"] = report["name"]
+            for key in ("code", "cause"):
+                if report.get(key) in ('ECONNRESET', 'ECONNREFUSED', 'EADDRINUSE', 'ETIMEDOUT', 'EPERM', 'EACCES', 'ENOENT', 'ENOMEM', 'ENOSPC', 'SIGKILL', 'SIGTERM', 'NATIVE_START_FAILED', 'WORKER_START_EXITED'):info[key] = report[key]
+            diagnostic["bootstrap"] = info
+    return diagnostic
+
+
 class WorkerExited(ProviderError):
     """The bound, non-restarting worker process has already terminated."""
+
+    def __init__(self, code, diagnostic=None):
+        super().__init__(code)
+        self.diagnostic = diagnostic
 
 
 def require(condition, code="INVALID_CONFIGURATION"):
@@ -95,7 +125,7 @@ class ImageAdmission:
     files_image: str = ""
 
     def __post_init__(self):
-        require(self.runtime in ("0.2.1-rc.3", "0.2.1-rc.5", "0.2.2-rc.1", "0.2.2-rc.2", "0.2.2-rc.3", "0.2.2-rc.5"), "RUNTIME_ADMISSION_REFUSED")
+        require(self.runtime in ("0.2.1-rc.3", "0.2.1-rc.5", "0.2.2-rc.1", "0.2.2-rc.2", "0.2.2-rc.3", "0.2.2-rc.5", "0.2.3-alpha.4"), "RUNTIME_ADMISSION_REFUSED")
         require(all(isinstance(v, str) and re.fullmatch(IMAGE_PATTERN, v) for v in
                     (self.worker_image, self.card_image)), "IMAGE_ADMISSION_REFUSED")
         require(isinstance(self.release_sha256, str) and re.fullmatch(r"[0-9a-f]{64}", self.release_sha256), "IMAGE_ADMISSION_REFUSED")
@@ -160,7 +190,7 @@ class Config:
             require(self.pool_role=='chat' and self.workspace_state_backend=='postgres' and self.shared_files_backend=='nfs' and bool(self.shared_files_prefix) and self.execution_pool is not None,'RELOCATABLE_STATE_SCOPE_REFUSED')
             require(self.state_storage_class=='maimi-prod-local-state-retain' and re.fullmatch(r'/data/[a-zA-Z0-9_/-]{1,200}',self.local_state_root) and '..' not in self.local_state_root,'LOCAL_STATE_ROOT_REQUIRED')
         require(self.workspace_state_backend in ('','postgres'),'WORKSPACE_STATE_BACKEND_INVALID')
-        require(not self.workspace_state_backend or (self.pool_role=='chat' and self.image_admission.runtime in ('0.2.1-rc.5','0.2.2-rc.1','0.2.2-rc.2','0.2.2-rc.3','0.2.2-rc.5')),'WORKSPACE_STATE_BACKEND_SCOPE_REFUSED')
+        require(not self.workspace_state_backend or (self.pool_role=='chat' and self.image_admission.runtime in ('0.2.1-rc.5','0.2.2-rc.1','0.2.2-rc.2','0.2.2-rc.3','0.2.2-rc.5','0.2.3-alpha.4')),'WORKSPACE_STATE_BACKEND_SCOPE_REFUSED')
         require(self.shared_files_backend in ('nfs','single-node-local-test'),'SHARED_BACKEND_INVALID')
         local_test = self.shared_files_backend == 'single-node-local-test'
         if local_test:
@@ -268,9 +298,12 @@ class KubernetesHTTPS:
     It is called per request to support rotation. No tokens are stored in manifests.
     No retry: a failed mutation has an unknown outcome, requiring reconciliation.
     """
-    def __init__(self, endpoint, ca_file, token_loader, namespace):
+    def __init__(self, endpoint, ca_file, token_loader, namespace, *, health_nodes=()):
         require(label(namespace))
         self.namespace = namespace
+        require(all(label(node) for node in health_nodes), 'HEALTH_NODE_INVALID')
+        self.health_paths = frozenset(prefix + node for node in health_nodes for prefix in
+            ('/api/v1/nodes/', '/apis/metrics.k8s.io/v1beta1/nodes/'))
         try:
             url = urllib.parse.urlsplit(endpoint)
             require(url.scheme == "https" and url.hostname and url.path in ("", "/") and
@@ -301,6 +334,8 @@ class KubernetesHTTPS:
         discovery = "/apis/discovery.k8s.io/v1/namespaces/" + self.namespace + "/endpointslices"
         if parsed.path == discovery:
             require(method == "GET", "API_REQUEST_REFUSED")
+        elif parsed.path in self.health_paths:
+            require(method == 'GET' and not parsed.query, 'API_REQUEST_REFUSED')
         elif parsed.path.startswith('/api/v1/persistentvolumes/'):
             require(method=='GET' and label(parsed.path.removeprefix('/api/v1/persistentvolumes/')),'API_REQUEST_REFUSED')
         elif parsed.path in ('/api/v1/nodes/maimi-r69-test',
@@ -723,7 +758,8 @@ class KubernetesWorkerProvider:
                 and state.get("phase") in ("Failed", "Succeeded")
                 and isinstance(terminated, dict) and type(terminated.get("exitCode")) is int
                 and terminated.get("finishedAt")):
-            return {"api_absent": False, "ready": False, "execution_gone": False, "terminated": True, "origin": None}
+            return {"api_absent": False, "ready": False, "execution_gone": False, "terminated": True, "origin": None,
+                    "termination": termination_diagnostic(terminated)}
         # A not-ready Pod can never be routed. Lifecycle and deletion callers still
         # inspect both resources; a successful route always verifies the full pair.
         if readiness_only and not any(c.get("type")=="Ready" and c.get("status")=="True"
@@ -757,8 +793,11 @@ class KubernetesWorkerProvider:
         from k8s_worker_proofs import authenticated_ready
         state = await self.inspect_worker(handle, readiness_only=True)
         if state.get("terminated"):
-            raise WorkerExited("WORKER_PROCESS_EXITED")
+            raise WorkerExited("WORKER_PROCESS_EXITED", state.get("termination"))
         require(state["ready"], "WORKER_PREPARING")
+        # A cold Pod cannot be contacted until Kubernetes has verified its endpoint.
+        if callable(route_token):
+            route_token = await route_token()
         result = await authenticated_ready(handle, state, route_token, self.worker_http)
         after = await self.inspect_worker(handle)
         require(after.get("endpoint") == state["endpoint"] and after["ready"], "WORKER_CHANGED_DURING_READY")

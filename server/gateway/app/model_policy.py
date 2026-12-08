@@ -46,9 +46,10 @@ def _db_catalog() -> dict[str, set[str]] | None:
     if not url:
         return None
     try:
-        import psycopg
+        from psycopg.rows import tuple_row
+        from .db_pool import transaction
 
-        with psycopg.connect(url) as conn, conn.cursor() as cur:
+        with transaction() as conn, conn.cursor(row_factory=tuple_row) as cur:
             cur.execute(
                 """
                 SELECT c.provider_key, c.model_key

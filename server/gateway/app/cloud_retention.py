@@ -9,6 +9,7 @@ import asyncio
 import os
 import re
 from uuid import UUID, uuid4
+from .db_pool import dedicated
 from .history_store import _connect
 from .iam_oauth import IAMFailure
 from .cloud_history import storage_rpc
@@ -209,7 +210,7 @@ async def _finish_thread(fn,*args):
 
 async def maintain_owner(owner,user,rpc=storage_rpc):
     _identity(owner,user)
-    with _connect() as guard,guard.cursor() as gc:
+    with dedicated() as guard,guard.cursor() as gc:
         gc.execute('SELECT pg_try_advisory_lock(hashtextextended(%s,0)) AS locked',('cloud-retention:'+owner,))
         if not gc.fetchone()['locked']:return {'status':'busy'}
         try:

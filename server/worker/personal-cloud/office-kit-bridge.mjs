@@ -8,7 +8,7 @@ import {captureToolScope} from './native-task-context.mjs';
 
 const require=createRequire('/opt/dsh/package.json');
 const {OfficeKit,OfficeKitError}=await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-office-kit')).href);
-const toolMode=new Map([['office_render','renderImages'],['office_convert','convertTo'],['office_recalculate','recalculate']]);
+const toolMode=new Map([['document_render','renderImages'],['document_convert','convertTo'],['document_recalculate','recalculate'],['office_render','renderImages'],['office_convert','convertTo'],['office_recalculate','recalculate']]);
 const scopes=new AsyncLocalStorage();
 const worker='/opt/personal-cloud/office-kit-executor.mjs';
 const errors=new Set(['busy','invalid-request','invalid-output','input-too-large','output-too-large','source-changed','unsupported-format','unavailable','timeout']);
@@ -56,9 +56,12 @@ async function delegate(ctx,mode,request,signal){
  need(typeof request.source.version==='string'&&request.source.version.length<=4096);
  if(request.output)need(request.output.owner===scope.root||request.output.owner===scope.session);
  const options={};
- const fields=mode==='renderImages'?['pages','sheet','range','dpi','maxImages','maxPixels','maxDimension','maxBytes']:['format','sheet'];
+ const fields=mode==='renderImages'?['pages','sheet','range','dpi','renderer','maxImages','maxPixels','maxDimension','maxBytes']:['format','sheet'];
  for(const field of fields)if(request[field]!==undefined)options[field]=request[field];
- if(mode==='renderImages')options.maxBytes=Math.min(options.maxBytes,32*1024**2);
+ if(mode==='renderImages'){
+  need(options.renderer===undefined||options.renderer==='libreoffice'||(options.renderer==='poppler'&&request.extension==='pdf'));
+  options.maxBytes=Math.min(options.maxBytes,32*1024**2);
+ }
  else need(allowedFormats.has(options.format));
  const job={mode,session:scope.root,path,version:request.source.version,extension:request.extension,options};
  const result=await run(ctx,job,signal);

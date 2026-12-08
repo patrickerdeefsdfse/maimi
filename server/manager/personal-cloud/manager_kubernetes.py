@@ -30,6 +30,7 @@ from card_retention_manager import validate_refs, validate_result, MAX_BYTES
 from k8s_worker_provider import Handle, WorkerSpec, WorkerExited
 from worker_reservations import ReservationError
 from execution_pool import RANK
+from chat_retention import business_hours, memory_healthy, retained_seconds
 
 CLOSED_SECONDS = 7200
 PRESENCE_SECONDS = 180
@@ -47,9 +48,11 @@ class Settings:
     startup_parallelism: int = 2
     pressure_idle_seconds: int = 60
     completed_idle_seconds: int = 30
+    business_idle_seconds: int = 3600
 
     def __post_init__(self):
         if (not 60 <= self.idle_seconds <= 1800
+                or not 3600 <= self.business_idle_seconds <= 5400
                 or not 1 <= self.maximum_hosts <= 768 or not 1 <= self.startup_parallelism <= 16
                 or not 30 <= self.pressure_idle_seconds <= self.idle_seconds
                 or not 10 <= self.completed_idle_seconds <= self.pressure_idle_seconds
@@ -185,6 +188,9 @@ class ManagerService:
         self.startup_slots = asyncio.Semaphore(self.settings.startup_parallelism)
         self.jobs = set()
         self.open_jobs = {}
+        self.return_proof_next = {}
+        self.node_memory_cache = {}
+        self.return_proof_slots = asyncio.Semaphore(2)
         self.policy_hash = hashlib.sha256(json.dumps({
             'closed_seconds': CLOSED_SECONDS, 'presence_seconds': PRESENCE_SECONDS,
             'runtime': '0.2.1-rc.3', 'settings': asdict(self.settings)},
@@ -235,8 +241,10 @@ class ManagerService:
         return value
 
     async def ready(self, record):
-        credentials = await self.credentials(record)
-        value = await self.provider.ready(self.handle(record), credentials['route_token'])
+        async def current_route_token():
+            credentials = await self.credentials(record)
+            return credentials['route_token']
+        value = await self.provider.ready(self.handle(record), current_route_token)
         if (not isinstance(value, dict) or value.get('pod_uid') != record['handle']['pod_uid']
                 or value.get('generation') != record['generation']
                 or not re.fullmatch(r'http://[a-z0-9-]+:3084', value.get('origin', ''))
@@ -362,10 +370,60 @@ class ManagerService:
             if not admitted.done():
                 admitted.cancel()
 
+    async def finish_returning_chat(self, op, record):
+        # A returning browser can arrive during normal node teardown, while the
+        # scheduled reconciler is backing off. Only an authenticated, already
+        # drained chat worker is eligible. Keep the existing independent proofs.
+        if (not self.store.capacity.pool or getattr(self.store, 'role', None) != 'chat'
+                or record['purpose'] != 'worker' or not record.get('handle')
+                or not record.get('release_pending') or record.get('attention_required')
+                or self.return_proof_slots.locked()):
+            return False
+        now = time.monotonic()
+        key = (record['owner'], record['generation'])
+        if self.return_proof_next.get(key, 0) > now:
+            return False
+        if len(self.return_proof_next) >= self.settings.maximum_hosts:
+            self.return_proof_next = {k: v for k, v in self.return_proof_next.items() if v > now}
+            if len(self.return_proof_next) >= self.settings.maximum_hosts:
+                return False
+        # The gateway polls a returning chat every two seconds. Limit probes
+        # per generation and bound total in-flight verification separately.
+        self.return_proof_next[key] = now + 2.0
+        handle = self.handle(record)
+        async def stopped():
+            state = await self.provider.observe_deleted(handle)
+            if state.get('api_absent') is True:
+                return await self.termination(handle)
+        async with self.return_proof_slots:
+            try:
+                # A successful proof samples the same node twice, at least
+                # one second apart. Allow for both CRI and filesystem scans.
+                proof = await asyncio.wait_for(stopped(), 6.0)
+            except asyncio.TimeoutError:
+                # The read-only HTTP transport in a worker thread may still be
+                # unwinding its 15-second socket timeout. Back off for this UID.
+                self.return_proof_next[key] = time.monotonic() + 15
+                return False
+            except Exception:
+                # This opportunistic observation has no authority to alter the
+                # normal retry/attention schedule or mark a generation gone.
+                return False
+        if proof is None:
+            return False
+        # Publication, cleanup and release must finish under the owner lock.
+        # Do not place a disconnect or observation timeout around these writes.
+        await self.finish_termination(op, record, proof=proof)
+        return True
+
     async def _open(self, owner, body, admitted=None):
         async with self.store.operation(owner) as op:
             await self.store.require_no_placement_transfer(op)
             record = await self.store.get(owner)
+            if (record and record['status'] == 'deleting'
+                    and ((record.get('handle') or {}).get('network_mode') or 'public') == body.network_mode):
+                if await self.finish_returning_chat(op, record):
+                    record = await self.store.get(owner)
             if record and record['status'] != 'released':
                 if record['purpose'] != 'worker':
                     raise HTTPException(409, 'personal_cloud_storage_busy')
@@ -417,7 +475,11 @@ class ManagerService:
                     resource_class=record.get('resource_class','legacy'),node_name=record.get('execution_node',''))
                 async with self.startup_slots:
                     await self.store.assert_operation(op)
-                    uids = await self.provider.ensure_owner_storage(spec, record.get('storage_uids') or None)
+                    uids = record.get('storage_uids')
+                    if not record.get('storage_admitted') or not uids:
+                        uids = await self.provider.ensure_owner_storage(spec, uids or None)
+                    # create_worker verifies the recorded UIDs, volume placement and
+                    # network scope immediately before creating any worker Pod.
                     await self.store.bind_storage(op, record['generation'], dict(uids,
                         namespace=self.provider.config.namespace,
                         state_name=self.provider.state_claim_name(spec), files_name='mmw-' + owner + '-files'))
@@ -442,15 +504,15 @@ class ManagerService:
                         except Exception:
                             if time.monotonic() >= deadline:
                                 raise HTTPException(503, 'personal_cloud_start_timeout') from None
-                            await asyncio.sleep(0.25)
+                            await asyncio.sleep(0.12 if self.store.role == 'chat' else 0.25)
                     await self.store.publish_ready(op, record['generation'], value['native_workspace_id'])
                     record = await self.store.get(owner)
                     record.update(touched=time.time(), clients={}, closed_at=None,
                                   work_touched=0, was_busy=False, release_pending=False)
                     await self.save(op, record)
                     return await self.public(record)
-            except WorkerExited:
-                await self.store.mark_uncertain(op, record['generation'], 'WORKER_START_EXITED')
+            except WorkerExited as exc:
+                await self.store.mark_uncertain(op, record['generation'], 'WORKER_START_EXITED', termination=exc.diagnostic)
                 raise HTTPException(503, 'personal_cloud_worker_start_exited') from None
             except BaseException:
                 # Includes cancelled manager shutdown and lost create response.
@@ -591,9 +653,10 @@ class ManagerService:
             raise HTTPException(503, 'personal_cloud_termination_unconfirmed')
         await self.finish_termination(op, record)
 
-    async def finish_termination(self, op, record):
+    async def finish_termination(self, op, record, *, proof=None):
         handle = self.handle(record)
-        proof = await self.termination(handle)
+        if proof is None:
+            proof = await self.termination(handle)
         verified = await self.termination.verify(record, proof)
         await self.store.assert_operation(op)
         await self.bootstrap.cleanup(handle, verified)
@@ -674,10 +737,19 @@ class ManagerService:
             raise ReservationError('WORKER_RECONCILE_STATE_UNCONFIRMED')
         value = await self.control(record, 'activity')
         observed_activity(record, value['busy'], time.time())
-        idle_seconds=self.settings.idle_seconds
-        waiting = self.store.capacity.pool and await self.store.waiting_on_node(record.get('execution_node',''))
-        if waiting:
-            idle_seconds=min(idle_seconds,self.settings.pressure_idle_seconds)
+        node = record.get('execution_node', '')
+        idle_seconds = self.settings.idle_seconds
+        if (self.store.capacity.pool and self.store.role == 'chat' and node
+                and business_hours(time.time())):
+            waiting, load = await self.store.chat_retention_load(node)
+            healthy = (not waiting and load < .7
+                       and await memory_healthy(self.provider, self.node_memory_cache, node))
+            idle_seconds = retained_seconds(idle_seconds, self.settings.business_idle_seconds,
+                self.settings.pressure_idle_seconds, waiting=waiting, load=load, healthy=healthy)
+        else:
+            waiting = self.store.capacity.pool and await self.store.waiting_on_node(node)
+            if waiting:
+                idle_seconds = min(idle_seconds, self.settings.pressure_idle_seconds)
         if record.get('completed_at',0)>0:
             # The hint is advisory. A busy execution is never stopped; activity
             # after the hint also receives the ordinary idle grace.
@@ -771,12 +843,18 @@ def create_app(service, token, *, run_reaper=True, metrics_token=None):
                 api.close()
             if service.owns_client:
                 await service.client.aclose()
+            close_pool = getattr(service.store, 'close_query_pool', None)
+            if close_pool is not None:
+                await close_pool()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, openapi_url=None)
     app.state.manager = service
 
     @app.middleware('http')
     async def authenticated_bounded(request, call_next):
+        if (request.method == 'GET' and request.url.path == '/__maimi/live'
+                and request.client and request.client.host in ('127.0.0.1', '::1')):
+            return PlainTextResponse('', status_code=204, headers={'Cache-Control': 'no-store'})
         supplied = request.headers.get('authorization', '')
         expected = metrics_token if request.url.path == '/metrics' and metrics_token else token
         if not hmac.compare_digest(supplied.encode(), ('Bearer ' + expected).encode()):
@@ -938,7 +1016,8 @@ def build_from_env():
         maximum_hosts=int(required('PERSONAL_CLOUD_MAX_ACTIVE_HOSTS')),
         startup_parallelism=int(os.environ.get(prefix + 'STARTUP_PARALLELISM', '3')),
         pressure_idle_seconds=int(os.environ.get(prefix+'PRESSURE_IDLE_SECONDS','60')),
-        completed_idle_seconds=int(os.environ.get(prefix+'COMPLETED_IDLE_SECONDS','30')))
+        completed_idle_seconds=int(os.environ.get(prefix+'COMPLETED_IDLE_SECONDS','30')),
+        business_idle_seconds=int(os.environ.get(prefix+'BUSINESS_IDLE_SECONDS','3600')))
     namespace = required(prefix + 'NAMESPACE')
     admission = ImageAdmission.load(required(prefix + 'IMAGE_ADMISSION_FILE'),
                                     required(prefix + 'IMAGE_ADMISSION_SHA256'))
@@ -968,7 +1047,8 @@ def build_from_env():
         relocatable_chat_state=os.environ.get(prefix+'RELOCATABLE_CHAT_STATE','0')=='1',
         local_state_root=os.environ.get(prefix+'LOCAL_STATE_ROOT',''))
     api = KubernetesHTTPS(required(prefix + 'API'), required(prefix + 'CA_FILE'),
-        RotatingTokenFile(required(prefix + 'TOKEN_FILE')), namespace=namespace)
+        RotatingTokenFile(required(prefix + 'TOKEN_FILE')), namespace=namespace,
+        health_nodes=tuple(node.name for node in pool.nodes) if role == 'chat' else ())
     provider = KubernetesWorkerProvider(config, api)
     observers={}
     for node in pool.nodes:

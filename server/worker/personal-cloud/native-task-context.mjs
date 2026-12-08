@@ -4,6 +4,7 @@ export function bindNativeTaskContext(value,request){
  if(scopes)throw Error('CLOUD_NATIVE_CONTEXT_ALREADY_BOUND');scopes=value;control=request;
 }
 export function captureToolScope(agent){if(!scopes)throw Error('CLOUD_NATIVE_CONTEXT_REQUIRED');return scopes.captureToolScope(agent);}
+export function currentToolScope(){if(!scopes)throw Error('CLOUD_NATIVE_CONTEXT_REQUIRED');return scopes.currentToolScope();}
 export async function acquireToolTicket(scope,purpose){
  if(!control)throw Error('CLOUD_NATIVE_CONTEXT_REQUIRED');
  scopes.validateToolScope(scope);

@@ -11,6 +11,7 @@ export default class CompanyWorkspaceController extends WorkspaceController {
     if(request?.title!=='云端工作区') return Promise.reject(denied());
     return super.rename(request);
   }
+  archiveAllSessions() { return Promise.reject(denied()); }
   delete() { return Promise.reject(denied()); }
   async initializeDefault() { return undefined; }
 }

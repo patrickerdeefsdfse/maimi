@@ -5,7 +5,7 @@ from fastapi import HTTPException
 from .badge_grants import DEFAULT_BADGE_SQL
 from .history_store import _connect
 from .plugin_packages import KEY, VERSION
-from .skill_network_policy import BUNDLED, CONFIDENTIAL, PUBLIC, _reviews
+from .builtin_skill_grants import BUNDLED
 
 FIELDS="""r.plugin_key,r.version,p.name,p.description,r.kind,r.sha256,r.state,
           octet_length(r.archive) AS size_bytes,r.created_at,r.updated_at"""
@@ -107,21 +107,19 @@ def _principal(employee,client):
     if client not in ('desktop','web'):raise HTTPException(422,'invalid_plugin_client')
 
 
-def _available(cur,employee,client,key=None,*,network_mode=PUBLIC):
+def _available(cur,employee,client,key=None,*,network_mode='public'):
     _principal(employee,client)
+    if network_mode != 'public':raise HTTPException(403,'workspace_network_mode_invalid')
     cur.execute('SELECT '+FIELDS+' FROM '+JOIN+GRANT_JOIN+f"""
        WHERE r.state='published' AND p.enabled AND {EFFECTIVE_GRANT} AND (r.kind='skill' OR %s='desktop')
        AND (%s::text IS NULL OR r.plugin_key=%s)
        ORDER BY r.plugin_key,string_to_array(r.version,'.')::int[] DESC""",(employee,client,key,key))
     rows=cur.fetchall()
-    reviews=_reviews(cur,{'company-'+r['plugin_key'] for r in rows})
     selected={}
     for row in rows:
         if row['kind']=='native' and not _native_trusted(row['sha256']):continue
-        required = reviews.get('company-'+row['plugin_key'],(PUBLIC,0))[0]
-        if required==CONFIDENTIAL and network_mode!=CONFIDENTIAL:continue
         item=_release(row);k,v=row['plugin_key'],row['version']
-        item['network_mode']=required
+        item['network_mode']='public'
         item['package_url']=f'/v1/plugins/distribution/{k}/{v}/package?client={client}'
         selected.setdefault(k,item)
     return selected
@@ -132,7 +130,7 @@ def list_for_employee(employee,client):
     with _connect() as c,c.cursor() as cur:return list(_available(cur,employee,client).values())
 
 
-def _read(employee,key,version,sha,client,skill,*,network_mode=PUBLIC):
+def _read(employee,key,version,sha,client,skill,*,network_mode='public'):
     _principal(employee,client)
     if not KEY.fullmatch(key) or not VERSION.fullmatch(version):raise HTTPException(404,'plugin_release_unavailable')
     with _connect() as c,c.cursor() as cur:
@@ -151,7 +149,7 @@ def _read(employee,key,version,sha,client,skill,*,network_mode=PUBLIC):
         return bytes(content['content']),row['sha256']
 
 
-def skill_for_employee(employee,key,version,sha256,client,*,network_mode=PUBLIC):
+def skill_for_employee(employee,key,version,sha256,client,*,network_mode='public'):
     if not isinstance(sha256,str) or not HASH.fullmatch(sha256):raise HTTPException(422,'plugin_digest_required')
     return _read(employee,key,version,sha256,client,True,network_mode=network_mode)
 
@@ -159,7 +157,7 @@ def skill_for_employee(employee,key,version,sha256,client,*,network_mode=PUBLIC)
 def archive_for_employee(employee,key,version,client):return _read(employee,key,version,None,client,False)
 
 
-def record_receipt(employee,client,key,version,sha256,status,*,network_mode=PUBLIC,device_id=None,usable=None):
+def record_receipt(employee,client,key,version,sha256,status,*,network_mode='public',device_id=None,usable=None):
     _principal(employee,client)
     if status not in ('installed','removed','failed'):raise HTTPException(422,'invalid_plugin_receipt')
     if usable is not None and (device_id is None or type(usable) is not bool or (usable and status!='installed')):
@@ -210,16 +208,14 @@ def activity(employee):
           WHERE (%s::text IS NULL OR employee=%s) ORDER BY id DESC LIMIT 100""",(employee or None,employee or None))
         return list(cur.fetchall())
 
-def distribution_for_employee(employee,client,*,network_mode=PUBLIC):
+def distribution_for_employee(employee,client,*,network_mode='public'):
     _principal(employee,client)
     with _connect() as conn,conn.cursor() as cur:
         cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         # All browser workspaces for an employee report into one receipt stream.
         # Advertise only this workspace's skills, but revoke a receipt only when
         # no permitted browser workspace can still use that exact release.
-        all_available=_available(cur,employee,client,network_mode=CONFIDENTIAL if client=='web' else network_mode)
-        available={key:row for key,row in all_available.items() if
-                   row['network_mode']==PUBLIC or network_mode==CONFIDENTIAL}
+        available=_available(cur,employee,client,network_mode=network_mode)
         cur.execute("""SELECT a.plugin_key,a.version,r.sha256 FROM (
           SELECT plugin_key,version FROM platform.plugin_receipts
             WHERE employee=%s AND client=%s AND status IN ('installed','failed')
@@ -227,7 +223,7 @@ def distribution_for_employee(employee,client,*,network_mode=PUBLIC):
             WHERE employee=%s AND client=%s AND status IN ('installed','failed')
           ) a JOIN platform.plugin_releases r USING(plugin_key,version)
           ORDER BY a.plugin_key,a.version""",(employee,client,employee,client))
-        removed=[dict(row) for row in cur.fetchall() if (all_available.get(row['plugin_key']) or {}).get('version')!=row['version']]
+        removed=[dict(row) for row in cur.fetchall() if (available.get(row['plugin_key']) or {}).get('version')!=row['version']]
         return {'items':list(available.values()),'remove':removed}
 
 
