@@ -269,7 +269,7 @@
   const activityURL='/v1/personal-cloud/web/activity';
   let mounted=false,activityPending=false,lastActivity=0,pollPending=false,pollTimer=null,requestsPending=0;
   let snapshot=Object.freeze({status:'ready',busy:false}),panel=null;
-  const watchedDocuments=new Map(),watchedFrames=new Map();
+  const watchedDocuments=new WeakSet(),watchedFrames=new WeakSet();
   const events=['pointerdown','keydown','input','wheel','touchstart'];
   let tabStorage;try{tabStorage=sessionStorage;}catch{}
   const recovery=globalThis.__MEGMEET_CREATE_CLOUD_RECOVERY__({
@@ -329,11 +329,28 @@
   const userActivity=event=>{if(event.isTrusted===true)void markActivity();};
   function watchDocument(doc){
     if(!doc||watchedDocuments.has(doc))return;
+    watchedDocuments.add(doc);
     for(const event of events)doc.addEventListener(event,userActivity,{capture:true,passive:true});
-    function scan(){for(const frame of doc.querySelectorAll?.('iframe')||[]){if(watchedFrames.has(frame))continue;const loaded=()=>{try{watchDocument(frame.contentDocument);}catch{}};watchedFrames.set(frame,loaded);frame.addEventListener('load',loaded);loaded();}}
-    const observer=typeof MutationObserver==='function'?new MutationObserver(scan):null;
-    watchedDocuments.set(doc,()=>{observer?.disconnect();for(const event of events)doc.removeEventListener(event,userActivity,true);});
-    if(doc.documentElement)observer?.observe(doc.documentElement,{childList:true,subtree:true});scan();
+    function attach(frame){
+      if(watchedFrames.has(frame))return;
+      watchedFrames.add(frame);
+      const loaded=()=>{try{watchDocument(frame.contentDocument);}catch{}};
+      frame.addEventListener('load',loaded);
+      loaded();
+    }
+    function findFrames(root){
+      if(root.nodeType!==1)return;
+      if(root.localName==='iframe')attach(root);
+      if(root.firstElementChild)for(const frame of root.getElementsByTagName('iframe'))attach(frame);
+    }
+    if(!doc.documentElement)return;
+    if(typeof MutationObserver==='function'){
+      const observer=new MutationObserver(records=>{
+        for(const record of records)for(const node of record.addedNodes)findFrames(node);
+      });
+      observer.observe(doc.documentElement,{childList:true,subtree:true});
+    }
+    findFrames(doc.documentElement);
   }
   async function checkStatus(){
     if(terminal()||pollPending)return;pollPending=true;

@@ -357,14 +357,14 @@ function validPath(path,scoped){
  if(!absolute&&(!scoped||path.includes(':')))return false;
  return !path.split('/').slice(absolute?1:0).some(part=>!part||part==='.'||part==='..');
 }
-function update(){
- for(const card of document.querySelectorAll('[data-presented-file]')){
+const cardSelector='[data-presented-file]';
+function update(card){
   const path=card.querySelector('button[title]')?.getAttribute('title');
   const sessionId=card.querySelector('[data-maimi-file-scope]')?.getAttribute('data-maimi-session-id');
   let link=card.querySelector('[data-maimi-download]');
   const allocated=/^\/workspace\/maimi-outputs\/[a-f0-9-]{36}-[a-f0-9-]{36}\//.test(path||'');
   const scoped=/^(?:session-)?[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(sessionId||'');
-  if(!validPath(path,scoped)||(!allocated&&!scoped)){link?.remove();continue;}
+  if(!validPath(path,scoped)||(!allocated&&!scoped)){link?.remove();return;}
   if(!link){
    link=document.createElement('a');link.setAttribute('data-maimi-download','');
    link.textContent='下载';link.style.cssText='position:relative;z-index:2;flex:none;align-self:center;padding:6px 10px;border:1px solid currentColor;border-radius:6px;font-size:12px;text-decoration:none;white-space:nowrap';
@@ -373,14 +373,28 @@ function update(){
   }
   const href='/v1/personal-cloud/web/file?'+new URLSearchParams(scoped?{path,session_id:sessionId}:{path});
   if(link.getAttribute('href')!==href)link.setAttribute('href',href);
-  link.setAttribute('download',path.slice(path.lastIndexOf('/')+1));
-  link.setAttribute('aria-label','下载 '+path.slice(path.lastIndexOf('/')+1));
- }
+  const filename=path.slice(path.lastIndexOf('/')+1);
+  if(link.download!==filename)link.download=filename;
+  if(link.getAttribute('aria-label')!=='下载 '+filename)link.setAttribute('aria-label','下载 '+filename);
 }
-let scheduled=false;
-function schedule(){if(scheduled)return;scheduled=true;queueMicrotask(()=>{scheduled=false;update();});}
-new MutationObserver(schedule).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['title','data-maimi-session-id']});
-if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',schedule,{once:true});else schedule();
+function visit(root,cards){
+ if(root.nodeType!==1)return;
+ if(root.hasAttribute('data-presented-file'))cards.add(root);
+ if(root.firstElementChild)for(const card of root.querySelectorAll(cardSelector))cards.add(card);
+}
+new MutationObserver(records=>{
+ const cards=new Set();
+ for(const change of records){
+  const owner=change.target.closest?.(cardSelector);
+  if(owner)cards.add(owner);
+  if(change.type==='attributes'&&change.attributeName==='data-presented-file'&&!change.target.hasAttribute('data-presented-file')){
+   change.target.querySelector(':scope > [data-maimi-download]')?.remove();
+  }
+  for(const node of change.addedNodes)visit(node,cards);
+ }
+ for(const card of cards)if(card.isConnected)update(card);
+}).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['title','data-maimi-session-id','data-maimi-file-scope','data-presented-file']});
+for(const card of document.querySelectorAll(cardSelector))update(card);
 })();'''
 
 # Keep the immutable script URL embedded in previously issued chat pages.

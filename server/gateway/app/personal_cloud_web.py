@@ -29,11 +29,8 @@ WEB_SCRIPTS['entry_script'] = LOAD_TIMING_SCRIPT + WEB_SCRIPTS['entry_script']
 WEB_SCRIPTS['entry_script'] = WEB_SCRIPTS['entry_script'].replace(
     'async function enter() {', "async function enter() {\n  globalThis.__MEGMEET_ENTRY_TIMING__?.mark('entry_start');")
 WEB_SCRIPTS['entry_script'] = WEB_SCRIPTS['entry_script'].replace(
-    "      const response = await fetch('/v1/personal-cloud/open', {",
-    "      globalThis.__MEGMEET_ENTRY_TIMING__?.mark('workspace_request');\n      const response = await fetch('/v1/personal-cloud/open', {")
-WEB_SCRIPTS['entry_script'] = WEB_SCRIPTS['entry_script'].replace(
-    "      location.replace('/maimi/web/chat');",
-    "      globalThis.__MEGMEET_ENTRY_TIMING__?.mark('workspace_ready');\n      globalThis.__MEGMEET_ENTRY_TIMING__?.handoff();\n      status.textContent = '云端工作区已连接，正在加载聊天界面…';\n      location.replace('/maimi/web/chat');")
+    "globalThis.__MEGMEET_ENTRY_TIMING__?.mark('workspace_ready');",
+    "globalThis.__MEGMEET_ENTRY_TIMING__?.mark('workspace_ready');\n      globalThis.__MEGMEET_ENTRY_TIMING__?.handoff();", 1)
 # The native connection hook already owns readiness. Do not infer readiness
 # from translated UI text or replay a failed business request.
 WEB_SCRIPTS['session_script'] = WEB_SCRIPTS['session_script'].replace(
@@ -238,7 +235,7 @@ BRIDGE_URLS={}
 from pathlib import Path
 
 _previous_session = WEB_SCRIPTS['session_script']
-WEB_SCRIPTS['session_script'] = Path(__file__).with_name('cloud_session.js').read_text(encoding='utf8')
+WEB_SCRIPTS['session_script'] = LOAD_TIMING_SCRIPT + '\n' + Path(__file__).with_name('cloud_session.js').read_text(encoding='utf8')
 BRIDGE_PROGRAMS={'upload':UPLOAD_SCRIPT,'session':WEB_SCRIPTS['session_script'],
                  'image':WEB_SCRIPTS['image_script'],'files':FILES_SCRIPT}
 for _name,_body in BRIDGE_PROGRAMS.items():
@@ -359,7 +356,15 @@ async def entry(request:Request):
     preload = '<link rel="preload" as="script" fetchpriority="low" href="' + _ACTIVE_WORKSPACE_URL + '">'
     html=WAITING_HTML.replace('__AUTO_LOGIN__','true' if auto_login else 'false').replace('__PRELOAD__',preload)
     html = html.replace('<meta name="theme-color" content="#040815">', '<meta name="theme-color" content="#edf4e9">', 1)
-    html = html.replace('src="/maimi/web/entry.js"','src="'+ENTRY_PROGRAM_URL+'"',1)
+    # Fetch admission first; execute asynchronously after its controls have
+    # been parsed. Slow decorative styles must not gate the signed-in POST.
+    boot = '<script src="/maimi/web/entry.js" defer></script>'
+    if boot in html:
+        html = html.replace(boot, '', 1)
+        html = html.replace('<head>', '<head><link rel="preload" as="script" fetchpriority="high" href="'+ENTRY_PROGRAM_URL+'">', 1)
+        html = html.replace('</body>', '<script async fetchpriority="high" src="'+ENTRY_PROGRAM_URL+'"></script></body>', 1)
+    else:
+        html = html.replace('src="/maimi/web/entry.js"', 'src="'+ENTRY_PROGRAM_URL+'"', 1)
     html = html.replace('</head>', version_links('<link rel="stylesheet" href="/maimi/plugins/assets/entry.css">')+'</head>', 1)
     return HTMLResponse(html,headers={**HEADERS,'Content-Security-Policy':"default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
 

@@ -415,7 +415,12 @@
     },
     {
       "path": "server/gateway/app/cloud_session.js",
-      "sha256": "a50db9474d5d9e9130ed532977daab07c6672a05327ee7035f6bbdfda60e5ab8"
+      "sha256": "25f8a35c0158de82005de1b46f4e890dd3f4b0eaaa4137e30bbb33ef0fdbfb93",
+      "compared_with": [
+        "gateway"
+      ],
+      "matches_reference_bytes": false,
+      "comparison_date": "2026-12-08"
     },
     {
       "path": "server/gateway/app/connector_desktop_handoff.py",
@@ -891,11 +896,7 @@
     },
     {
       "path": "server/gateway/app/personal_cloud_files.py",
-      "sha256": "9e8c6d685cc3104b76d2fca2f4d56fabb47dfa05d929f26ae2bc4573e65b133d",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true
+      "sha256": "b7d366cb1c676a67739dfd7f7d510cbcfc0783344863675753e8a0dc220984ba"
     },
     {
       "path": "server/gateway/app/personal_cloud_images.py",
@@ -950,7 +951,12 @@
     },
     {
       "path": "server/gateway/app/personal_cloud_web.py",
-      "sha256": "abec12ec40d74a99ebaec0d1b2201b4a04af9e7f08344123b66d25dc8b3b418c"
+      "sha256": "7eccbb945ea30bc3289f6c80c49f9f29a0ea37c7e29a99fce5c1670cd9450a4a",
+      "compared_with": [
+        "gateway"
+      ],
+      "matches_reference_bytes": false,
+      "comparison_date": "2026-12-08"
     },
     {
       "path": "server/gateway/app/personal_model_proxy.py",
@@ -1296,7 +1302,12 @@
     },
     {
       "path": "server/gateway/app/web_timing_v1.json.gz",
-      "sha256": "9c86b3a7ce70b623847fa12c53accfbf94fd3d6545cb1d8b2c9d114bc1e25a4d"
+      "sha256": "a92bcfb34a4078d09c7522f34732b1d83386ad119d9087e3ae7aec89fa98dc0c",
+      "compared_with": [
+        "gateway"
+      ],
+      "matches_reference_bytes": true,
+      "comparison_date": "2026-12-08"
     },
     {
       "path": "server/gateway/app/web_upload.py",
@@ -2210,6 +2221,10 @@
     {
       "path": "server/tests/test_workspace_policy.py",
       "sha256": "150b46a1e533e5f6aaf01ac7b5f84d22daa8a94f7101178279a00178399274c3"
+    },
+    {
+      "path": "server/tests/test_workspace_program_rollover.py",
+      "sha256": "d043e6138c6818fa6f83a59bd60baed5c21a0fca4db981b95d24f9c4070210fc"
     },
     {
       "path": "server/worker/.dockerignore",
