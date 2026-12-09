@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { PROJECT_KEYS } from './project-bridge.mjs';
-import { badgeTask } from './badge-task.mjs';
 
 export const PROTOCOL = 'megmeet-connectors-v1';
 const SESSION = /^(?:session-)?[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
@@ -67,7 +66,7 @@ export function createToolkit({ remote, local, authorize = async () => {}, now =
         if (!Array.isArray(projected.items) || projected.items.length > PROJECT_KEYS.size) fail('PROJECT_CATALOG_INVALID', 503);
         items.push(...projected.items.filter(item => PROJECT_KEYS.has(item.plugin_key)).map(item => ({
           ...item, tools: (item.tools || []).map(tool => ({
-            ...tool, model_tool: item.plugin_key === 'employee-badges' ? 'employee_badges' : 'enterprise_project_call',
+            ...tool, model_tool: 'enterprise_project_call',
           })),
         })));
       } catch { unavailable = true; } // Ordinary selected skills remain usable; missing project actions fail closed.
@@ -186,11 +185,6 @@ export function createToolkit({ remote, local, authorize = async () => {}, now =
     await authorize(context); prune();
     if (body?.connector === 'employee-cards') fail('PROJECT_ACTION_INVALID', 404);
     const scope = key(body?.session_id, context);
-    if (body.operation === 'employee-badges') {
-      return badgeTask(body, context, {
-        projects, snapshot, select: (value, ctx) => control('selection', value, ctx), invoke: execute,
-      });
-    }
     // Only the private current-task ticket path sets modelTaskAuthorized.
     // Discovery is metadata; selection reuses the existing permission/status,
     // expiry, revision, cancellation and human-confirmation machinery.

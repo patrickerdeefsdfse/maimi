@@ -18,10 +18,10 @@ description: 使用实际麦米电气公司PPT模板制作、复用版式或改�
 
 ## 在当前麦米环境制作
 
-1. 读取本次实际加载的本技能指引和 `office-pptx`，按当前部署路径执行；不要沿用历史对话里关于依赖缺失的结论。Office Python 固定为 `/opt/office/venv/bin/python -I -B`。管理员只读检查已确认 Office 库文件存在，本地对应运行环境已验证 `pptx`、`lxml.etree`、`PIL.Image`、`pypdfium2` 可导入；默认 `python3` 属于不同环境，其导入失败不能证明上述环境没有库。仅在该配置路径实际失败时做一次导入检查并报告具体结果。当前企业配置已禁用 LibreOffice Kit，不探测或安装 WASM／Kit CLI；PDF 转换使用现有 `office_document`，PDF 预览使用随技能提供的 `preview_pdf.py`。
+1. 读取本次实际加载的本技能指引和 `office-pptx`，按当前部署路径执行；不要沿用历史对话里关于依赖缺失的结论。Office Python 固定为 `/opt/office/venv/bin/python -I -B`。管理员只读检查已确认 Office 库文件存在，本地对应运行环境已验证 `pptx`、`lxml.etree`、`PIL.Image`、`pypdfium2` 可导入；默认 `python3` 属于不同环境，其导入失败不能证明上述环境没有库。仅在该配置路径实际失败时做一次导入检查并报告具体结果。PDF 转换使用原生 document_convert；PDF 预览使用随技能提供的 `preview_pdf.py`。
 2. 将模板复制到本任务工作区的新文件。使用现有执行工具运行随本技能提供的 `company_ppt.py inspect`，读取需要页的对象编号和文本 run。按 `template-guide.md` 编写内容计划，然后调用 `compose` 生成新的 `.pptx`。工具保留母版、布局、主题、媒体和文字格式，并将每次复用的来源页制作成独立幻灯片，避免重复来源页互相覆盖。
 3. 替换目标为“输出页顺序 + 来源页 + 本页 shape_id”。不要靠 shape 名字或全局文本替换定位。逐项替换、保留或清空模板正文，移除样例数据、备注和不需要的说明页。按实际来源核对产品名和数据；模板示例不是业务事实。
-4. 先检查结构和最终正文，再调用现有 `office_document` 的 `convert` 把工作区 PPTX 转为新 PDF。使用 `/opt/office/venv/bin/python -I -B` 运行 `scripts/preview_pdf.py`，把 PDF 逐页渲染为 PNG。具体参数见指引。工作区相对路径才是 `office_document` 的文件输入，不能直接传共享资源的 `/opt/...` 路径。有图片查看能力时逐页查看真实渲染图，修复溢出和遮挡，保留可编辑 PPTX。
+4. 先检查结构和最终正文，再调用原生 `document_convert` 把工作区 PPTX 转为新 PDF。使用 `/opt/office/venv/bin/python -I -B` 运行 `scripts/preview_pdf.py`，把 PDF 逐页渲染为 PNG。具体参数见指引。工作区相对路径才是 原生文档工具的文件输入，不能直接传共享资源的 `/opt/...` 路径。有图片查看能力时逐页查看真实渲染图，修复溢出和遮挡，保留可编辑 PPTX。
 5. 同一制作任务的转换按顺序执行，不并行启动多个 LibreOffice。已确认不可用的能力不反复探测。遇到进程名额耗尽、转换失败时停止追加子进程，保留成品和清晰错误，不通过反复换文件名或重复安装掩盖环境故障，也不结束其他聊天的进程。
 6. 通过现有 `present` 或会话文件方式交付实际工作区成品。只完成结构／文字检查时，明确尚未完成视觉验证，不说“每页排版已确认”。
 

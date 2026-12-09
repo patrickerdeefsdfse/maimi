@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { gatewayProjectFailureCode } from './project-failure.mjs';
 
-export const PROJECT_KEYS = new Set(['meeting', 'infrastructure-monitor', 'heatcost', 'service', 'sales-orders','sales-order-approval']);
+export const PROJECT_KEYS = new Set(['meeting', 'infrastructure-monitor', 'sales-orders','sales-order-approval']);
 const SID = /^(?:session-)?[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const LEASE = /^mcl_[A-Za-z0-9_-]{43}$/;
@@ -10,7 +10,6 @@ const fail = (code, status = 403) => { throw Object.assign(Error(code), { code, 
 const plain = x => x && typeof x === 'object' && !Array.isArray(x);
 const secureForms = Object.freeze({
   'monitor-login': Object.freeze({ connector: 'infrastructure-monitor', action: 'secure_login', fields: ['location','target','username','password'] }),
-  'service-login': Object.freeze({ connector: 'service', action: 'secure_connect', fields: ['host','port','username','password'] }),
 });
 function secureForm(name) {
   if (!Object.hasOwn(secureForms, name)) fail('PROJECT_FORM_INVALID', 400);

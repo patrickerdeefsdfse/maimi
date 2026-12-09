@@ -18,14 +18,13 @@
 
 公司模板的页面选择和文字替换优先使用随本技能提供的 `scripts/company_ppt.py`。它只用 Python 标准库，在当前配置的 Python 下运行，不依赖第三方库。它不是渲染引擎，也不能代替逐页视觉检查。
 
-通用 PPT 创建/图表编辑使用配置的 Office Python 中的 `python-pptx`；现有 `office_document` 也提供受限的 PPTX 文本替换和加页。复杂图形与版式编辑使用库或模板助手，并重新验证。读取一次 `office_capabilities` 确认本会话实际契约，不从单个错误推断整个能力不存在。
+通用 PPT 创建及图表编辑可使用已配置的 Office Python 中的 python-pptx。公司母版优先使用本技能提供的模板助手。
 
 | 工作 | 当前正确路径 | 必须区分的边界 |
 | --- | --- | --- |
-| PPTX 文本编辑 | `office_document` 的 `edit`，新输出同为 `.pptx`，`options.replacements` 按能力定义传 `find`/`replace` | `INVALID_REQUEST` 可能是参数、路径或格式错误，不代表 PPTX 一概不支持编辑；没有实际错误参数时不臆测原因 |
-| Office 转 PDF | `office_document` 的 `convert`，使用本会话工作区相对路径及新输出文件 | 不自行连接服务内部端口或读取凭据 |
+| PPTX 文本编辑 | 随技能提供的 company_ppt.py 或 python-pptx | 修改后重新核对版式 |
+| Office 转 PDF | 原生 document_convert，使用本会话的工作区文件 | 按已加载的工具参数提交 |
 | PDF 转 PNG 预览 | `/opt/office/venv/bin/python -I -B` 运行 `scripts/preview_pdf.py` | `image` 接受图片，不接受 PDF；不用 `image` 做 PDF 光栅化，也无需 `gs`、`pdftoppm` 或 Kit WASM |
-| 图片／扫描 PDF 文字识别 | `office_document` 的 `ocr`；PDF 用 `options.start_page`、`options.max_pages` 限定范围 | OCR 是文字识别，不是视觉排版检查；其实际可用性以本次能力和调用结果为准，`image` 失败不能证明没有 OCR |
 | 页面视觉核对 | 当前模型支持图片时查看预览 PNG | 没有图片能力时不能靠 OCR 宣称排版已检查；不擅自切换模型 |
 
 本部署的企业 profile 已禁用 LibreOffice Kit。即使历史对话提到 Kit CLI 或 WASM，也不重新探测它们，不把它们缺失视为当前转换链路故障。只在已配置 Office Python 路径实际执行失败时报告该路径的错误；不要因默认 Python 导入失败而安装第二套依赖。
@@ -82,9 +81,9 @@ PYTHON RESOURCE/scripts/company_ppt.py check --input WORK/report-v1.pptx --count
 
 ## 转换、视觉检查与交付
 
-通过当前已配置的 `office_document` 转换成 PDF；给它传工作区相对文件路径，不传共享 `/opt/...` 绝对路径或虚构附件 ID。若会话真实提供渲染工具，使用其实际契约；不要虚构 `render_document`、缺失 WASM 或不存在的 CLI。
+通过当前会话原生 `document_convert` 把新 PPTX 转成 PDF。源文件须位于本会话工作区。
 
-具体调用现有工具：`office_document({"operation":"convert","input":"report-v1.pptx","output":"report-v1.pdf"})`。两条路径以本次会话工作区为基准，输出必须不存在。转换成功后，运行已提供的 PDF 预览脚本：
+使用本次加载的 `document_convert` 参数声明，指定工作区内 PPTX 和 PDF 输出。转换成功后，运行 PDF 预览脚本。
 
 ```text
 /opt/office/venv/bin/python -I -B RESOURCE/scripts/preview_pdf.py --input WORK/report-v1.pdf --output-dir WORK/preview-v1

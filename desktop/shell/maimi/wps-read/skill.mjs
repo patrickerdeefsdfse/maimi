@@ -39,6 +39,6 @@ export function apply(ctx,{root,node,platform=process.platform}){
   const match=/^---\r?\nname: wps-read\r?\ndescription: ([^\r\n]+)\r?\n---\r?\n/u.exec(raw);
   if(!match)throw Error('WPS_SKILL_HEADER_INVALID');
   ctx.skills.register({name:'wps-read',description:match[1],source:'bundled',provider:'maimi-wps',
-    invocation:{modelInvocable:true,userInvocable:false},resourceBase:{kind:'directory',path:directory},
+    invocation:{modelInvocable:true,userInvocable:true},resourceBase:{kind:'directory',path:directory},
     content:raw.slice(match[0].length)+'\n\n## 本机调用位置\n\n'+JSON.stringify({node,reader:path.join(directory,'read-wps.mjs')})});
 }

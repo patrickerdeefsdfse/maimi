@@ -100,15 +100,16 @@ window.__ModuleLoader__.load({
   // Display aliases are not availability: only the current authenticated native
   // skill registry can populate these entries. Invocation stays the native
   // user slash-gesture path, preserving Office attachments and current model.
-  const nativeReviewNames={'patent-review':'知识产权与专利审核','onboarding-health-review':'入职体检材料核对'};
+  const nativeReviewNames=Object.create(null);
+  const retiredSkills=new Set(['company-employee-badges','employee-badges','employee-cards','enterprise-tools','patent-review','onboarding-health-review','drawing-cost-analysis','server-operations','logistics-query']);
   async function fetchNativeReviewCatalog(sessionId) {
     if(commandContext?.get('sessions')?.subagentAddress?.(sessionId)!==undefined)return [];
     const remote=commandContext?.get('remote');
     if(typeof remote?.skills?.list!=='function')throw Error('原生技能暂未加载，请稍后重试。');
     const value=await remote.skills.list({sessionId},AbortSignal.timeout(15000));
     if(value?.ok!==true||!Array.isArray(value.value?.skills))throw Error('原生技能暂未加载，请稍后重试。');
-    return value.value.skills.filter(row=>row&&/^[a-z0-9][a-z0-9-]{0,63}$/.test(row.name)&&typeof row.description==='string').map(row=>{
-      const label=(row.name==='company-employee-badges'?'工卡制作':nativeReviewNames[row.name])||(row.name==='company-ppt-template'?'公司模板 PPT':row.name);
+    return value.value.skills.filter(row=>row&&!retiredSkills.has(row.name)&&/^[a-z0-9][a-z0-9-]{0,63}$/.test(row.name)&&typeof row.description==='string').map(row=>{
+      const label=nativeReviewNames[row.name]||(row.name==='company-ppt-template'?'公司模板 PPT':row.name);
       nativeReviewNames[row.name]=label;
       return {plugin_key:row.name,name:label,description:row.description,nativeSkill:true};
     });
@@ -117,13 +118,12 @@ window.__ModuleLoader__.load({
   const withoutNativePrefix=draft=>nativeReviewPrefix(draft)?draft.replace(/^\/[a-z0-9][a-z0-9-]{0,63}[ \t]?/,''):draft;
   // The worker routes selected document projects at native message admission.
   // Choosing a skill remains a session-scoped selection, never an execution.
-  const workflowNames = { meeting: '会议文档', heatcost: '图纸成本分析', 'infrastructure-monitor': 'vmware', 'sales-orders': '销售订单', 'sales-order-approval': '销售订单审核' };
-  const isWorkflow = key => key==='employee-badges' || Object.hasOwn(workflowNames, key);
+  const workflowNames = { meeting: '会议文档', 'infrastructure-monitor': 'vmware', 'sales-orders': '销售订单', 'sales-order-approval': '销售订单审核' };
+  const isWorkflow = key => Object.hasOwn(workflowNames, key);
   // Native instructions and connector grants remain independent. Only the
   // authenticated UI can change a grant; a slash command alone cannot grant it.
   function nativeSkillConnectorSelection(name, enabled, ids) {
-    const next=ids.filter(key=>!(enabled&&isWorkflow(key)) && key!=='employee-badges');
-    if (enabled && name==='company-employee-badges') next.push('employee-badges');
+    const next=ids.filter(key=>!(enabled&&isWorkflow(key)) && !retiredSkills.has(key));
     return next;
   }
 // r48: one page / one authenticated Host, no localStorage or cross-account cache.
@@ -268,7 +268,7 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
   const skillName = plugin => workflowNames[plugin.plugin_key] || plugin.name;
   let commandContext, workspaceContext;
   const announce = () => listeners.forEach(fn => fn());
-  const errors = { 401: '登录已过期，请重新登录。', 403: '你尚未获得此插件的使用权限。', 409: '会话或任务状态已变化，草稿已保留，请重试。', 503: '服务暂时不可用，请保留消息后重试。' };
+  const errors = { 401: '登录已过期，请重新登录。', 403: '你尚未获得此插件的使用权限。', 409: '会话或任务状态已变化，草稿已保留，请重试。', 502: '工作区服务暂时没有响应，请稍后重试。', 503: '工作区正在恢复，请稍后重试。', 504: '工作区响应超时，请稍后查看结果。' };
   const confirmationMessages={dingtalk_cli_write_result_unknown:'操作结果尚未确认，请先到钉钉核对，避免重复操作。',connector_write_result_unknown_check_dingtalk:'操作结果尚未确认，请先到钉钉核对，避免重复操作。',dingtalk_cli_commands_changed:'钉钉工具或授权已变化，本次未执行，请刷新连接后重新发起。',connector_confirmation_consumed_or_expired:'此确认已处理或过期，请先核对钉钉中的结果。'};
   const projectErrors=(function createProjectErrorPolicy() {
   const messages = {
@@ -378,67 +378,6 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
   const cloudIntentKey = 'megmeet.explicit-cloud-open.v1';
   const buttonStyle = { border: '1px solid var(--dsw-alias-border-l2, #e1e5df)', borderRadius: 10, padding: '6px 10px', background: 'transparent', color: 'inherit', cursor: 'pointer', font: 'inherit' };
   const button = (label, props = {}) => h('button', { type: 'button', className: 'mm-soft-button', style: buttonStyle, ...props }, label);
-  const DingTalkCliPanel=(function createDingTalkCliPanel(React, { button, buttonStyle }) {
-  const { createElement: h, useState, useEffect, useRef } = React;
-  const prefix = '/__megmeet/enterprise/connectors/dingtalk/cli/';
-  const labels = { authorization_required: '待连接', authorizing: '等待授权', ready: '已连接', unavailable: '暂不可用' };
-  const safeAuthorization = value => {
-    try {
-      const url = new URL(value);
-      const official = (url.hostname === 'login.dingtalk.com' && !url.hash)
-        || (url.hostname === 'open-dev.dingtalk.com' && url.pathname === '/fe/old' && /^#\/personalAuthorization\?/.test(url.hash));
-      return url.protocol === 'https:' && official && !url.port && !url.username && !url.password ? url.href : null;
-    } catch { return null; }
-  };
-  const display = value => typeof value === 'string' ? value.replace(/[\x00-\x1f]/g, '').slice(0, 300) : '';
-  return function DingTalkCliPanel({ onChanged }) {
-    const [state, setState] = useState(null), [busy, setBusy] = useState(false), [error, setError] = useState('');
-    const alive = useRef(true), request = useRef(null), changed = useRef(onChanged), lastStatus = useRef(null);
-    changed.current = onChanged;
-    async function refresh(action = 'status') {
-      if (request.current) return;
-      const controller = new AbortController(); request.current = controller;
-      setError(''); if (action !== 'status') setBusy(true);
-      try {
-        const response = await fetch(prefix + action, { method: action === 'status' ? 'GET' : 'POST',
-          credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
-          ...(action === 'status' ? {} : { headers: { 'Content-Type': 'application/json' }, body: '{}' }) });
-        if (!response.ok) throw Error();
-        const data = await response.json();
-        if (action === 'disconnect') {
-          if (data.status !== 'disconnected') throw Error();
-          if (alive.current) { lastStatus.current='authorization_required';setState({ status: 'authorization_required' }); await changed.current?.(); }
-        } else {
-          if (data.provider !== 'dingtalk_workspace_cli' || !Object.hasOwn(labels, data.status)) throw Error();
-          if (alive.current) {
-            const becameReady=lastStatus.current!==data.status&&data.status==='ready';lastStatus.current=data.status;
-            setState({ status: data.status, status_message: display(data.status_message),
-                authorization_url: safeAuthorization(data.authorization_url),
-                expires_at: Number.isFinite(data.expires_at) ? data.expires_at : null,
-                capabilities: Array.isArray(data.capabilities) ? data.capabilities.slice(0, 30).map(item => display(item.label)).filter(Boolean) : [] });
-            if(becameReady)await changed.current?.();
-          }
-        }
-      } catch (e) { if (alive.current && !controller.signal.aborted) setError('连接状态暂时无法更新，请稍后重试。'); }
-      finally { if (request.current === controller) request.current = null; if (alive.current) setBusy(false); }
-    }
-    useEffect(() => { alive.current = true; void refresh(); return () => { alive.current = false; request.current?.abort(); }; }, []);
-    useEffect(() => { if (state?.status !== 'authorizing') return; const timer = setInterval(() => { void refresh(); }, 2000); return () => clearInterval(timer); }, [state?.status]);
-    return h('section', { 'data-megmeet-dingtalk-cli': '', 'aria-label': '我的钉钉连接' },
-      h('strong', null, '钉钉'), h('p', { role: 'status', style: { fontSize: 12, lineHeight: 1.6 } },
-        state ? labels[state.status] + ' · ' + (state.status_message || '通过钉钉官方授权连接本人账号。') : '正在检查连接…'),
-      error ? h('p', { role: 'alert' }, error) : null,
-      h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
-        state?.status === 'ready' ? button('断开我的连接', { disabled: busy, style: buttonStyle, onClick: () => void refresh('disconnect') }) :
-          button(state?.status === 'authorizing' ? '重新检查授权' : '连接钉钉', { disabled: busy, style: buttonStyle, onClick: () => void refresh(state?.status === 'authorizing' ? 'status' : 'login') }),
-        button('刷新状态', { disabled: busy, style: buttonStyle, onClick: () => void refresh() })),
-      state?.status === 'authorizing' && state.authorization_url ? h('a', { href: state.authorization_url, target: '_blank', rel: 'noopener noreferrer',
-        'data-megmeet-dingtalk-authorize': '', style: { display: 'inline-block', paddingTop: 12 },
-        onClick: event => { if (state.expires_at && Date.now() >= (state.expires_at < 1e12 ? state.expires_at * 1000 : state.expires_at)) { event.preventDefault(); setError('授权入口已过期，请重新连接。'); } } }, '打开钉钉完成授权') : null,
-      state?.status === 'ready' && state.capabilities?.length ? h('p', { style: { fontSize: 12 } }, '可用功能：' + state.capabilities.join('、')) : null,
-      h('p', { style: { fontSize: 11, opacity: .7, lineHeight: 1.6 } }, '仅连接本人授权的钉钉。发送消息、创建或修改内容时，会先在当前对话请你确认。'));
-  };
-})(React,{button,buttonStyle});
   const icon = (kind, size = 16) => h('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
     ...(kind === 'spark' ? ['M12 3l2.6 6.4L21 12l-6.4 2.6L12 21l-2.6-6.4L3 12l6.4-2.6L12 3'] : kind === 'check' ? ['M5 12l4 4L19 6'] : kind === 'arrow' ? ['M9 5l7 7-7 7'] : kind === 'search' ? ['M21 21l-5-5','M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0'] : ['M6 6l12 12','M18 6L6 18']).map((d, index) => h('path', { key: index, d })));
   const theme = `.mm-sidebar-wordmark-container{display:flex;align-items:center;flex:none;width:144px;height:24px;overflow:hidden}.mm-sidebar-wordmark{width:144px;height:auto;max-width:none;display:block}[data-sidebar-collapsed=true] .mm-sidebar-wordmark-container{width:32px;height:24px}[data-sidebar-collapsed=true] .mm-sidebar-wordmark{width:190px;height:auto;flex:none}.mm-soft-button{box-sizing:border-box;transition:background .15s,border-color .15s;line-height:1.4}.mm-soft-button:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover,#f1f4ef)}.mm-soft-button:focus-visible,.mm-skill-row:focus-visible,.mm-skill-search:focus-visible{outline:2px solid #40af9f;outline-offset:3px}.mm-soft-button:disabled{opacity:.5;cursor:default}.mm-skill-popover{font-family:inherit;font-size:13px;line-height:1.5;background:var(--dsw-alias-bg-base,#fffefb);color:var(--dsw-alias-label-primary,#273c38);border:1px solid var(--dsw-alias-border-l2,#e3e8e0);border-radius:18px;box-shadow:0 18px 58px #223b3020,0 2px 8px #223b3010}.mm-skill-search{box-sizing:border-box;width:100%;border:0;border-radius:11px;background:var(--dsw-alias-interactive-bg-hover,#f3f5ef);color:inherit;padding:9px 12px 9px 34px;font:inherit}.mm-skill-row{display:flex;gap:11px;align-items:flex-start;text-align:left;width:100%;border:0;border-radius:12px;background:transparent;color:inherit;padding:11px;cursor:pointer;font:inherit;transition:background .15s}.mm-skill-row:hover{background:var(--dsw-alias-interactive-bg-hover,#f1f5ef)}.mm-skill-row[aria-pressed=true]{background:color-mix(in srgb,#40af9f 12%,transparent)}.mm-skill-icon{display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:10px;background:color-mix(in srgb,#40af9f 11%,transparent);color:#339c8d}.mm-skill-muted{color:var(--dsw-alias-label-tertiary,#70817a);font-size:12px;line-height:1.55}.mm-skill-badge{font-size:10px;white-space:nowrap;padding:2px 6px;border-radius:6px;background:var(--dsw-alias-interactive-bg-hover,#f1f4ef);color:var(--dsw-alias-label-tertiary,#70817a)}.mm-skill-detail{background:var(--dsw-alias-interactive-bg-hover,#f4f6f0);border-radius:12px;margin:4px 0 8px;padding:12px}.mm-skill-check{display:flex;gap:7px;align-items:center;margin:5px 0}.mm-skill-check[data-ready=true]{color:#318575}.mm-skill-chip{display:inline-flex;align-items:center;gap:5px;border-radius:99px;background:color-mix(in srgb,#40af9f 12%,transparent);color:var(--dsw-alias-label-primary,#315c52);padding:3px 4px 3px 10px;font-size:11px}.mm-skill-chip button{display:grid;place-items:center;border:0;background:transparent;color:inherit;border-radius:50%;width:22px;height:22px;cursor:pointer}.mm-skill-launcher{max-width:100%;position:relative;display:flex;flex-wrap:wrap;gap:5px;align-items:center}.mm-skill-launcher>button:first-of-type{display:inline-flex;align-items:center;gap:6px;border-color:transparent;color:var(--dsw-alias-label-primary-dimmed,#63746c);border-radius:99px;padding:6px 9px}.mm-skill-launcher>button[aria-expanded=true]{background:color-mix(in srgb,#40af9f 12%,transparent);color:#2a887b}@media(max-width:700px){.mm-skill-popover{border-radius:16px}}@media(prefers-reduced-motion:reduce){.mm-soft-button,.mm-skill-row{transition:none}}`;
@@ -643,13 +582,7 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
 
   // Keep personal connector management available outside the name-only picker.
   // The original panel retains its authenticated routes and authorization URL validation.
-  function DingTalkConnectionSettings() {
-    return h('div', { 'data-megmeet-dingtalk-settings': '', style: { padding: 20 } },
-      h(DingTalkCliPanel, { onChanged: () => { skillState.clear(); } }));
-  }
-  ctx.slots.inject('settings.section', () => ctx.slots.register({
-    name: 'settings.section', id: 'megmeet-dingtalk-connection', order: 35, label: () => '钉钉连接'
-  }, DingTalkConnectionSettings));
+
 
   const dockStyle={boxSizing:'border-box',width:'calc(100% - var(--dsh-composer-side-clearance, 24px) - var(--dsh-composer-side-clearance, 24px))',maxWidth:'var(--dsh-composer-card-max-width, 780px)',margin:'0 auto',background:'var(--dsw-alias-bg-base, Canvas)',color:'var(--dsw-alias-label-primary, CanvasText)'};
   function previewFields(preview){
@@ -955,6 +888,28 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
       document.removeEventListener('keydown',interact,true);
     };
   }
+  function useWorkbenchInput(id){
+    useEffect(()=>{
+      if(!id||!document.documentElement.hasAttribute('data-maimi-web'))return;
+      const root=document.documentElement;
+      let stopped=false,depth=0,timer=null;
+      const clear=()=>{depth=0;root.removeAttribute('data-maimi-dragging');};
+      const containsFiles=e=>Array.from(e.dataTransfer?.types||[]).includes('Files');
+      const enter=e=>{if(containsFiles(e)){depth++;root.setAttribute('data-maimi-dragging','');}};
+      const leave=()=>{if(--depth<=0)clear();};
+      const stop=()=>{stopped=true;clearTimeout(timer);observer.disconnect();};
+      const focus=()=>{
+        if(stopped||document.hidden||document.activeElement!==document.body||!matchMedia('(pointer: fine)').matches)return;
+        const input=document.querySelector('[data-composer-seat] [data-composer-input][role="textbox"][contenteditable="true"]');
+        if(input?.getClientRects().length&&!input.closest('[inert],[aria-disabled="true"],[hidden]')){input.focus({preventScroll:true});stop();}
+      };
+      const observer=new MutationObserver(focus);observer.observe(document.body,{childList:true,subtree:true});
+      timer=setTimeout(()=>{stop();observer.disconnect();},10000);focus();
+      const events=[['dragenter',enter],['dragleave',leave],['drop',clear],['dragend',clear],['blur',clear],['pointerdown',stop],['keydown',stop]];
+      for(const [type,fn] of events)window.addEventListener(type,fn,true);
+      return ()=>{observer.disconnect();stop();clear();for(const [type,fn] of events)window.removeEventListener(type,fn,true);};
+    },[id]);
+  }
   function Launcher({ useSession, useInput, sessionId }) {
     const trigger=useRef(null),[open,setOpen]=useState(false),[error,setError]=useState('');
     observe();
@@ -965,6 +920,7 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
       void loadSkillCatalog(id).catch(()=>{});
       return startSelectionPolling(id);
     },[id]);
+    useWorkbenchInput(id);
     const toolBusy=skillState.pending.get(id)==='saving';
     const toolIds=(toolStates.get(id)?.selected||[]).filter(key=>key!=='web-search');
     const nativeSelected=nativeReviewPrefix(input?.draft);
@@ -1149,7 +1105,15 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
   }
   function AccountActions({ wide = true }) {
     const [web, setWeb] = useState(false), [open, setOpen] = useState(false), [state, setState] = useState({ status: 'ready', busy: false }), [error, setError] = useState('');
-    const root = useRef(null), trigger = useRef(null), menu = useRef(null);
+    const root = useRef(null), trigger = useRef(null), menu = useRef(null), downloadDialog=useRef(null);
+    const [navigation,setNavigation]=useState(null);
+    useEffect(()=>{
+      if(!web)return;
+      const abort=new AbortController();
+      fetch('/v1/personal-cloud/web/navigation',{credentials:'same-origin',cache:'no-store',signal:abort.signal})
+        .then(response=>response.ok?response.json():null).then(value=>{if(!abort.signal.aborted)setNavigation(value);}).catch(()=>{});
+      return ()=>abort.abort();
+    },[web]);
     const floating = useFloating(trigger, menu, open, 212);
     useEffect(() => {
       let alive = true;
@@ -1169,15 +1133,24 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
       return () => { window.removeEventListener('keydown', close); window.removeEventListener('pointerdown', close); };
     }, [open]);
     if (!web) return null;
-    const label = '个人云端';
+    const label = '个人云端',file=navigation?.windows;
+    const actions=[['plugin_admin','/maimi/plugins/','企业插件管理'],['cluster_monitor','/maimi/monitor/','运行监控']];
+    const downloadLabel=['Windows x64',file?.version,Number.isFinite(file?.bytes)?(file.bytes/1048576).toFixed(1)+' MiB':''].filter(Boolean).join(' · ');
     return h('div', { ref: root, 'data-megmeet-web-account': '', style: { position: 'relative', width: '100%', minWidth: 0, padding: '2px 0' } },
+      button(wide?'下载 Windows 版':'↓',{className:'mm-client-download','aria-label':'下载 Windows 版',title:'下载 Windows 版',
+        onClick:()=>downloadDialog.current?.showModal()}),
+      createPortal(h('dialog',{ref:downloadDialog,className:'mm-download-dialog','aria-label':'下载 Windows 客户端'},
+        h('h2',null,'下载 Windows 客户端'),h('p',null,downloadLabel),h('p',null,'可通过本机已授权的 WPS 只读打开公司加密文档。'),
+        h('div',null,h('a',{href:file?.url||'/maimi/download',target:'_blank',rel:'noopener noreferrer'},'获取安装包'),
+          h('button',{type:'button',onClick:()=>downloadDialog.current.close()},'关闭'))),document.body),
       button(h(React.Fragment, null, h('span', { 'aria-hidden': true, style: { width: 7, height: 7, borderRadius: '50%', background: state.status === 'ready' ? '#40af9f' : '#ad9870', flex: 'none' } }), wide ? h('span', null, label) : null),
         { ref: trigger, onClick: () => setOpen(value => !value), 'aria-label': '云端账号与退出', 'aria-haspopup': 'menu', 'aria-expanded': open, title: label,
           style: { ...buttonStyle, border: 0, borderRadius: 12, display: 'flex', alignItems: 'center', gap: 9, width: wide ? '100%' : 36, height: 36, padding: wide ? '7px 12px' : 0, justifyContent: wide ? 'flex-start' : 'center', color: 'var(--dsw-alias-label-secondary,#69796f)', textAlign: 'left' } }),
       open ? createPortal(h('div', { ref: menu, role: 'menu', 'aria-label': '云端账号', className: 'mm-skill-popover', style: { ...floating, overflowY: 'auto', padding: 7, zIndex: 90 } },
         h('div', { className: 'mm-skill-muted', style: { padding: '7px 9px 10px', borderBottom: '1px solid var(--dsw-alias-border-l2,#e3e8e0)', marginBottom: 4 } }, state.busy ? '模型正在处理任务' : '网页版 · 个人云端'),
         ['idle_released','refresh_waiting','recovery_failed','transport_unavailable','queue_expired','queue_cancel_unconfirmed','queue_cancelled','released'].includes(state.status) ? h('button', { role: 'menuitem', className: 'mm-skill-row', onClick: () => globalThis.__MEGMEET_WEB_SESSION__?.resume() }, '重新连接工作区') : null,
-        h('a', { href: '/maimi/', role: 'menuitem', className: 'mm-skill-row', style: { boxSizing: 'border-box', textDecoration: 'none' } }, '返回平台首页'),
+        ...actions.filter(([key])=>navigation?.capabilities?.[key]===true).map(([key,href,title])=>
+          h('a',{key,href,role:'menuitem',target:'_blank',rel:'noopener noreferrer',className:'mm-skill-row',style:{textDecoration:'none'}},title+' ↗')),
         h('button', { role: 'menuitem', className: 'mm-skill-row', disabled: state.status === 'signing_out', onClick: async () => {
           setError('');
           try { if (!globalThis.__MEGMEET_WEB_SESSION__) throw Error(); await globalThis.__MEGMEET_WEB_SESSION__.logout(); }
@@ -1186,6 +1159,35 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
         error ? h('p', { role: 'alert', className: 'mm-skill-muted', style: { margin: '4px 9px 8px' } }, error) : null), document.body) : null);
   }
 
+  function WorkbenchHistory({wide=true}){
+    const [opened,show]=useState(false),[query,search]=useState(''),[snapshot,update]=useState(null);
+    useEffect(()=>{
+      if(!opened)return;
+      const store=commandContext?.get('sessions')?.list;
+      if(!store)return;
+      const sync=()=>update(store.getSnapshot());sync();
+      return store.subscribe(sync);
+    },[opened]);
+    if(!wide||!document.documentElement.hasAttribute('data-maimi-web'))return null;
+    const day=new Date();day.setHours(0,0,0,0);
+    const week=new Date(day);week.setDate(week.getDate()-6);
+    const groups=[[],[],[]], needle=query.trim().toLocaleLowerCase();
+    const candidates=(snapshot?.ids||[]).map(id=>snapshot.byId?.[id])
+      .filter(row=>row&&!row.blank&&row.origin!=='subagent'&&row.origin!=='side');
+    for(const row of candidates.sort((a,b)=>b.updatedAt-a.updatedAt)){
+      const title=row.title?.trim()||'未命名对话';
+      if(needle&&!title.toLocaleLowerCase().includes(needle))continue;
+      groups[row.updatedAt>=day.getTime()?0:row.updatedAt>=week.getTime()?1:2].push({id:row.id,title});
+    }
+    return h('details',{className:'mm-history',open:opened,onToggle:e=>show(e.currentTarget.open)},
+      h('summary',null,'查找历史对话'),opened?h(React.Fragment,null,
+        h('input',{type:'search','aria-label':'按对话标题筛选',placeholder:'搜索对话标题',value:query,onChange:e=>search(e.target.value)}),
+        h('div',{className:'mm-history-rows'},...groups.map((rows,i)=>rows.length?h('section',{key:i},
+          h('strong',null,['今天','近 7 天','更早'][i]),...rows.slice(0,100).map(row=>h('button',{key:row.id,type:'button',title:row.title,
+            onClick:()=>workspaceContext?.get('uiWorkspace')?.openSession(row.id)},row.title)),
+          rows.length>100?h('small',null,'可继续输入关键词缩小范围。'):null):null),
+          !groups.some(rows=>rows.length)?h('small',null,snapshot?.phase==='ready'?'没有匹配的对话。':'正在读取会话…'):null)):null);
+  }
   function DesktopUpdates({wide=true}) {
     const [error,setError]=useState('');
     if(typeof globalThis.megmeetDesktop?.openUpdates!=='function')return null;
@@ -1193,6 +1195,7 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
       button(wide?'软件更新':'↥',{title:'软件更新','aria-label':'软件更新',onClick:async()=>{setError('');try{await globalThis.megmeetDesktop.openUpdates();}catch{setError('暂时无法打开更新窗口，请稍后重试。');}},style:{...buttonStyle,border:0,borderRadius:12,display:'flex',alignItems:'center',height:36,width:wide?'100%':36,padding:wide?'7px 12px':0,justifyContent:wide?'flex-start':'center',color:'var(--dsw-alias-label-secondary,#69796f)'}}),
       error?h('p',{role:'alert',className:'mm-skill-muted',style:{padding:'0 12px'}},error):null);
   }
+  ctx.slots.inject('sidebar.workspaces.pinned', () => ctx.slots.register({name:'sidebar.workspaces.pinned',id:'megmeet-history-search',order:90},WorkbenchHistory));
   ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({ name: 'sidebar.footer.action', id: 'megmeet-desktop-updates', order: 1 }, DesktopUpdates));
   ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({ name: 'sidebar.footer.action', id: 'megmeet-web-account', order: 0 }, AccountActions));
   ctx.slots.inject('sidebar.workspaces.pinned', () => ctx.slots.register({ name: 'sidebar.workspaces.pinned', id: 'megmeet-personal-cloud' }, PinnedWorkspace));
@@ -1538,7 +1541,7 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
       const description=quote&&field==='unit_price'?(quoteHints[quote.status]+(quoted&&quote.price_basis==='unknown'?' 历史价的含税口径待核对。':'')):[recheck?'更换客户后将重新核对料号和价格。':'',modified?'保存前：'+(base||'空'):'',rule?((rule.previous!=null?'原值：'+plain(rule.previous)+'。':'')+plain(rule.reason||'按业务规则填入')):'',
         observation?'原识别：'+text(observation,300):'',...issue.map(x=>text(x.message,260))].filter(Boolean).join(' ');
       const name=(row?'第 '+(displayIndex+1)+' 行 ':'')+label;
-      const props={'aria-label':name,'aria-required':required,value,disabled:inactive,onChange:e=>{
+      const props={'aria-label':name,'aria-required':required,'aria-invalid':flag==='待补'||flag==='待核','data-mm-review':flag,value,disabled:inactive,onChange:e=>{
         const inputValue=e.target.value;
         if(field==='price_basis'&&quoted&&quote.price_basis==='unknown'){
           const itemKey=row.key+'.item_code';
@@ -1669,7 +1672,13 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
       h('div',{style:{display:'flex',gap:8,alignItems:'center',marginTop:7}},!readOnly?btn('添加明细行',add,inactive||layout.length>=500):null,
         layout.length>12?h(React.Fragment,null,btn('上一页',()=>setPage(pageIndex-1),!pageIndex),
           h('span',{style:tone},(pageIndex+1)+' / '+Math.ceil(layout.length/12)),btn('下一页',()=>setPage(pageIndex+1),pageIndex>=Math.ceil(layout.length/12)-1)):null),
-      h('div',{style:{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',margin:'12px 0 4px'}},
+      h('div',{className:'mm-order-actions',style:{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',margin:'12px 0 4px'}},
+        !readOnly?h('button',{type:'button',className:'mm-issue-jump',onClick:event=>{
+          const form=event.currentTarget.closest('[data-megmeet-sales-editor]');
+          const field=form.querySelector('[data-mm-review="待补"],[data-mm-review="待核"]');
+          if(field){const details=field.closest('details');if(details)details.open=true;field.focus();field.scrollIntoView({block:'center'});}
+          else setNotice('本页显示的字段已核对完成。');
+        }},'定位本页待核项'):null,
         !readOnly&&canConfirm?btn(customerChanged?'更新客户并重新核对':dirty?'保存更改并建单':'确认建单',customerChanged?save:confirmOrder,inactive,true):null,
         !readOnly&&!canConfirm?btn('保存更正',save,inactive||!dirty,true):null,
         !readOnly&&dirty?btn('撤销本次修改',()=>{setLayout(lines.map((_,i)=>({key:'s'+i,source:i})));setChanges({});setNotice('');},inactive):null,

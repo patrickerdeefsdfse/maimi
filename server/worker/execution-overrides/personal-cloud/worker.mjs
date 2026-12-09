@@ -23,7 +23,6 @@ import { TaskTickets } from './task-tickets.mjs';
 import {createSearchHost} from './search-host.mjs';
 import { NativeCancelFence } from './native-cancel-fence.mjs';
 import { NativeRequestReceipts } from './native-request-receipt.mjs';
-import { createCloudOfficeBridge } from './office-bridge.mjs';
 import { createCloudWebBridge } from './web-bridge.mjs';
 import { IdleController, holdIdleRequest } from './idle-control.mjs';
 import {createWorkspaceHealth} from './workspace-health.mjs';
@@ -61,7 +60,6 @@ function readProjectHistoryQuery(params,action){
 }
 // END R27 HISTORY QUERY
 
-import { extractDrawingFields } from '/opt/dsh/toolkit/drawing-extraction.mjs';
 import * as yaml from '/opt/dsh/node_modules/yaml/dist/index.js';
 import { prepareManagedProfile } from './managed-profile.mjs';
 import { prepareCommunityProfile } from './community-profile.mjs';
@@ -125,8 +123,7 @@ await writeFile('/state/profile.json',JSON.stringify([
  {id:'web-search-deepseek',disabled:true},
  {id:'web',config:{searchProvider:'megmeet-gateway',fetchProvider:'megmeet-gateway'}},
  {insert:[{id:'megmeet-selected-connectors',name:'file:///opt/dsh/toolkit/adapter/index.mjs',config:{endpoint:'http://127.0.0.1:3086/__megmeet/tool-execute',token:routeToken}}]},
- {insert:[{id:'megmeet-office',name:'file:///opt/dsh/office-adapter/index.mjs',config:{
-   endpoint:'http://127.0.0.1:3086/__megmeet/office',token:routeToken,timeoutMs:240000}}]}
+
 ]),{mode:0o600});
 // The native loader otherwise copies its library into /tmp, which is
 // deliberately noexec in employee Hosts. Load the immutable image binary.
@@ -280,7 +277,7 @@ async function revokeTask(task) {
  task.cancelling=(async()=>{
   toolkit?.cancelSession(task.sessionId,{clientKey:task.lease});
   await projectBridge?.revokeTask(task);
-  await officeBridge.stop(task);webBridge.stop(task);
+  webBridge.stop(task);
   for(const [connection,owner] of modelConnections)if(owner===task)connection.destroy();
   // An authenticated cancellation can arrive while image admission is still
   // awaiting its first provider capability response, before native prompt
@@ -331,9 +328,6 @@ toolkit=createToolkit({projects:projectBridge,
  }
 });
 async function readJson(req,max=512*1024){const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>max)throw Error('request too large');chunks.push(chunk)}return chunks.length?JSON.parse(Buffer.concat(chunks).toString('utf8')):{};}
-const officeBridge=createCloudOfficeBridge({token:routeToken,
- base:new URL('/internal/personal-cloud/office',modelBase).href,
- current:session=>authority.get(session),validate:validateTask,consume:(token,purpose)=>tickets.consume(token,'tool',purpose)});
 const webBridge=createCloudWebBridge({token:routeToken,current:session=>authority.get(session),validate:validateTask,toolkit,consume:(token,purpose)=>tickets.consume(token,'tool',purpose)});
 const searchHost=createSearchHost({consumeToolTicket:(token,purpose)=>tickets.consume(token,'tool',purpose),resolveScope:scope=>authority.resolveScope(scope),validateTask,routeToken,modelBase});
 projectRouter=createProjectRouter({
@@ -341,11 +335,7 @@ projectRouter=createProjectRouter({
  currentStep:(session,context)=>projectBridge.read('current-step',session,context),
  execute:(body,context)=>toolkit.execute(body,context),
  results:(session,context)=>projectBridge.read('results',session,context),
- extractDrawing:async(prepared,context)=>{
-  const pages=await projectBridge.read('drawing-pages',context.task.sessionId,{clientKey:context.task.lease,signal:context.signal},
-    {attachment_ids:prepared.drawing?.pages?.map(page=>page.attachment_id)});
-  return extractDrawingFields({...pages,text_pages:prepared.drawing?.text_pages},{...context,endpoint:modelBase+'/chat/completions',validate:validateTask});
- }
+
 });
 const modelServer=http.createServer(async(req,res)=>{
  let admission,modelHold,modelBody=null,projectStreamStarted=false;
@@ -402,7 +392,6 @@ const modelServer=http.createServer(async(req,res)=>{
   }
   if(req.url.startsWith('/__megmeet/search/')){await searchHost.handle(req,res);return;}
   if(req.url.startsWith('/__megmeet/web')){await webBridge.handle(req,res);return;}
-  if(req.url.startsWith('/__megmeet/office')){await officeBridge.handle(req,res);return;}
   if(req.method==='POST'&&req.url==='/__megmeet/tool-execute'){
    const grant=tickets.consume(String(req.headers.authorization||'').replace(/^Bearer /,''),'tool','connector');
    res.once('close',grant.finish);req.once('aborted',grant.finish);
@@ -497,7 +486,7 @@ const taskTimer=setInterval(async()=>{
  finally{checking=false;}
 },5000);
 taskTimer.unref();
-child.once('exit',()=>{clearInterval(taskTimer);modelServer.close();officeBridge.stop();webBridge.stop();void toolkit.close()});
+child.once('exit',()=>{clearInterval(taskTimer);modelServer.close();webBridge.stop();void toolkit.close()});
 async function updateCatalog(req,res){
  res.setHeader('Content-Type','application/json');res.setHeader('Cache-Control','no-store');
  if(req.method!=='POST'){res.writeHead(405);res.end(JSON.stringify({detail:'method_not_allowed'}));return;}

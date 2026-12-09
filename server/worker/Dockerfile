@@ -19,7 +19,7 @@ RUN --network=none --mount=type=bind,source=alpha4/stage-legacy-reader.py,target
 
 FROM ${EXECUTION_RUNTIME_IMAGE} AS execution
 USER 0
-RUN rm -rf /opt/dsh/node_modules /opt/dsh/plugins/managed/context /opt/dsh/plugins/managed/files /opt/dsh/plugins/managed/r73/context /opt/dsh/plugins/managed/r73/files
+RUN rm -rf /opt/dsh/review-skills /opt/dsh/employee-badges /opt/dsh/office-adapter /opt/dsh/toolkit/badge-task.mjs /opt/dsh/toolkit/drawing-extraction.mjs /opt/personal-cloud/office-bridge.mjs /opt/dsh/node_modules /opt/dsh/plugins/managed/context /opt/dsh/plugins/managed/files /opt/dsh/plugins/managed/r73/context /opt/dsh/plugins/managed/r73/files
 COPY --from=alpha-native --chown=0:0 /tmp/alpha/overlay/opt/ /opt/
 COPY --from=alpha-reader --chown=0:0 /tmp/maimi-reader /opt/dsh/compat-document-reader
 COPY --chown=0:0 personal-cloud/execution-agent.mjs execution-overrides/personal-cloud/worker.mjs /opt/personal-cloud/
@@ -27,18 +27,19 @@ COPY --chown=0:0 execution-overrides/dsh/toolkit/session-tools.mjs /opt/dsh/tool
 RUN --network=none --mount=type=bind,source=.,target=/build-src,readonly python3 -IB /build-src/alpha4/verify-role-files.py execution
 RUN --network=none --mount=type=tmpfs,target=/tmp --mount=type=tmpfs,target=/workspace \
     --mount=type=bind,source=alpha4/execution-fixture.mjs,target=/execution-fixture.mjs,readonly \
+    --mount=type=bind,source=alpha4/enterprise-discovery-check.mjs,target=/enterprise-discovery.mjs,readonly \
     chown 1000:1000 /workspace && chmod 1777 /tmp && \
+    setpriv --reuid=1000 --regid=1000 --clear-groups node /enterprise-discovery.mjs && \
     setpriv --reuid=1000 --regid=1000 --clear-groups node /execution-fixture.mjs
 USER 1000:1000
 
 FROM ${CHAT_RUNTIME_IMAGE} AS alpha-chat-base
 USER 0
-RUN rm -rf /opt/dsh/node_modules /opt/maimi-node-cache /opt/dsh/plugins/managed/context /opt/dsh/plugins/managed/files /opt/dsh/plugins/managed/r73/context /opt/dsh/plugins/managed/r73/files
+RUN rm -rf /opt/dsh/review-skills /opt/dsh/employee-badges /opt/dsh/office-adapter /opt/dsh/toolkit/badge-task.mjs /opt/dsh/toolkit/drawing-extraction.mjs /opt/personal-cloud/office-bridge.mjs /opt/dsh/node_modules /opt/maimi-node-cache /opt/dsh/plugins/managed/context /opt/dsh/plugins/managed/files /opt/dsh/plugins/managed/r73/context /opt/dsh/plugins/managed/r73/files
 COPY --from=alpha-native --chown=0:0 /tmp/alpha/overlay/opt/ /opt/
 COPY --chown=0:0 personal-cloud/worker.mjs /opt/personal-cloud/worker.mjs
 COPY --chown=0:0 personal-cloud/startup-listener.mjs personal-cloud/startup-catalog.mjs personal-cloud/native-task-context.mjs personal-cloud/native-model-scope.mjs /opt/personal-cloud/
 COPY --chown=0:0 dsh/toolkit/session-tools.mjs /opt/dsh/toolkit/session-tools.mjs
-COPY --chown=0:0 dsh/office-adapter/preview-converter.mjs /opt/dsh/office-adapter/preview-converter.mjs
 RUN --network=none --mount=type=bind,source=.,target=/build-src,readonly \
     python3 -IB /build-src/alpha4/verify-role-files.py chat && \
     node /build-src/alpha4/configure-web-presets.mjs /opt/dsh && \
@@ -50,7 +51,9 @@ USER 0
 RUN install -d -m 0755 -o 1000 -g 1000 /opt/maimi-node-cache
 RUN --network=none --mount=type=tmpfs,target=/tmp --mount=type=tmpfs,target=/state --mount=type=tmpfs,target=/workspace \
     --mount=type=bind,source=alpha4/host-fixture.mjs,target=/build-fixture.mjs,readonly \
+    --mount=type=bind,source=alpha4/enterprise-discovery-check.mjs,target=/enterprise-discovery.mjs,readonly \
     chown 1000:1000 /state /workspace && chmod 1777 /tmp && \
+    setpriv --reuid=1000 --regid=1000 --clear-groups node /enterprise-discovery.mjs && \
     setpriv --reuid=1000 --regid=1000 --clear-groups node /build-fixture.mjs && \
     test -n "$(find /opt/maimi-node-cache -type f -print -quit)"
 RUN chmod -R a+rX /opt/maimi-node-cache

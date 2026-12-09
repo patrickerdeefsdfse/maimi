@@ -11,7 +11,7 @@ ROLE_FILES = {
         "personal-cloud/startup-listener.mjs": "personal-cloud/startup-listener.mjs",
         "personal-cloud/native-model-scope.mjs": "personal-cloud/native-model-scope.mjs",
         "personal-cloud/native-task-context.mjs": "personal-cloud/native-task-context.mjs",
-        "dsh/office-adapter/preview-converter.mjs": "dsh/office-adapter/preview-converter.mjs",
+        "personal-cloud/office-kit-bridge.mjs": "personal-cloud/office-kit-bridge.mjs",
         "dsh/toolkit/session-tools.mjs": "dsh/toolkit/session-tools.mjs",
     },
     "execution": {

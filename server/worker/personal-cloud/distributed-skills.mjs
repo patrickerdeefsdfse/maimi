@@ -35,12 +35,14 @@ export function registerGuardedProvider(registry, provider, config) {
         let allowed;
         try { allowed=await permitted(options.signal); }
         catch { control.signal.throwIfAborted(); options.signal?.throwIfAborted(); return {candidates:[],complete:false}; }
-        const rows=await original.list(options);
+        const observation=await original.list(options);
+        const rows=Array.isArray(observation) ? observation : observation.candidates;
         return {candidates:rows.filter(row=>allowed.has(row.name)),complete:false};
       },
       async get(candidate,options={}) {
         if (!(await permitted(options.signal)).has(candidate.name)) throw Error('CONFIDENTIAL_OR_UNAUTHORIZED_SKILL');
         const result=await original.get(candidate,options);
+        if (result===undefined) return undefined;
         if (candidate.name!==result.name || !(await permitted(options.signal)).has(result.name)) throw Error('CONFIDENTIAL_OR_UNAUTHORIZED_SKILL');
         return result;
       },
@@ -140,11 +142,11 @@ export async function apply(ctx, config) {
   });
   if (config.manageBundledSkills) {
     const scoped={skills:{registerProvider:provider=>registerGuardedProvider(ctx.skills,provider,config)}};
-    const plugins=await Promise.all([
+    const [enterprise,ppt]=await Promise.all([
       import('file:///opt/dsh/toolkit/enterprise-task-skills.mjs'),
-      import('file:///opt/dsh/review-skills/index.mjs'),
       import('file:///opt/dsh/company-ppt-template/index.mjs'),
     ]);
-    for (const plugin of plugins) await plugin.apply(scoped);
+    registerGuardedProvider(ctx.skills,control=>enterprise.createEnterpriseSkillProvider(ctx,control),config);
+    await ppt.apply(scoped);
   }
 }

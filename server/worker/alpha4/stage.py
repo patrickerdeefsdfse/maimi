@@ -37,6 +37,15 @@ for relative in (
     "dsh/plugins/managed/r73/package.json",
     "dsh/plugins/managed/r73/policy.mjs",
     "dsh/plugins/managed/r73/genui/package.json",
+    "dsh/toolkit/adapter/index.mjs",
+    "dsh/toolkit/adapter/project-tool-request.mjs",
+    "dsh/toolkit/project-routing.mjs",
+    "dsh/toolkit/project-bridge.mjs",
+    "dsh/toolkit/enterprise-task-skills.mjs",
+    "dsh/company-ppt-template/index.mjs",
+    "dsh/company-ppt-template/skills/company-ppt-template/SKILL.md",
+    "dsh/company-ppt-template/skills/company-ppt-template/references/template-guide.md",
+    "personal-cloud/distributed-skills.mjs",
     "personal-cloud/company-workspace-controller.mjs",
     "personal-cloud/enterprise-profile.mjs",
     "personal-cloud/managed-profile.mjs",
@@ -50,6 +59,8 @@ for relative in (
     target = overlay / relative
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source / relative, target)
+
+shutil.copytree(source / "dsh/toolkit/skills", install / "toolkit/skills")
 
 official = dependencies / "@deepseek-ai"
 shutil.copyfile(
