@@ -1,0 +1,12 @@
+*
+!Dockerfile
+!requirements-linux.lock.txt
+!app
+!app/**
+!maimi_projects
+!maimi_projects/**
+!migrations
+!migrations/**
+**/__pycache__/
+**/*.pyc
+**/.env*
