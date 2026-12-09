@@ -1,5 +1,5 @@
 {
-  "snapshot_date": "2026-12-08",
+  "snapshot_date": "2026-12-09",
   "hash_algorithm": "sha256",
   "files": [
     {
@@ -11,6 +11,14 @@
       "sha256": "9498ec675b739c43e5b04915b8eaced3f1c54daeda71fc395fc7822382402d69"
     },
     {
+      "path": "deploy/entry/haproxy.cfg.in",
+      "sha256": "c8096b06439b39e1c3c959ff75fed5a05e59bd98930570f97f59579bf1f04d61"
+    },
+    {
+      "path": "deploy/entry/maimi-web-entry-direct.service.in",
+      "sha256": "a4377a9cc029eaf71287515bf91ef3969063e1bb6cec94eb677f5a896ffc81e8"
+    },
+    {
       "path": "deploy/kubernetes/chat-retention-node-health.json",
       "sha256": "c145df4159afb2e3f43f9ff0f5d68ded385148e3e5287e36cc661e4eb2e00ece"
     },
@@ -19,8 +27,104 @@
       "sha256": "679542660415f58e80149703b8089b1f1fe83ed5f1f0c48d56d78af969bf4392"
     },
     {
+      "path": "deploy/kubernetes/office-concurrency.patch.json",
+      "sha256": "6c8fef0bf840c781ad8fb1a1abd7cdb3339b2d14c5974fea23330ae8dbacb296"
+    },
+    {
+      "path": "deploy/kubernetes/storage-probes.patch.json",
+      "sha256": "93aaba6d6ccc0eaced8464139e4bed2dd268bf0afeec3892e384d956c71fd6bc"
+    },
+    {
+      "path": "deploy/kubernetes/storage-watch-role.json.in",
+      "sha256": "4cf6110cf47d9219586e846e6771188a6452875b3f5ed80e1cf0b7d763674b03"
+    },
+    {
       "path": "deploy/kubernetes/unmounted_configmap_volumes.py",
       "sha256": "c313e7aa21f29ec99f6c967c17f34e4c7469d48a1e1f2c39e76df0528cdd4606"
+    },
+    {
+      "path": "deploy/maintenance/90-maimi-db.conf",
+      "sha256": "ca2128cd6e5972672c88aced80038344babb4504905f93318d3f25d4f61263d6"
+    },
+    {
+      "path": "deploy/maintenance/README.md",
+      "sha256": "4a7de498f6f3a57d30aa487b7b1cf684097ce3cd1ea06c8802a1b2455a2a6aca"
+    },
+    {
+      "path": "deploy/maintenance/history-limit.patch.json",
+      "sha256": "5c942ee9a168e6d9b250600922401f9b4a6f28a348620a01912ea81dc6aa9bb6"
+    },
+    {
+      "path": "deploy/maintenance/images.py",
+      "sha256": "1be78a63bade2ab6150f54e647a40564cd83e3e94e0e7c8677ac77e29a7497f6",
+      "matches_reference_bytes": true,
+      "comparison_date": "2026-12-09"
+    },
+    {
+      "path": "deploy/maintenance/install_monitor.py",
+      "sha256": "976244c1c68490dd9a5b23a311041b89f5261b59b38593fda4fb4871c8032845"
+    },
+    {
+      "path": "deploy/maintenance/maimi-limits.conf",
+      "sha256": "c580a4cfa436e36e960da975c40180bd1bd78964c4a5fcdfd774545bd652d967"
+    },
+    {
+      "path": "deploy/maintenance/maimi-syslog",
+      "sha256": "ff28d790c27c7474318c3f68d612e9083c5f553bc1f7dc19c4e847db2267f81f"
+    },
+    {
+      "path": "deploy/maintenance/maimi-unused-images.service.in",
+      "sha256": "b429da044dce87ab5850e4799f23db2b480a0416f2defd32721d05fa6d9cf324"
+    },
+    {
+      "path": "deploy/maintenance/maimi-unused-images.timer",
+      "sha256": "787db163ca6143d45a9209264723c19e7039993ad761c42e4282844c68208542"
+    },
+    {
+      "path": "deploy/maintenance/maimi_ops_health.py",
+      "sha256": "ed2c7816b1f39fe7cdd40668bc72d49af03bace956c40226abeeb965f6304ace",
+      "matches_reference_bytes": true,
+      "comparison_date": "2026-12-09"
+    },
+    {
+      "path": "deploy/postgres/confirm_backup_retention.py",
+      "sha256": "145d29711fb58c5ba57f1efba0cec121b84f1ccdc88ac6b1ebecd81e61041462",
+      "matches_reference_bytes": true,
+      "comparison_date": "2026-12-09"
+    },
+    {
+      "path": "deploy/postgres/encrypt_verified_backup.py",
+      "sha256": "c428ab1e5a91bce9ce1dcedcda4c660cf77f5d47c07b52588ea6530fc575f17d",
+      "matches_reference_bytes": true,
+      "comparison_date": "2026-12-09"
+    },
+    {
+      "path": "deploy/postgres/maintenance-and-recovery.md",
+      "sha256": "f6d1740eea26b723aeddf6e0b660bca6fb62944ccd8ef576302494c4842ddece"
+    },
+    {
+      "path": "deploy/postgres/slow_query_observer.py",
+      "sha256": "83722f060f2e568f8d9191aff3d25061fb842fdea41f10a95b0bb41f82c4692d",
+      "matches_reference_bytes": true,
+      "comparison_date": "2026-12-09"
+    },
+    {
+      "path": "deploy/postgres/slow_query_observer.service.in",
+      "sha256": "f460f17f9564a95ff24449178efea138626ceb2fd3862d356f3d5a108690147e"
+    },
+    {
+      "path": "deploy/postgres/tune_worker_maintenance.sql",
+      "sha256": "d6a16f4983c7e40dfafaa002e4ea7a5f7744a9800d65139787423a1da413de17"
+    },
+    {
+      "path": "deploy/postgres/verify_offhost_restore.py",
+      "sha256": "1f43f1483bc63d68d45c9134a58daaf92a0a30703e015ed500c1030c5251304c",
+      "matches_reference_bytes": true,
+      "comparison_date": "2026-12-09"
+    },
+    {
+      "path": "docs/2026-12-09-runtime-verification.md",
+      "sha256": "747a4bfed286d72de27c8d33fd6ae64653752e7b656ddaec6117a529d177bfdd"
     },
     {
       "path": "integrations/sales-order-mcp/README.md",
@@ -1260,19 +1364,21 @@
     },
     {
       "path": "server/gateway/app/web_idle.js",
-      "sha256": "c4660d7e7c495d8868b8e047b39249da5e8fcaa15200279e13a041fea8a27f9b",
+      "sha256": "2434f011ceb8eef0e4f46b832c0d1428d674090cae81379e98d56d915840497c",
+      "matches_reference_bytes": true,
+      "comparison_date": "2026-12-09",
       "compared_with": [
         "gateway"
-      ],
-      "matches_reference_bytes": true
+      ]
     },
     {
       "path": "server/gateway/app/web_idle.py",
-      "sha256": "8c03d83b027b2ab9c5f314d82ffb5289da1cb8337dfdb15438ae1af6659a2e7d",
+      "sha256": "75e3b6bf4d986690971e1e635fab3398b413a5264e1e0b2848dbd7f502e66afb",
+      "matches_reference_bytes": true,
+      "comparison_date": "2026-12-09",
       "compared_with": [
         "gateway"
-      ],
-      "matches_reference_bytes": true
+      ]
     },
     {
       "path": "server/gateway/app/web_login_entry.py",
@@ -2115,12 +2221,19 @@
     },
     {
       "path": "server/release.json",
-      "sha256": "a190b4bd4d7d37fbfe607897954dfeff2b268b97925ad8760e8626fc9977d256"
+      "sha256": "74c4d6a11f4db6480903820348f3e7fe3d0fd09a092a10c4c970a15c022b8544"
     },
     {
       "path": "server/storage/nfs_owner_provisioner.py",
-      "sha256": "583be7e59d4727b4acbc052e28cf78fcfc776152a1179e1d8d588c381949b09f",
-      "site_configuration": "NFS endpoint, export and namespace UIDs supplied by operator"
+      "sha256": "bd44c1fbca6577cb5c114bd7b81e361e8be450f1dc579e498877f382b1bef7c2",
+      "site_configuration": "NFS endpoint, export and namespace UIDs supplied by operator",
+      "site_reference_sha256": "5e23e0714795a4fa6c8101f38e8eb9ea2feb0a2287f80d18ae46ec01af612dac"
+    },
+    {
+      "path": "server/storage/probe.sh",
+      "sha256": "58bc140aba5c33e656cd4720636719077b8a286383849c950cdedea5c4abd53e",
+      "matches_reference_bytes": true,
+      "comparison_date": "2026-12-09"
     },
     {
       "path": "server/tests/history_contract.mjs",
@@ -2153,6 +2266,10 @@
     {
       "path": "server/tests/test_execution_start_recovery.py",
       "sha256": "50c29edcea72205dbab65567460939c3f312efe2122b4e15e903d2fbfa23ccf1"
+    },
+    {
+      "path": "server/tests/test_idle_entry.cjs",
+      "sha256": "da35f3a039522a0eb78d50c4c417db5c71b2263757bd68a168eb53f6d2a6d4d5"
     },
     {
       "path": "server/tests/test_landing_share.py",
@@ -2197,6 +2314,10 @@
     {
       "path": "server/tests/test_search_stdlib_child.py",
       "sha256": "f5944fd1616e8a7aec4ff9e970cb79c2072f56fec9d92351685a17852d93b023"
+    },
+    {
+      "path": "server/tests/test_storage_watch.py",
+      "sha256": "9e30c4dde1c0e73c1ee6a0f718de6a9fec4dab1c57d8a69f945cc8627bd74bf7"
     },
     {
       "path": "server/tests/test_termination_observer.py",
@@ -3503,6 +3624,10 @@
         "execution-worker"
       ],
       "matches_reference_bytes": true
+    },
+    {
+      "path": "tools/build-native-startup-prototype.cjs",
+      "sha256": "3708966160ed810cb069fc5ab59381973c08cb6b95e32ac392d651957afe5ae6"
     }
   ],
   "excluded_site_artwork_count": 1

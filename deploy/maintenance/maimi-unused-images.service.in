@@ -1,0 +1,10 @@
+[Unit]
+Description=Collect aged and unreferenced Maimi container images
+RequiresMountsFor=/data/maimi-production
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -IB /data/maimi-production/ops-maintenance/image-gc/images.py --role {{ROLE}} periodic
+TimeoutStartSec=150
+Nice=10
+IOSchedulingClass=idle
+UMask=0077

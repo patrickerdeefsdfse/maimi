@@ -1,9 +1,8 @@
-# Candidate only: two TLS entries, two node-local application adapters.
+# Two TLS entries with node-local application adapters.
 # Port 18080 must be allowed ONLY between A1 and A2 in host/platform policy.
 global
     maxconn 2048
     tune.bufsize 65536
-    hard-stop-after 60s
     ssl-default-bind-options ssl-min-ver TLSv1.2
 
 defaults
@@ -53,8 +52,8 @@ backend maimi_balanced_gateways
     option redispatch 1
     http-request set-header X-Real-IP {{NODE_IP}}
     http-response set-header X-Maimi-Backend %[srv_name]
-    server A1 {{A1_GATEWAY_BACKEND}} source {{NODE_IP}} check inter 3s fall 2 rise 2
-    server A2 {{A2_GATEWAY_BACKEND}} source {{NODE_IP}} check inter 3s fall 2 rise 2
+    server A1 {{A1_GATEWAY_BACKEND}} source {{NODE_IP}} check inter 3400ms fastinter 250ms fall 2 rise 2
+    server A2 {{A2_GATEWAY_BACKEND}} source {{NODE_IP}} check inter 3400ms fastinter 250ms fall 2 rise 2
 
 frontend maimi_trusted_local_adapter
     bind {{NODE_IP}}:18080
@@ -74,9 +73,5 @@ frontend maimi_trusted_local_adapter
     default_backend maimi_local_gateway
 
 backend maimi_local_gateway
-    option httpchk
-    http-check connect
-    http-check send meth GET uri /ready ver HTTP/1.1 hdr Host {{HOSTNAME}}
-    http-check expect status 200
     # Must be the verified gateway-entry Service with internalTrafficPolicy Local.
-    server local-gateway {{GATEWAY_CLUSTER_IP}}:8080 check inter 3s fall 2 rise 2
+    server local-gateway {{GATEWAY_CLUSTER_IP}}:8080 track maimi_balanced_gateways/{{ROLE}}

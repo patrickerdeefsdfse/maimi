@@ -1,0 +1,8 @@
+{
+  "spec": {"template": {"spec": {"containers": [{
+    "name": "provisioner",
+    "startupProbe": {"exec": {"command": ["/bin/sh", "/opt/maimi-storage/probe.sh", "live"]}},
+    "readinessProbe": {"exec": {"command": ["/bin/sh", "/opt/maimi-storage/probe.sh", "ready"]}, "periodSeconds": 12, "failureThreshold": 2},
+    "livenessProbe": {"exec": {"command": ["/bin/sh", "/opt/maimi-storage/probe.sh", "live"]}, "periodSeconds": 40, "failureThreshold": 2}
+  }]}}}
+}

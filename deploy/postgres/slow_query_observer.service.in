@@ -1,0 +1,25 @@
+[Unit]
+Description=Aggregate Maimi database slow-query timings
+After=maimi-patroni.service
+[Service]
+User=postgres
+Group=postgres
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=MAIMI_POSTGRES_SOCKET=@SOCKET_DIRECTORY@
+Environment=MAIMI_POSTGRES_DATABASE=@DATABASE@
+Type=simple
+ExecStart=@PATRONI_PYTHON@ -IB @OBSERVER_PROGRAM@
+StateDirectory=maimi-slow-observer
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadOnlyPaths=@SOCKET_DIRECTORY@
+RestrictAddressFamilies=AF_UNIX
+MemoryMax=96M
+Restart=on-failure
+RestartSec=5s
+[Install]
+WantedBy=multi-user.target

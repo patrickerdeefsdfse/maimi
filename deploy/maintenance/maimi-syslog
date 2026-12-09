@@ -1,0 +1,14 @@
+/var/log/syslog {
+  su root syslog
+  create 0640 syslog adm
+  daily
+  maxsize 64M
+  rotate 3
+  missingok
+  notifempty
+  compress
+  nodelaycompress
+  postrotate
+    /usr/lib/rsyslog/rsyslog-rotate
+  endscript
+}

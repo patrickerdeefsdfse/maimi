@@ -1,0 +1,16 @@
+{
+  "spec": {
+    "template": {
+      "spec": {
+        "containers": [{
+          "name": "office",
+          "env": [{"name": "OFFICE_CONCURRENCY", "value": "2"}],
+          "resources": {
+            "limits": {"cpu": "4", "memory": "4608Mi"},
+            "requests": {"cpu": "500m", "memory": "768Mi"}
+          }
+        }]
+      }
+    }
+  }
+}

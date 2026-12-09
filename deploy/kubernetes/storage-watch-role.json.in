@@ -1,0 +1,19 @@
+{
+  "apiVersion": "v1",
+  "kind": "List",
+  "items": [
+    {
+      "apiVersion": "rbac.authorization.k8s.io/v1",
+      "kind": "Role",
+      "metadata": {"namespace": "${CLAIM_NAMESPACE}", "name": "maimi-owner-claims-watch", "labels": {"app.kubernetes.io/managed-by": "maimi-storage"}},
+      "rules": [{"apiGroups": [""], "resources": ["persistentvolumeclaims"], "verbs": ["watch"]}]
+    },
+    {
+      "apiVersion": "rbac.authorization.k8s.io/v1",
+      "kind": "RoleBinding",
+      "metadata": {"namespace": "${CLAIM_NAMESPACE}", "name": "maimi-owner-claims-watch", "labels": {"app.kubernetes.io/managed-by": "maimi-storage"}},
+      "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "maimi-owner-claims-watch"},
+      "subjects": [{"kind": "ServiceAccount", "namespace": "${STORAGE_NAMESPACE}", "name": "${STORAGE_SERVICE_ACCOUNT}"}]
+    }
+  ]
+}

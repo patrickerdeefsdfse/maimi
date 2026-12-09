@@ -1,5 +1,5 @@
 {
-  "snapshot_date": "2026-12-08",
+  "snapshot_date": "2026-12-09",
   "upstream_desktop": {
     "version": "0.15.10",
     "dsh": "0.2.2-rc.5",
@@ -7,28 +7,28 @@
   },
   "deployed_components": {
     "gateway": {
-      "generation": 116,
-      "image": "docker.io/library/maimi-secured-gateway@sha256:592dbdac612d624711cab7c73267e5c7a4cff68bb3f71cab1a5dc29ccf8b0cf2"
+      "generation": 117,
+      "image": "docker.io/library/maimi-secured-gateway@sha256:7b9cb175ed52ce159f4e976e4d6500b2f4fa024d2a9b1cde0a11835205d2b0e5"
     },
-    "orders": {
-      "generation": 30,
-      "image": "docker.io/library/maimi-secured-sales-orders@sha256:007afc0bab264113e54a4303ebc31dd14fc6a6851ec4ec6272ae83027faadae5"
+    "office-api": {
+      "generation": 11,
+      "image": "docker.io/library/maimi-office-dependencies-office@sha256:cb49922533e85622cbcd217db5df64d09cd77b7961a079aba38835a56222e68c"
     },
     "chat": {
       "generation": 76,
       "image": "docker.io/library/maimi-secured-personal-cloud-manager@sha256:8102dab3b0dfbac1da548f7cb4cd703d75e3abae6ca92ea503f951896afdee81"
     },
+    "orders": {
+      "generation": 31,
+      "image": "docker.io/library/maimi-secured-sales-orders@sha256:007afc0bab264113e54a4303ebc31dd14fc6a6851ec4ec6272ae83027faadae5"
+    },
     "execution": {
       "generation": 64,
       "image": "docker.io/library/maimi-secured-personal-cloud-manager@sha256:62731b01836256ae35373a8f984a3d2a39403f8bf2a72b6d772787590ddbd56c"
     },
-    "office-api": {
-      "generation": 9,
-      "image": "docker.io/library/maimi-office-dependencies-office@sha256:cb49922533e85622cbcd217db5df64d09cd77b7961a079aba38835a56222e68c"
-    },
     "storage": {
-      "generation": 2,
-      "image": "docker.io/library/maimi-r95-production-manager@sha256:8a6f7971d69cfbfb3c7d19dcbf797d699c581937530888c8b93b7f82469a2f18"
+      "generation": 5,
+      "image": "docker.io/library/maimi-r95-production-manager@sha256:e00d97f5ccc1aa86e2f050dc5a7bf6847a6fa2fc22a254db004ae150b6e588bd"
     }
   },
   "worker_base_images": {

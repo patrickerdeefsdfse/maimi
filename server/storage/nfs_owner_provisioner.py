@@ -4,7 +4,7 @@ Two trusted manager namespaces may bind the same owner's NAS directory. Each PV
 is prebound to one immutable claim UID. Unknown create outcomes are resolved by
 GET of that deterministic PV name, never by creating a second resource.
 """
-import json,os,re,ssl,stat,time,urllib.error,urllib.parse,urllib.request
+import http.client,json,os,re,ssl,stat,threading,time,urllib.parse
 from pathlib import Path
 PREFIX='maimi.megmeet.com/'
 SC='maimi-prod-shared-files-retain'
@@ -58,11 +58,14 @@ def verify_pv(value,d):
  return m['uid']
 
 class API:
- def __init__(self):
-  self.root='https://'+os.environ['KUBERNETES_SERVICE_HOST']+':'+os.environ.get('KUBERNETES_SERVICE_PORT_HTTPS','443')
+ def __init__(self,timeout=5):
   self.ca='/var/run/secrets/kubernetes.io/serviceaccount/ca.crt'
   self.token=Path('/var/run/secrets/kubernetes.io/serviceaccount/token')
-  self.opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=self.ca)))
+  self.connection=http.client.HTTPSConnection(os.environ['KUBERNETES_SERVICE_HOST'],
+   int(os.environ.get('KUBERNETES_SERVICE_PORT_HTTPS','443')),timeout=timeout,context=ssl.create_default_context(cafile=self.ca))
+ def headers(self):
+  token=self.token.read_text().strip();need(token and len(token)<32768 and not any(c.isspace() for c in token),'API_TOKEN')
+  return {'Authorization':'Bearer '+token,'Content-Type':'application/json','Accept':'application/json'}
  def call(self,method,path,body=None):
   need(method in ('GET','POST'),'API_METHOD')
   if method=='POST':need(path=='/api/v1/persistentvolumes','API_POST_PATH')
@@ -74,15 +77,59 @@ class API:
     base='/api/v1/namespaces/'+ns+'/persistentvolumeclaims'
     valid=valid or parsed.path==base or bool(re.fullmatch(re.escape(base)+'/mmw-[a-f0-9]{32}-files',parsed.path))
    need(valid,'API_GET_PATH')
-  token=self.token.read_text().strip();need(token and len(token)<32768 and not any(c.isspace() for c in token),'API_TOKEN')
-  req=urllib.request.Request(self.root+path,data=None if body is None else json.dumps(body).encode(),method=method,
-   headers={'Authorization':'Bearer '+token,'Content-Type':'application/json','Accept':'application/json'})
-  try:response=self.opener.open(req,timeout=5)
-  except urllib.error.HTTPError as e:response=e
-  with response:
-   status=response.status;data=response.read(2097153)
-  need(len(data)<=2097152,'API_SIZE')
+  try:
+   self.connection.request(method,path,body=None if body is None else json.dumps(body).encode(),headers=self.headers())
+   with self.connection.getresponse() as response:
+    status=response.status;data=response.read(2097153)
+    need(len(data)<=2097152,'API_SIZE')
+  except Exception:
+   # A stale connection is replaced on the next reconciliation; never replay a POST here.
+   self.connection.close()
+   raise
   return status,json.loads(data) if status in (200,201) else None
+
+ def watch(self,namespace,resource_version,connected,changed):
+  # Events are wakeups only. The normal reconciliation always rereads and verifies the claim.
+  query={'watch':'true','timeoutSeconds':'120','allowWatchBookmarks':'true','resourceVersion':resource_version,
+         'labelSelector':PREFIX+'instance='+INSTANCES[namespace]}
+  path='/api/v1/namespaces/'+namespace+'/persistentvolumeclaims?'+urllib.parse.urlencode(query)
+  try:
+   self.connection.request('GET',path,headers=self.headers())
+   with self.connection.getresponse() as response:
+    if response.status==410:
+     self.connection.close();return None
+    need(response.status==200,'WATCH_HTTP')
+    connected.set()
+    while True:
+     line=response.readline(2097153)
+     if not line:return resource_version
+     need(len(line)<=2097152,'WATCH_EVENT_SIZE')
+     event=json.loads(line);obj=event['object']
+     if event['type']=='ERROR':
+      if obj.get('code')==410:
+       self.connection.close();return None
+      raise ValueError('WATCH_ERROR')
+     resource_version=obj['metadata']['resourceVersion']
+     if event['type'] in ('ADDED','MODIFIED') and obj.get('spec',{}).get('storageClassName')==SC and not obj['metadata'].get('deletionTimestamp') and obj.get('status',{}).get('phase')!='Bound':
+      changed.set()
+  except Exception:
+   self.connection.close()
+   raise
+  finally:
+   connected.clear()
+
+def watch_namespace(namespace,connected,changed):
+ api=API(timeout=130);version=None
+ while True:
+  try:
+   if version is None:
+    query=urllib.parse.urlencode({'limit':'1','labelSelector':PREFIX+'instance='+INSTANCES[namespace]})
+    page=get(api,'/api/v1/namespaces/'+namespace+'/persistentvolumeclaims?'+query)
+    version=page['metadata']['resourceVersion']
+    changed.set()
+   version=api.watch(namespace,version,connected,changed)
+  except Exception:
+   connected.clear();api.connection.close();changed.set();time.sleep(2)
 
 class Owners:
  def __init__(self,path=ROOT,check_mount=True):
@@ -125,10 +172,13 @@ def qualify(api):
 
 def reconcile(api,owners,value):
  d=descriptor(value);path='/api/v1/namespaces/'+d['namespace']+'/persistentvolumeclaims/'+d['name']
+ qualify(api)
  need(descriptor(get(api,path))==d,'CLAIM_CHANGED')
  owners.ensure(d['owner'])
  status,pv=api.call('GET','/api/v1/persistentvolumes/'+d['pv_name'])
  if status==404:
+  qualify(api)
+  need(descriptor(get(api,path))==d,'CLAIM_CHANGED_BEFORE_CREATE')
   status,pv=api.call('POST','/api/v1/persistentvolumes',desired(d))
   # Conflict or an uncertain POST can only be adopted through exact UID/path validation.
   if status==409:status,pv=api.call('GET','/api/v1/persistentvolumes/'+d['pv_name'])
@@ -156,7 +206,7 @@ def alive():
 
 def cycle(api,owners):
  note_progress()
- qualify(api);processed=0;failures=0
+ processed=0;failures=0
  for ns,instance in INSTANCES.items():
   cursor='';total=0
   while True:
@@ -174,9 +224,13 @@ def cycle(api,owners):
    if not cursor:break
  return processed,failures
 
-def write_health(ready,processed=0,failures=0):
- value={'ready':ready,'timestamp':time.time(),'processed':processed,'failures':failures}
+def write_health(ready,processed=0,failures=0,watchers=0):
+ value={'ready':ready,'timestamp':time.time(),'processed':processed,'failures':failures,'connected_watches':watchers}
  tmp=HEALTH.with_suffix('.tmp');tmp.write_text(json.dumps(value));os.replace(tmp,HEALTH)
+ clock=HEALTH.with_suffix('.clock')
+ stamp=clock.with_suffix('.clock.tmp')
+ stamp.write_text(str(int(time.monotonic()))+' '+str(int(ready))+'\n')
+ os.replace(stamp,clock)
 
 def health():
  try:
@@ -190,11 +244,20 @@ def main():
       for part in EXPORT[1:].split('/')),'PROVISIONER_NFS_EXPORT')
  need(os.geteuid()==1000,'PROVISIONER_UID');os.umask(0o077)
  api=API();owners=Owners()
+ next_qualification=0
+ changed=threading.Event();connections=[]
+ for ns in INSTANCES:
+  connected=threading.Event();connections.append(connected)
+  threading.Thread(target=watch_namespace,args=(ns,connected,changed),daemon=True).start()
  while True:
+  changed.clear()
   try:
-   count,failed=cycle(api,owners);write_health(failed==0,count,failed)
+   now=time.monotonic()
+   if now>=next_qualification:
+    qualify(api);next_qualification=now+60
+   count,failed=cycle(api,owners);write_health(failed==0,count,failed,sum(c.is_set() for c in connections))
   except Exception:write_health(False,0,1)
-  time.sleep(2)
+  changed.wait(15 if all(c.is_set() for c in connections) else 2)
 
 if __name__=='__main__':
  import sys

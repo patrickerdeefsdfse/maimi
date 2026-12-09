@@ -88,7 +88,9 @@
   function start() {
     watch(document);
     window.addEventListener('maimi:verify-web-session', verify);
-    window.addEventListener('pageshow', check);
+    // The first load already checks below. A page restored from the browser
+    // cache needs a new deadline because its timers were suspended.
+    window.addEventListener('pageshow', event => { if (event.persisted) void check(); });
     window.addEventListener('online', check);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) void check(); });
     void check();

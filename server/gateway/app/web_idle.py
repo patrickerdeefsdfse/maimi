@@ -1,8 +1,11 @@
 """Browser session idle deadline shared by both application replicas."""
 from pathlib import Path
+from hashlib import sha256
+import gzip
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
+from .portal_assets import accepts_gzip
 
 router = APIRouter()
 IDLE_SECONDS = 7200
@@ -67,7 +70,22 @@ async def activity(request: Request):
     return JSONResponse({'remaining_seconds': remaining}, headers=NO_STORE)
 
 
-@router.get(PROGRAM_URL)
-async def program():
-    return Response(Path(__file__).with_name('web_idle.js').read_bytes(),
-                    media_type='text/javascript', headers=NO_STORE)
+_SCRIPT = Path(__file__).with_name('web_idle.js').read_bytes()
+_COMPRESSED = gzip.compress(_SCRIPT, compresslevel=6, mtime=0)
+_VALIDATOR = '"' + sha256(_SCRIPT).hexdigest() + '"'
+
+
+@router.api_route(PROGRAM_URL, methods=['GET', 'HEAD'])
+async def program(request: Request):
+    headers = {'Cache-Control': 'public, max-age=300, must-revalidate',
+               'ETag': 'W/' + _VALIDATOR, 'Vary': 'Accept-Encoding',
+               'X-Content-Type-Options': 'nosniff'}
+    validators = {part.strip().removeprefix('W/') for part in request.headers.get('if-none-match', '').split(',')}
+    if _VALIDATOR in validators or '*' in validators:
+        return Response(status_code=304, headers=headers)
+    body = _SCRIPT
+    if accepts_gzip(request.headers.get('accept-encoding', '')):
+        headers['Content-Encoding'] = 'gzip'
+        body = _COMPRESSED
+    headers['Content-Length'] = str(len(body))
+    return Response(body if request.method == 'GET' else b'', media_type='text/javascript', headers=headers)

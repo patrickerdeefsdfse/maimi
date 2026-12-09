@@ -1,0 +1,8 @@
+[Unit]
+Description=Weekly Maimi image garbage collection
+[Timer]
+OnCalendar=Sun *-*-* 03:20:00 Asia/Shanghai
+RandomizedDelaySec=30min
+Persistent=true
+[Install]
+WantedBy=timers.target
