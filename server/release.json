@@ -7,8 +7,8 @@
   },
   "deployed_components": {
     "gateway": {
-      "image": "docker.io/library/maimi-secured-gateway@sha256:301531a8d2d4ca0f6d5fd233c40d724143c3ce6e91ad8700ad19260234df17a3",
-      "generation": 123,
+      "image": "docker.io/library/maimi-secured-gateway@sha256:f4b5ca4f1a3310e97ccda5bfeadb93bac878205086514cc42677f72c1b8281c8",
+      "generation": 124,
       "ready": 2,
       "desired": 2
     },
@@ -60,7 +60,7 @@
       }
     }
   },
-  "gateway_schema_migration": "042_monitor_notice_level.sql",
+  "gateway_schema_migration": "043_desktop_outcomes.sql",
   "chat_idle_seconds": {
     "weekday_beijing": "08:30-19:00",
     "low_load": 7200,
@@ -70,11 +70,11 @@
     "iam_idle": 7200
   },
   "desktop_build_target": {
-    "version": "0.15.14",
+    "version": "0.15.15",
     "dsh": "0.2.3-alpha.4",
     "distribution": "independent of this source snapshot",
-    "windows_x64_bytes": 323060377,
-    "windows_x64_sha256": "cee386aeff1601e2714bfc6204479183a0bceeab88a828279d295feb0b16bc49",
+    "windows_x64_bytes": 323062739,
+    "windows_x64_sha256": "c2c5981cf0b1d65e497baa75bcde789f9a2092e295ecd2e0be58598ef09082b9",
     "authenticode": "unsigned",
     "stable_feed_observed_version": "0.15.10"
   }

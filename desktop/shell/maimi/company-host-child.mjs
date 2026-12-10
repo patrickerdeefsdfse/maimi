@@ -46,6 +46,11 @@ process.on('message',message=>{if(message?.type==='shutdown')void stop();});
 process.on('message',async message=>{
  if(!Number.isSafeInteger(message?.requestId))return;
  try{
+  if(message.type==='inspect-wps'){
+   if(stopping||!application)throw Error();
+   const skill=await application.ctx.skills.get('wps-read');
+   await send({type:message.type,requestId:message.requestId,available:skill?.provider==='maimi-wps'});
+  }
   if(message.type==='apply-distribution'){
    if(stopping||!distribution)throw Error();
    await distribution.execute(message.action);

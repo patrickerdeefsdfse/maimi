@@ -8,6 +8,7 @@ type AuthorizedDrag = {path:string;size:number;sha256:string} | null;
 interface CompanySession extends DesktopHostReady {
  resolveDragResource(address:string,signal?:AbortSignal):Promise<AuthorizedDrag>
  stop():Promise<void>
+ selfCheck():Promise<string>
  inspectQuit():Promise<DesktopQuitInspection>
  updateTasks(action:'inspect'|'lock'|'unlock'):Promise<boolean>
  hasCompanySession():boolean
@@ -43,6 +44,12 @@ export class CompanyNativeDesktopHost {
   this.active=await this.operation
   this.abort.signal.throwIfAborted()
   return {url:this.active.url,injections:this.active.injections}
+ }
+ static async selfCheck(host?:CompanyNativeDesktopHost):Promise<string>{
+  if(host?.active)return host.active.selfCheck()
+  const url=pathToFileURL(join(app.getAppPath(),'maimi','employee-self-check.mjs')).href
+  const module=await import(url) as {desktopSelfCheck:()=>Promise<string>}
+  return module.desktopSelfCheck()
  }
  async stop(_requireCleanStop=false):Promise<void>{this.abort.abort();const session=await this.operation?.catch(()=>undefined);await session?.stop();this.active=undefined}
  async blockResume():Promise<void>{const session=await this.operation;if(!session)throw Error('COMPANY_SESSION_NOT_READY');await session.blockResume()}

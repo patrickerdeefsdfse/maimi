@@ -1,9 +1,9 @@
-// Only version metadata leaves the desktop. The existing company grant binds
+// Only the version and an optional strictly enumerated device outcome leave the desktop. The grant binds
 // the employee and device server-side; heartbeat deliberately does not emit DAU.
 const VERSION = /^[A-Za-z0-9.+_-]{1,64}$/;
 export function startDesktopTelemetry({version, getAuthorization, request,
   intervalMs=60_000, timeoutMs=5_000, setTimer=setTimeout, clearTimer=clearTimeout,
-  now=Date.now}={}) {
+  now=Date.now, outcomes}={}) {
   if (!VERSION.test(version ?? '') || typeof getAuthorization !== 'function' || typeof request !== 'function') {
     throw Error('DESKTOP_TELEMETRY_ARGUMENTS');
   }
@@ -26,8 +26,12 @@ export function startDesktopTelemetry({version, getAuthorization, request,
     const controller=new AbortController(); active=controller;
     const deadline=setTimer(()=>controller.abort(),timeoutMs); deadline?.unref?.();
     try {
-      const reply=await request('/v1/desktop/auth/telemetry',{token:auth.token,body:{version},signal:controller.signal});
+      const event=outcomes?.peek();
+      const send = body => request('/v1/desktop/auth/telemetry',{token:auth.token,body,signal:controller.signal});
+      let reply=await send(event ? {version,outcome:event} : {version});
+      if (event && [400,422].includes(reply?.status)) reply=await send({version});
       if (reply?.status===200 && reply?.value?.status==='recorded') {
+        if (event && reply.value.outcome_id===event.id) outcomes.acknowledge(event.id);
         failures=0; lastStatus='recorded';
       } else { failures++; lastStatus='unavailable'; }
     } catch { failures++; lastStatus=stopped?'stopped':'unavailable'; }

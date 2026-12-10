@@ -5,7 +5,7 @@
 <label data-filter="alerts events">级别<select id="level"><option value="all">全部级别</option><option>ERROR</option><option>WARN</option><option>INFO</option></select></label>
 <label data-filter="alerts events">时间<select id="hours"><option value="24">近 24 小时</option><option value="168">近 7 天</option><option value="720">近 30 天</option></select></label>
 <label data-filter="alerts">状态<select id="alert-status"><option value="all">全部状态</option><option value="open">待确认</option><option value="acknowledged">已确认</option><option value="resolved">已恢复</option></select></label>
-<label data-filter="events">关键词<input type="search" id="keyword" maxlength="64" placeholder="事件代码或摘要"></label>
+<label data-filter="alerts events">关键词<input type="search" id="keyword" maxlength="64" placeholder="告警码、节点、摘要或诊断码"></label>
 <label data-filter="audit">员工工号<input type="search" id="audit-employee" maxlength="9" placeholder="全部员工"></label>
 <button type="submit" class="primary">查询</button><a class="button" id="export" data-filter="events" download>导出最近 500 条</a></form>
 <div class="table-scroll"><table><thead id="log-head"></thead><tbody id="log-rows"></tbody></table></div>

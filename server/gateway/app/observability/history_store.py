@@ -95,7 +95,8 @@ def maintenance(c,now):
         boundary=(now//DAY-days)*DAY
         c.execute('DELETE FROM maimi_monitor.series WHERE step=%s AND bucket<%s',(step,boundary))
     for table,column,cutoff in (('receipts','recorded_at',now-DAY),('user_days','day',day(now)-RETENTION['per_user_days']*DAY),
-                                ('day_totals','day',day(now)-RETENTION['daily_days']*DAY),('devices','last_seen',now-RETENTION['device_days']*DAY)):
+                                ('day_totals','day',day(now)-RETENTION['daily_days']*DAY),('devices','last_seen',now-RETENTION['device_days']*DAY),
+                                ('desktop_outcomes','occurred',now-RETENTION['device_days']*DAY)):
         c.execute(f'DELETE FROM maimi_monitor.{table} WHERE {column}<%s',(cutoff,))
 
 class EventStore:
@@ -147,6 +148,11 @@ def history(window):
         calendar_start = day(now) - (days - 1) * DAY
         totals=list(c.execute('SELECT * FROM maimi_monitor.day_totals WHERE day BETWEEN %s AND %s ORDER BY day',
                               (calendar_start,day(now))))
+        skill_calls=list(c.execute('''SELECT ((observed+28800)/86400)*86400-28800 AS day,
+            code, sum(occurrences)::bigint AS calls FROM maimi_monitor.diagnostic_events
+            WHERE observed BETWEEN %s AND %s AND source='sales-orders'
+              AND code IN ('SKILL_ORDER_CALL','SKILL_APPROVAL_CALL')
+            GROUP BY 1,2 ORDER BY 1 DESC,2''',(calendar_start,now)))
         channels=list(c.execute('''SELECT day,
             count(DISTINCT owner_key) FILTER(WHERE source='web') AS web,
             count(DISTINCT owner_key) FILTER(WHERE source='desktop') AS desktop
@@ -161,6 +167,9 @@ def history(window):
           ORDER BY coalesce(sum(requests) FILTER(WHERE kind='model'),0) DESC,owner_key LIMIT 501''',(calendar_start,)))
         devices=list(c.execute('''SELECT version,count(*) AS devices,count(*) FILTER(WHERE last_seen>=%s) AS recently_online,
           max(last_seen) AS last_seen FROM maimi_monitor.devices GROUP BY version ORDER BY count(*) DESC,version LIMIT 100''',(now-180,)))
+        outcomes=list(c.execute('''SELECT version,kind,reason,count(*) AS events
+            FROM maimi_monitor.desktop_outcomes WHERE occurred BETWEEN %s AND %s
+            GROUP BY version,kind,reason ORDER BY count(*) DESC,version,kind,reason LIMIT 501''',(since,now)))
     for row in users:
         row['owner_label']='用户 …'+row.pop('owner_key')[-6:]
         for k,v in row.items():
@@ -168,6 +177,7 @@ def history(window):
     return {'status':'available','window':window,'step':step,'generated_at':now,'started_at':states.get('started_at'),
       'last_sample':states.get('last_sample'),'last_event_loss':states.get('last_event_loss'),
       'retention':dict(RETENTION),'database_bytes':database_bytes,
-      'series':points,'days':totals,'channels':channels,'activity':active,'users':users[:500],'users_complete':len(users)<=500,'devices':devices,
+      'series':points,'days':totals,'skill_calls':skill_calls,'channels':channels,'activity':active,'users':users[:500],'users_complete':len(users)<=500,'devices':devices,
+      'desktop_outcomes':outcomes[:500], 'desktop_outcomes_complete':len(outcomes)<=500,
       'scope':'authenticated_model_task_office_and_interactive_requests','desktop_status':'requires_instrumented_company_desktop',
       'note':'日活是实际操作用户去重，周活按七日用户去重；后台心跳不计活跃。离线桌面本地任务不可观测。'}

@@ -28,6 +28,10 @@
 <article><h3>用户托管文件 · 前十位</h3><div id="storage-ranking"></div><small id="storage-scope"></small></article>
 <article><h3>模型调用排行 · 前十位</h3><div id="model-ranking"></div><small>统计所选自然日内已上报的模型调用。</small></article></div>
 <details class="sub-details"><summary>按用户查询</summary><p id="people-note" class="muted"></p><div class="table-scroll"><table><thead><tr><th>用户代号</th><th>模型调用</th><th>活跃天数</th><th>失败操作</th><th>已计量 Token</th><th>最近操作</th></tr></thead><tbody id="history-users"></tbody></table></div></details>
+<details class="sub-details" open><summary>每日模型用量</summary>
+<p id="meter-note" class="muted"></p><div class="table-scroll"><table><thead><tr><th>日期（北京时间）</th><th>模型调用</th><th>有完整用量的回执</th><th>已上报输入 Token</th><th>已上报输出 Token</th></tr></thead><tbody id="meter-days"></tbody></table></div></details>
+<details class="sub-details"><summary>销售技能工具调用</summary><p id="skill-calls-note" class="muted"></p>
+<div class="table-scroll"><table><thead><tr><th>日期（北京时间）</th><th>技能</th><th>已记录的工具调用</th></tr></thead><tbody id="skill-calls"></tbody></table></div></details>
 <p id="history-retention" class="muted"></p></section>
 <section id="infrastructure"><h2>服务器与数据保护</h2><div id="fleet" class="fleet"></div><div class="chart-grid"><article><h3>文件存储池</h3><div id="storage-gauge"></div></article><article><h3>数据库备份与恢复验证</h3><div id="backup-glance"></div></article></div></section>
 <details id="details"><summary>展开全部采集明细</summary>

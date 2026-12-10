@@ -72,8 +72,16 @@ def install(app,report):
             if len(data)>512:return JSONResponse({'detail':'metadata_too_large'},status_code=413,headers=HEADERS)
         try:
             body=json.loads(data)
-            if not isinstance(body,dict) or set(body)!={'version'}:raise ValueError('schema')
+            if not isinstance(body,dict) or set(body) not in ({'version'},{'version','outcome'}):raise ValueError('schema')
+            if 'outcome' in body:
+                from . import desktop_outcomes
+                desktop_outcomes.validate(body['outcome'],int(time.time()))
             await asyncio.to_thread(store.device_seen,actor.user_no,instance,body['version'])
+            if 'outcome' in body and not await asyncio.to_thread(desktop_outcomes.record,actor.user_no,instance,body['outcome']):
+                return JSONResponse({'detail':'outcome_limit'},status_code=429,headers={**HEADERS,'Retry-After':'900'})
         except (ValueError,TypeError):return JSONResponse({'detail':'metadata_invalid'},status_code=400,headers=HEADERS)
         except Exception:return JSONResponse({'detail':'monitoring_unavailable'},status_code=503,headers=HEADERS)
-        return JSONResponse({'status':'recorded','next_seconds':60},headers=HEADERS)
+        result={'status':'recorded','next_seconds':60}
+        if 'outcome' in body:
+            result['outcome_id']=body['outcome']['id']
+        return JSONResponse(result,headers=HEADERS)

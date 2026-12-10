@@ -9,7 +9,7 @@ import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-prod
 import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
 import { access, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
   app,
   BrowserWindow,
@@ -178,7 +178,15 @@ function persistCrashReport(error: unknown, source: CrashReportSource): Promise<
   return report
 }
 
+interface DesktopOutcomes {
+  fatal(source: CrashReportSource, error: unknown): void
+  updateError(state: DesktopUpdateState): void
+  armInstall(version: string): void
+}
+let desktopOutcomes: DesktopOutcomes | undefined
+
 function reportFatal(error: unknown, source: CrashReportSource): void {
+  desktopOutcomes?.fatal(source,error)
   console.error(error)
   if (shuttingDown) {
     // No dialog during shutdown, but the report still records what failed on the way out.
@@ -386,6 +394,13 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
 }
 
 async function main(): Promise<void> {
+  if (app.isPackaged && COMPANY_CANDIDATE) {
+    try {
+      const url = pathToFileURL(join(app.getAppPath(), 'maimi', 'desktop-outcomes.mjs')).href
+      const store = await import(url) as {initializeDesktopOutcomes(directory: string, version: string): DesktopOutcomes | undefined}
+      desktopOutcomes = store.initializeDesktopOutcomes(app.getPath('userData'), app.getVersion())
+    } catch { /* Local diagnostics are optional during startup. */ }
+  }
   const desktopSettings = await readDesktopSettings(app.getPath('userData'))
   void pruneCrashReports(app.getPath('logs'))
   const journalDirectory = process.env.DSH_DESKTOP_UPDATE_JOURNAL_DIR
@@ -678,6 +693,7 @@ async function main(): Promise<void> {
     return shown
   }
   const publishUpdate = (state: DesktopUpdateState): DesktopUpdateState => {
+    if (state.phase === 'error' && state !== updateState) desktopOutcomes?.updateError(state)
     updateJournal?.state(state)
     updateState = state
     mandatoryUI?.sync()
@@ -809,6 +825,7 @@ async function main(): Promise<void> {
         const stopFailure = updateStopFailure as DesktopHostUncleanExitError | undefined
         if (stopFailure !== undefined) throw new DesktopUpdatePreparationError('stop-failed', locale.messages.updateStopFailed, stopFailure.message)
         await operationJournal?.drain(500)
+        if (updateState.phase === 'installing' && updateState.version) desktopOutcomes?.armInstall(updateState.version)
         updateJournal?.action('install-confirmed')
         shellInstallerOwnsQuit = true
       } catch (error) {
@@ -1282,8 +1299,23 @@ async function main(): Promise<void> {
       { role: 'hideOthers', label: currentDesktopLocale().messages.hideOtherApplications },
       { role: 'unhide', label: currentDesktopLocale().messages.showAllApplications }, { type: 'separator' }]
     : []
+  let checkingCompanyEnvironment = false
+  async function showCompanyEnvironment():Promise<void> {
+    if (checkingCompanyEnvironment) return
+    checkingCompanyEnvironment = true
+    try {
+      const detail = await CompanyNativeDesktopHost.selfCheck(companyActiveHost)
+      const answer = await dialog.showMessageBox({type:'info', title:'麦米环境自检', message:'环境自检结果',
+        detail, buttons:['关闭','复制诊断摘要'], defaultId:0, cancelId:0})
+      if(answer.response===1) clipboard.writeText(detail)
+    } catch {
+      await dialog.showMessageBox({type:'warning',message:'暂时无法完成环境自检。请重开桌面客户端后再试。'})
+    } finally { checkingCompanyEnvironment=false }
+  }
   const applicationItems = (): MenuItemConstructorOptions[] => [
     ...COMPANY_CANDIDATE ? [{
+      label: '环境自检', enabled: !checkingCompanyEnvironment, click: () => {void showCompanyEnvironment()},
+    }, {
       label: '退出公司登录并关闭麦米',
       enabled: backend.host !== undefined && !quitting && !shellInstallerOwnsQuit,
       click: () => { void requestCompanySignOut() },

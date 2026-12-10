@@ -39,6 +39,8 @@ from .entry_compression import EntryCompression
 app.add_middleware(EntryCompression)
 from .path_check import PathCheck
 app.add_middleware(PathCheck)
+from .request_trace import RequestTrace
+app.add_middleware(RequestTrace)
 from .cosmic_entry import router as cosmic_router
 app.include_router(cosmic_router)
 app.include_router(iam_router)
@@ -92,6 +94,17 @@ async def stop_managed_retention():
 async def iam_failure_response(request: Request, exc: IAMFailure):
     return JSONResponse({"detail": exc.code}, status_code=exc.status,
                         headers={"Cache-Control": "no-store", "Pragma": "no-cache"})
+
+
+@app.exception_handler(500)
+async def unexpected_error(request: Request, exc: Exception):
+    from fastapi.responses import PlainTextResponse
+    from .request_trace import HEADER
+    headers = {'Cache-Control': 'no-store'}
+    trace = getattr(request.state, 'maimi_trace_id', None)
+    if trace:
+        headers[HEADER] = trace
+    return PlainTextResponse('Internal Server Error', status_code=500, headers=headers)
 
 
 class ChatRequest(BaseModel):

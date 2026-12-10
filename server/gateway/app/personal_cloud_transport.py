@@ -40,6 +40,9 @@ def client(name, timeout):
     # Command-line callers without an ASGI lifespan own their own transport.
     transport = _transports.get(asyncio.get_running_loop(), {}).get(name)
     options = {"transport": transport} if transport is not None else {}
+    from . import request_trace
+    if name == 'manager' and (trace := request_trace.current.get()):
+        options['headers'] = {request_trace.HEADER: trace}
     return httpx.AsyncClient(timeout=timeout, trust_env=False, follow_redirects=False, **options)
 
 

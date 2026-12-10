@@ -10,6 +10,7 @@ from pathlib import Path
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from ..portal_assets import MONITOR, asset_response, version_links
+from .alert_catalog import enrich_snapshot
 from .monitor import actual_iam, DEVELOPERS, Denied, HEADERS, USER
 
 SAMPLE = Path('/run/maimi-monitor/cluster.json')
@@ -163,6 +164,7 @@ async def report():
     view['queue_thresholds'] = {'warning_seconds':QUEUE_WARNING_SECONDS,'critical_seconds':QUEUE_CRITICAL_SECONDS,
                                 'warning_waiting':5,'critical_waiting':20}
     view['generated_at'] = time.time()
+    enrich_snapshot(view['alerts'])
     return view
 
 

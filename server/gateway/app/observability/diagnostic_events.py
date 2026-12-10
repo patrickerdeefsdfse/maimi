@@ -10,6 +10,8 @@ MESSAGES = {
     'HTTP_LIMITED': '网关请求触发限流',
     'SERVICE_ERROR': '订单接口调用失败',
     'SERVICE_OK': '订单接口调用完成',
+    'SKILL_ORDER_CALL': '销售订单工具调用',
+    'SKILL_APPROVAL_CALL': '销售订单审核工具调用',
     'READY': '工作区已可用',
     'RELEASED': '工作区已释放',
     'UNCERTAIN': '运行状态待核实',
@@ -28,9 +30,14 @@ SECTIONS = {'gateway':'service','personal-cloud-manager':'service','execution-ma
 _lock = threading.Lock()
 _recent = Counter()
 _replica = 'replica-' + hashlib.sha256(os.urandom(16)).hexdigest()[:10]
+_OUTCOMES = {
+    ('gateway','HTTP_SERVER_ERROR'):'ERROR', ('gateway','HTTP_LIMITED'):'WARN',
+    ('sales-orders','SERVICE_ERROR'):'ERROR', ('sales-orders','SERVICE_OK'):'INFO',
+    ('sales-orders','SKILL_ORDER_CALL'):'INFO', ('sales-orders','SKILL_APPROVAL_CALL'):'INFO',
+}
 
 def record(source, code):
-    if source not in ('gateway','sales-orders') or code not in ('HTTP_SERVER_ERROR','HTTP_LIMITED','SERVICE_ERROR','SERVICE_OK'):
+    if (source,code) not in _OUTCOMES:
         return
     now = int(time.time()) // 60 * 60
     with _lock:
@@ -45,7 +52,7 @@ def pending(now):
         for key in list(_recent):
             if key[0] < now-600:
                 del _recent[key]
-        return [(at,source,_replica,'INFO' if code=='SERVICE_OK' else 'WARN' if code=='HTTP_LIMITED' else 'ERROR',
+        return [(at,source,_replica,_OUTCOMES[source,code],
                  code,min(n,2147483647)) for (at,source,code),n in _recent.items()]
 
 class GatewayOutcomes:

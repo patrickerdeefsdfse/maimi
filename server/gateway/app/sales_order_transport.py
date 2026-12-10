@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 from uuid import NAMESPACE_OID, uuid5
 
 import httpx
+from . import request_trace
 
 LOG = logging.getLogger("maimi.sales_orders")
 
@@ -34,6 +35,7 @@ async def rpc(action, arguments, *, source, employee="", conversation="", displa
                             conversation=conversation, display_name=display_name, authorize=authorize)
     except Exception:
         record('sales-orders','SERVICE_ERROR')
+        request_trace.remember('TRACE_ORDER_ERROR')
         raise
     record('sales-orders','SERVICE_OK')
     return result
@@ -48,6 +50,8 @@ async def _rpc(action, arguments, *, source, employee="", conversation="", displ
                "x-maimi-order-source":source,"x-maimi-order-employee":employee,"x-maimi-order-session":conversation}
     if display_name:
         headers["x-maimi-order-name"] = base64.b64encode(display_name.encode("utf8")).decode("ascii")
+    if trace := request_trace.current.get():
+        headers[request_trace.HEADER] = trace
     async with httpx.AsyncClient(trust_env=False,timeout=httpx.Timeout(520,connect=5),follow_redirects=False,headers=headers) as client:
         async def send(message):
             async with client.stream("POST",url,json=message) as response:
@@ -138,6 +142,8 @@ def bind(access, authorize):
                 if text:
                     arguments = {**arguments, 'chat_text':text.decode() if isinstance(text,bytes) else text}
         conversation = str(uuid5(NAMESPACE_OID, access.owner+":"+access.session_id+":"+access.epoch))
+        from .observability.diagnostic_events import record
+        record('sales-orders', 'SKILL_APPROVAL_CALL' if approval else 'SKILL_ORDER_CALL')
         return await rpc(action,arguments,source=access.permit["source"],employee=access.actor.user_no,
                          conversation=conversation, display_name=access.actor.display_name if action in {"recognize","recognize_test","recognize_production","stage_file"} else "", authorize=verify)
     return call

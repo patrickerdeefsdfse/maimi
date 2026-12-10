@@ -2,6 +2,10 @@
 const MonitorView = (() => {
   const labels = {available:'已采集',unavailable:'采集不可用',unhealthy:'检查未通过',not_instrumented:'尚未接入',not_configured:'尚未配置',not_connected:'尚未接入',partial:'部分已采集',stale:'数据已过期',failed:'执行失败',requires_employee_verification:'需实际账号验证',not_applicable_single_node_test:'单机测试不适用',dashboard_only:'仅页面提醒，未接通知渠道',nodes:'节点指标',services:'应用组件',host:'本机资源',entry:'旧版入口探测',local_app:'本机到应用就绪检查',external_entry:'服务器到外部 HTTPS 入口',api:'集群管理接口',nas:'NAS',database_backup:'数据库备份',database_metrics:'数据库与排队指标',managed_storage:'托管文件统计',nas_backup:'NAS 备份',production:'正式集群',business_login:'实际登录与业务',remote_host_disks:'其他服务器磁盘',notifications:'告警通知',system:'系统盘',data:'数据盘',chat:'聊天池',execution:'执行池',collector:'采集器',database:'数据库',storage:'共享存储'};
   const alerts = {
+    storage_pool_capacity:['共享存储计费占用达到保护预警线','核对共享池使用率与最近的新增文件量。'],
+    storage_backend_unavailable:['共享存储实际可用空间暂无法核实','检查存储挂载与采集账户的访问状态。'],
+    storage_backend_capacity_low:['共享存储剩余空间触及写入保护线','核对实际剩余空间和预留容量。'],
+    storage_personal_soft_quota:['有用户已超出个人参考额度','查看共享余量与个人用量趋势。'],
     COLLECTOR_STALE:['采集数据已过期','检查采集定时器。下方旧数据不能代表此刻状态。'],
     COLLECTOR_UNAVAILABLE:['采集器没有可用数据','检查采集任务、文件权限和最近一次执行结果。'],
     NODE_UNHEALTHY:['计算节点未就绪或已报告资源压力','检查节点状态和主机资源；不要直接删除仍可能运行的任务。'],
@@ -44,15 +48,17 @@ const MonitorView = (() => {
   const percent = n => typeof n === 'number' && Number.isFinite(n) ? (n*100).toFixed(1)+'%' : '未知';
   const timestamp = n => typeof n === 'number' && Number.isFinite(n) ? new Date(n*1000).toLocaleString('zh-CN') : '尚无记录';
   function message(a) {
-    let pair=alerts[a.code];
+    let pair=Object.hasOwn(alerts,a.code) ? alerts[a.code] : null;
     if(!pair && String(a.code).endsWith('_COLLECTION_FAILED')) pair=['部分监控项目采集失败','检查该项目的采集程序和权限，缺失数据不能视为正常。'];
-    if(!pair) pair=[a.message||'监控检查需要关注','查看对应服务和最近采集结果。'];
+    if(!pair) pair=[a.catalog_title||'巡检项目待核对','查看对应服务和最近采集结果。'];
+    if(a.catalog_title) pair=[a.catalog_title,a.suggested_action||pair[1]];
     const detail=[];
     if(a.reason)detail.push(reasons[a.reason]??'探测未完成');
     if(typeof a.percent==='number')detail.push(a.percent.toFixed(1)+'%');
     if(typeof a.waiting==='number')detail.push(a.waiting+' 个请求等待');
     if(typeof a.oldest_seconds==='number')detail.push('最长 '+a.oldest_seconds+' 秒');
-    return {title:pair[0],action:pair[1],detail:detail.join(' · '),scope:label(a.scope),severity:a.severity||'warning'};
+    const code=(a.catalog_title || Object.hasOwn(alerts,a.code)) ? a.code : '';
+    return {code,title:pair[0],action:pair[1],detail:detail.join(' · '),scope:label(a.scope),severity:a.severity||'warning'};
   }
   function serviceStatus(row) {
     const state=row.display_state || (row.phase==='Succeeded'?'completed':row.ready?'ready':row.phase==='Failed'?'failed':row.deleting_at?'terminating':'not_ready');
@@ -128,7 +134,13 @@ function render(v){
      ['活动告警',fresh ? String(all.length) : '未确认','当前采集到的告警']
    ]);
  }
- $('alerts').replaceChildren(...(all.length?all.map(x=>{const m=V.message(x),p=node('div',null,'alert '+(m.severity==='critical'?'critical':m.severity==='info'?'notice':'warning'));p.append(node('strong',m.title+(m.scope?' · '+m.scope:'')),node('p',m.detail),node('p',m.action));return p;}):[node('p','当前已接入项目没有活动告警；仍需查看尚未覆盖的项目。','ok')]));
+ $('alerts').replaceChildren(...(all.length?all.map(x=>{
+   const m=V.message(x),p=node('div',null,'alert '+(m.severity==='critical'?'critical':m.severity==='info'?'notice':'warning'));
+   p.append(node('strong',m.title+(m.scope?' · '+m.scope:'')));
+   if(m.code) p.append(node('p',m.code));
+   if(m.detail) p.append(node('p',m.detail));
+   p.append(node('p',m.action));return p;
+ }):[node('p','当前已接入项目没有活动告警；仍需查看尚未覆盖的项目。','ok')]));
  const external=v.external_entry??{};
  cards('entry-cards',[['应用内部 /health',V.entryStatus(v.local_app?.checks?.['/health']),'进程健康，不代表员工能登录'],['应用内部 /ready',V.entryStatus(v.local_app?.checks?.['/ready']),'应用依赖与就绪检查'],['服务器访问 HTTPS 入口',V.entryStatus(external),'仅代表'+(v.host_role??'本机')+'视角，保留证书校验']]);
  const stepLabel=value=>({passed:'通过',failed:'失败',not_checked:'未检查'})[value]??'未能完成检查';
@@ -368,6 +380,7 @@ function meterLine(name,ratio,value) {
 function renderLive(v) {
   snapshot=v;
   renderDevices();
+
   const production=v.environment==='PRODUCTION';
   const fleet=production?roles:[v.host_role||'测试机'];
   $('fleet').replaceChildren(...fleet.map(role=>{
@@ -423,6 +436,22 @@ function renderHistory(v) {
     ['监控表占用',available?V.bytes(v.database_bytes):'未采集','含历史统计和索引']
   ]);
   renderDevices();
+  const days = [...(v?.days || [])].reverse();
+  const calendar = new Intl.DateTimeFormat('zh-CN', {timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'});
+  table('meter-days', days.map(day => [
+    calendar.format(new Date(day.day * 1000)), day.model_requests, day.token_samples,
+    day.token_samples > 0 ? day.input_tokens.toLocaleString() : '未计量',
+    day.token_samples > 0 ? day.output_tokens.toLocaleString() : '未计量'
+  ]));
+  $('meter-note').textContent = !available ? '计量服务暂不可用。' : !days.length ? '所选日期尚无日汇总。' :
+    '按模型服务回执汇总。部分调用可能缺少用量；实际费用以公司账单为准。';
+  const skillNames = {SKILL_ORDER_CALL:'销售订单',SKILL_APPROVAL_CALL:'销售订单审核'};
+  const skillCalls = v?.skill_calls || [];
+  table('skill-calls', skillCalls.map(item => [
+    calendar.format(new Date(item.day * 1000)),skillNames[item.code],item.calls
+  ]));
+  $('skill-calls-note').textContent = !available ? '计量服务暂不可用。' : !skillCalls.length ?
+    '所选日期尚无已记录的销售技能工具调用。' : '按员工任务实际发起的工具调用统计，一笔订单可调用多次。模型用量按日另计。';
   ranking('model-ranking',(v?.users??[]).map(u=>({name:u.owner_label,value:u.model_requests??0})),'次',available?'此时段暂无使用记录。':'用户排行暂未取得。');
   table('history-users',(v?.users??[]).map(u=>[u.owner_label,u.model_requests??0,u.active_days,u.failed,u.token_samples?(u.input_tokens+u.output_tokens).toLocaleString():'未计量',V.timestamp(u.last_seen)]));
   $('people-note').textContent=available?'按模型调用排序。'+(v.users_complete?'显示此时段全部已记录用户。':'当前只显示前 500 位。'):'用户统计暂不可用。';

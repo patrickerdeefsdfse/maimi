@@ -2,14 +2,13 @@
 import re
 import time
 from .diagnostic_events import MESSAGES, SOURCES, SECTIONS, pending
+from .. import request_trace
 from .history_store import connect, owner_key
-from .production_monitor import MESSAGES as SYSTEM_MESSAGES
+from .alert_catalog import ALERT_TITLES, GUIDES
 
 DAY = 86400
 LEVELS = ('INFO','WARN','ERROR')
-TITLES = {**SYSTEM_MESSAGES, **MESSAGES,
-    'REDIS_MEMORY_HIGH':'Redis 内存水位偏高','REDIS_MEMORY_CRITICAL':'Redis 内存水位严重偏高',
-    'SECONDARY_SEARCH_EGRESS_UNREACHABLE':'次要搜索出口未连通',
+TITLES = {**ALERT_TITLES, **MESSAGES, **request_trace.TITLES,
     'DATABASE_CONNECTIONS_HIGH':'数据库连接数偏高','QUEUE_WAIT_HIGH':'工作区排队时间偏长',
     'QUEUE_METRICS_UNAVAILABLE':'工作区排队指标不可用','WORKER_OUTCOME_UNCERTAIN':'工作区状态待核实',
     'DATABASE_METRICS_UNAVAILABLE':'数据库采样不可用','STORAGE_METRICS_UNAVAILABLE':'存储采样不可用',
@@ -26,6 +25,8 @@ def observations(view):
         if not isinstance(code,str) or not re.fullmatch('[A-Z][A-Z_0-9]{1,60}',code):
             continue
         scope = a.get('scope')
+        if scope == 'NAS':
+            scope = 'nas'
         # Owner-specific queue entries can contain personal identifiers. Only aggregate queues qualify.
         if code == 'QUEUE_WAIT_HIGH' and scope not in ('chat','execution'):
             continue
@@ -59,9 +60,13 @@ def monitor_alerts(c, view, now):
     events = []
     for (code,scope),level in found.items():
         previous = existing.get((code,scope))
+        # Older gateways recorded a collective NAS observation as "cluster".
+        # Keep the open incident's ID, acknowledgements and event references.
+        if not previous and (code,scope) == ('NAS_BACKUP_UNKNOWN','nas'):
+            previous = existing.pop((code,'cluster'),None)
         if previous:
-            c.execute('UPDATE maimi_monitor.diagnostic_alerts SET last_seen=%s,level=%s WHERE id=%s',
-                      (now,level,previous['id']))
+            c.execute('UPDATE maimi_monitor.diagnostic_alerts SET last_seen=%s,level=%s,scope=%s WHERE id=%s',
+                      (now,level,scope,previous['id']))
         else:
             row = c.execute('''INSERT INTO maimi_monitor.diagnostic_alerts(code,scope,level,first_seen,last_seen)
                 VALUES(%s,%s,%s,%s,%s) RETURNING id''',(code,scope,level,now,now)).fetchone()
@@ -81,6 +86,7 @@ def collect(view, now=None):
     now = int(time.time() if now is None else now)
     with connect() as c:
         add_events(c,pending(now))
+        add_events(c,request_trace.recent(now))
         for source in ('gateway','sales-orders'):
             marker(c,source,now)
         if not c.execute('SELECT pg_try_advisory_xact_lock(1010626) AS held').fetchone()['held']:
@@ -148,6 +154,20 @@ def acknowledge(identifier, employee):
         return r
 
 def read(*, alerts, source, level, status, keyword, since, until, page, page_size):
+    # Both search and pagination see the same incident as the returned row,
+    # including events written before this join existed. A missing incident
+    # still has a visible lifecycle event, with its original reference.
+    scope = """CASE WHEN a.code='NAS_BACKUP_UNKNOWN' AND a.scope='cluster'
+                    THEN 'nas' ELSE a.scope END"""
+    if alerts:
+        table=f"""(SELECT a.id,a.level,a.code,{scope} AS scope,a.first_seen,a.last_seen,
+                   a.acknowledged_at,a.resolved_at FROM maimi_monitor.diagnostic_alerts a) AS entries"""
+    else:
+        table=f"""(SELECT e.id,e.level,e.code,e.scope,e.observed,e.source,e.occurrences,
+                   a.code AS alert_code,{scope} AS alert_scope
+                   FROM maimi_monitor.diagnostic_events e
+                   LEFT JOIN maimi_monitor.diagnostic_alerts a
+                   ON e.source='monitor' AND e.scope='alert-' || a.id::text) AS entries"""
     ts = 'last_seen' if alerts else 'observed'
     clauses,params=[ts+' BETWEEN %s AND %s'],[since,until]
     if level!='all':
@@ -161,12 +181,15 @@ def read(*, alerts, source, level, status, keyword, since, until, page, page_siz
     if keyword:
         # Literal substrings, including non-English titles; '%' and '_' cannot expand a scan.
         codes=[code for code,label in TITLES.items() if keyword.casefold() in (code+' '+label).casefold()]
-        clauses.append('(code=ANY(%s::text[]) OR strpos(lower(scope),lower(%s))>0'
-                       +(')' if alerts else ' OR strpos(lower(source),lower(%s))>0)'))
-        params.extend([codes,keyword] if alerts else [codes,keyword,keyword])
-    table='maimi_monitor.diagnostic_alerts' if alerts else 'maimi_monitor.diagnostic_events'
+        matches=['code=ANY(%s::text[])','strpos(lower(scope),lower(%s))>0']
+        params.extend([codes,keyword])
+        if not alerts:
+            matches.extend(['strpos(lower(source),lower(%s))>0','alert_code=ANY(%s::text[])',
+                            'strpos(lower(alert_scope),lower(%s))>0'])
+            params.extend([keyword,codes,keyword])
+        clauses.append('('+' OR '.join(matches)+')')
     fields=('id,scope,code,level,first_seen,last_seen,acknowledged_at,resolved_at' if alerts else
-            'id,observed AS time,scope,code,level,source,occurrences')
+            'id,observed AS time,scope,code,level,source,occurrences,alert_code,alert_scope')
     predicate=' WHERE '+' AND '.join(clauses)
     with connect() as c:
         c.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
@@ -180,6 +203,12 @@ def read(*, alerts, source, level, status, keyword, since, until, page, page_siz
         row['section']=SECTIONS.get(row.get('source'),'alert')
         if alerts:
             row['status']='resolved' if row['resolved_at'] else 'acknowledged' if row['acknowledged_at'] else 'open'
+        incident = row['code'] if alerts else row.get('alert_code')
+        if incident:
+            if not alerts:
+                row['summary'] += ' · ' + TITLES.get(incident,'巡检告警')
+            if incident in GUIDES:
+                row['suggested_action'] = GUIDES[incident][1]
     now=int(time.time())
     coverage={s:{'sampled_at':markers.get(s),'status':'observed' if now-markers.get(s,0)<=180 else
                   'stale' if s in markers else 'unavailable'} for s in SOURCES}

@@ -8,10 +8,12 @@ import {createRequire} from 'node:module';
 import {createCompanyModelBridge} from './company-model-bridge.mjs';
 import {companyModelDescription} from './company-model-description.mjs';
 import {createCompanyDeviceLogin} from './company-device-login.mjs';
+import {desktopSelfCheck} from './employee-self-check.mjs';
 import {startDesktopTelemetry} from './desktop-telemetry.mjs';
+import {activeDesktopOutcomes} from './desktop-outcomes.mjs';
 import {createDistributionSync} from './distributed-sync.mjs';
 import nativeDigests from './trusted-native-digests.json' with {type:'json'};
-const DESKTOP_VERSION='0.15.14';
+const DESKTOP_VERSION='0.15.15';
 const require=createRequire(import.meta.url);
 const companyAuth=require('./company-auth/auth.cjs');
 const MARKER='maimi-native-desktop-isolated-candidate-state-v1';
@@ -114,8 +116,11 @@ export async function startCompanyNativeSession({auth,models,defaultModel,runtim
   distribution=createDistributionSync({home,runtimeRoot,gatewayOrigin,testOnly,nativeDigests,getAuthorization:()=>active?auth:null,apply:action=>control('apply-distribution',action)});
   distribution.start();
   onStatus('ready');
-  if(!testOnly)telemetry=startDesktopTelemetry({version:DESKTOP_VERSION,getAuthorization:()=>active?auth:null,request:companyAuth.jsonRequest});
+  const outcomes=activeDesktopOutcomes();
+  if(!testOnly)telemetry=startDesktopTelemetry({version:outcomes?.version ?? DESKTOP_VERSION,outcomes,getAuthorization:()=>active?auth:null,request:companyAuth.jsonRequest});
   return {...page,home,stop,resolveDragResource:(address,signal)=>dragRequest(child,address,signal),hasCompanySession:()=>active&&auth.expiresAt>Date.now(),refreshDistribution:()=>distribution.refresh(),
+   selfCheck:()=>desktopSelfCheck({token:active?auth.token:undefined,workspace, gateway:gatewayOrigin,
+    hasWps:async()=>(await control('inspect-wps')).available===true}),
    inspectQuit:async()=>{const v=await control('quit-inspection');if(typeof v.activeTasks!=='boolean'||typeof v.scheduledTasks!=='boolean')throw Error('NATIVE_CONTROL_INVALID');return {activeTasks:v.activeTasks,scheduledTasks:v.scheduledTasks};},
    updateTasks:async action=>{if(!['inspect','lock','unlock'].includes(action))throw Error('NATIVE_UPDATE_ACTION_INVALID');const v=await control('update-tasks',action);if(typeof v.active!=='boolean')throw Error('NATIVE_CONTROL_INVALID');return v.active;},cloudEntryRequired:false,companyPublishAllowed:false};
  }

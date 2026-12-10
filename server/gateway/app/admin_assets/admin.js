@@ -33,16 +33,28 @@
       $('system-refresh').disabled = true;
       const devices = document.body.dataset.monitor === 'true';
       $('device-versions').hidden = !devices;
+      $('desktop-outcomes').hidden = !devices;
       const release = get('/v1/personal-cloud/web/navigation').then(({windows}) => {
         $('release-version').textContent = windows?.version || '版本尚未登记';
         $('release-status').textContent = windows?.bytes ? 'Windows x64 · ' + (windows.bytes / 1048576).toFixed(1) + ' MiB' : 'Windows x64';
       }).catch(error => { $('release-version').textContent = '发布信息暂未取得'; $('release-status').textContent = error.message; });
       const history = devices && get('/v1/developer-monitor/history/day').then(data => {
         const items = data.status === 'available' ? data.devices || [] : [];
+        const outcomes = data.desktop_outcomes || [];
+        const names = {runtime_main:'主程序异常',runtime_renderer:'界面异常',runtime_host:'工作区异常',
+          update_check:'检查更新失败',update_download:'下载更新失败',update_install:'安装失败',installed:'目标版本启动成功'};
+        const reasons = {network:'网络',disk:'磁盘',integrity:'文件校验',unknown:'待确定',none:'—'};
+        $('outcome-rows').replaceChildren(...outcomes.map(o => row('td', [o.version, names[o.kind], reasons[o.reason], o.events])));
+        const count = kind => outcomes.filter(o => o.kind === kind).reduce((total, o) => total + o.events, 0);
+        const succeeded = count('installed'), completed = succeeded + count('update_install');
+        $('outcome-status').textContent = data.status !== 'available' ? '回执统计暂不可用。' :
+          !data.desktop_outcomes_complete && outcomes.length ? '显示回执数最多的 500 组。' :
+          completed ? '已回报安装结果 ' + completed + ' 次，其中目标版本已启动 ' + succeeded + ' 次（' + (100*succeeded/completed).toFixed(1) + '%）。' :
+          '尚无安装结果回执。支持上报的客户端登录后会补传；离线或尚未回报的设备不参与统计。';
         $('device-rows').replaceChildren(...items.map(item => row('td', [item.version, item.devices, item.recently_online])));
         $('device-note').textContent = data.status !== 'available' ? '设备采样暂不可用。' :
-          items.length ? '按最近一天采集的设备回执统计。' : '最近一天尚无设备回执。';
-      }).catch(error => { $('device-rows').replaceChildren(); $('device-note').textContent = error.message; });
+          items.length ? '按设备最近一次回执统计版本，保留期为 30 天。' : '保留期内尚无设备回执。';
+      }).catch(error => { $('device-rows').replaceChildren(); $('outcome-rows').replaceChildren(); $('device-note').textContent = error.message; $('outcome-status').textContent = error.message; });
       await Promise.all([release, history]); $('system-refresh').disabled = false;
     }
     $('system-refresh').addEventListener('click', refreshSystem); void refreshSystem(); return;
@@ -78,6 +90,33 @@
     });
     return button;
   }
+  function lines(first, second) {
+    const group = document.createElement('div');
+    group.textContent = first ?? '—';
+    if (second) {
+      const detail = document.createElement('small');
+      detail.textContent = second;
+      group.append(document.createElement('br'), detail);
+    }
+    return group;
+  }
+  function eventOrigin(item) {
+    const scope = item.alert_scope || item.scope;
+    const group = lines(item.source, scope);
+    if (/^[a-f0-9]{32}$/.test(scope) && navigator.clipboard?.writeText) {
+      const copy = document.createElement('button');
+      copy.type = 'button';
+      copy.textContent = '复制诊断码';
+      copy.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(scope);
+          copy.textContent = '已复制';
+        } catch { copy.textContent = '请选中诊断码复制'; }
+      });
+      group.append(document.createElement('br'), copy);
+    }
+    return group;
+  }
   function syncFilters() {
     const mode = type.value;
     document.querySelectorAll('[data-filter]').forEach(n => { n.hidden = !n.dataset.filter.split(' ').includes(mode); });
@@ -89,11 +128,12 @@
     $('log-rows').replaceChildren(); $('prev').disabled = $('next').disabled = true;
     $('log-status').textContent = '正在读取…'; $('export').removeAttribute('href');
     const heads = mode === 'audit' ? ['操作时间','动作','插件 / 版本','操作人','员工','状态'] :
-      mode === 'alerts' ? ['开始时间','级别','节点或组件 / 摘要','状态','恢复时间','处理'] : ['时间','级别','来源','事件代码','摘要'];
+      mode === 'alerts' ? ['开始时间','级别','对象 / 告警码','原因与建议','状态','恢复时间','处理'] : ['时间','级别','来源 / 对象','事件 / 告警码','摘要与建议'];
     $('log-head').replaceChildren(row('th', heads));
     const end = Math.floor(Date.now() / 1000);
     const q = new URLSearchParams({page:String(page), page_size:'40', since:String(end - Number($('hours').value) * 3600), until:String(end), level:$('level').value});
     if ($('hours').value === '720') q.delete('since');
+    if (mode !== 'audit') q.set('keyword', $('keyword').value.trim());
     let url;
     if (mode === 'audit') {
       const employee = $('audit-employee').value.trim().toUpperCase();
@@ -102,15 +142,15 @@
     } else if (mode === 'alerts') {
       q.set('status', $('alert-status').value); url = api + 'alerts?' + q;
     } else {
-      q.set('source', $('source').value); q.set('keyword', $('keyword').value.trim()); url = api + 'events?' + q;
+      q.set('source', $('source').value); url = api + 'events?' + q;
     }
     try {
       const data = await get(url, {signal:active.signal});
       if (revision !== generation) return;
       const items = data.items || [];
       const rows = items.map(item => mode === 'audit' ? [time(item.created_at), actionName[item.action] || item.action, [item.plugin_key,item.version].filter(Boolean).join(' / '),item.actor,item.employee,item.status] :
-        mode === 'alerts' ? [time(item.first_seen),badge(item.level),[item.scope,item.summary || item.code].filter(Boolean).join(' · '),badge(item.status),time(item.resolved_at),ackButton(item)] :
-        [time(item.time),badge(item.level),item.source,item.code,item.summary]);
+        mode === 'alerts' ? [time(item.first_seen),badge(item.level),lines(item.scope,item.code),lines(item.summary,item.suggested_action),badge(item.status),time(item.resolved_at),ackButton(item)] :
+        [time(item.time),badge(item.level),eventOrigin(item),lines(item.code,item.alert_code),lines(item.summary,item.suggested_action)]);
       $('log-rows').replaceChildren(...rows.map(values => row('td', values)));
       const total = Number.isFinite(data.total) ? data.total : items.length;
       const pages = Math.max(1, Math.ceil(total / (data.page_size || 40)));

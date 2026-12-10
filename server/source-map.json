@@ -4,11 +4,11 @@
   "files": [
     {
       "path": "CHANGELOG.md",
-      "sha256": "d7a2b64fdd65920738c9baa9ee8f9a896246131c9461f7a31570871b1963131d"
+      "sha256": "69fb50aa672a2efbc53e3d4428e52309182a32813c40c388404736690b55aa66"
     },
     {
       "path": "README.md",
-      "sha256": "a5519f1203ac7e3bc574441a7512e6571559193e2d4797d842e30eb6a810b8c2"
+      "sha256": "93a01e08e165cd90c430689c9a8f206fde673375a2afd2448d3c6e8f39067756"
     },
     {
       "path": "deploy/README.md",
@@ -120,7 +120,7 @@
     },
     {
       "path": "deploy/kustomize/base/maimi-production/Deployment/gateway.json",
-      "sha256": "fb391007e880ce0c60f4571a68aaca5589ea3579e0af5b606ea4109076e22580"
+      "sha256": "0cf66e122b93ce16b10d8bde2277ec830e477fef2a9e84745d427158bdbf0bd4"
     },
     {
       "path": "deploy/kustomize/base/maimi-production/Deployment/personal-cloud-manager.json",
@@ -284,7 +284,7 @@
     },
     {
       "path": "desktop/README.md",
-      "sha256": "d2f1fba4f264fd7890959740975b75abd59fbdffa30ed7fc356bf23fc243ac5b"
+      "sha256": "ac07a3ef1a1abf08026d096f758aa12bb2680713388b4237bf1870389a5b0ce9"
     },
     {
       "path": "desktop/deps/alpha4-windows.json",
@@ -348,11 +348,11 @@
     },
     {
       "path": "desktop/shell/maimi/company-desktop-session.mjs",
-      "sha256": "8e52eb7a96a315406bf0347d246ce9422e9a1d6baa6852e8c3ab2738261c953a"
+      "sha256": "6604a6f23670f1142e2dfa83ee684072fb625abeac372d996703c75a8ba568d7"
     },
     {
       "path": "desktop/shell/maimi/company-host-child.mjs",
-      "sha256": "8abf52f8293d2eeece30141534743a78bfbc51eb1f42a79985f1f970fbdfec04"
+      "sha256": "d9057a1e1b44bc06414c7ddd559f8e91fab53b130c107550d3dd4396e950be24"
     },
     {
       "path": "desktop/shell/maimi/company-model-bridge.mjs",
@@ -365,6 +365,18 @@
     {
       "path": "desktop/shell/maimi/company-search.mjs",
       "sha256": "ad6d226766d50655cc6b08441d737fd9fc8aed936e3a2179bbeff9083f608702"
+    },
+    {
+      "path": "desktop/shell/maimi/desktop-outcomes.mjs",
+      "sha256": "f9afc181cad905af2b5a9d46150dd33462aae9da4c93086b113877ccf1c3e1fb"
+    },
+    {
+      "path": "desktop/shell/maimi/desktop-telemetry.mjs",
+      "sha256": "cb0ec503e46b2386cb6b28a4ad6024a9ea7298dc99f99a0abce0efd8e924fec9"
+    },
+    {
+      "path": "desktop/shell/maimi/employee-self-check.mjs",
+      "sha256": "3bd9d167c40ef8d31587ab5d3928855f47d2a54b3c8a631b735589e7d3887f69"
     },
     {
       "path": "desktop/shell/maimi/managed-plugin-source/policy.mjs",
@@ -396,11 +408,19 @@
     },
     {
       "path": "desktop/shell/package.json",
-      "sha256": "61974103c851537b6913394465bb48a4212b9fddbb6e69c3aae47580f167f616"
+      "sha256": "55e7fe16de4ce1561849b80193ec7288543aa7ec1507af3d20a58f40f1521706"
+    },
+    {
+      "path": "desktop/shell/src/company-shell-host.ts",
+      "sha256": "b06ba13d46ba8bb726fad9f8d33897fde717c6c3abf8f89553776ae8a34f168a"
     },
     {
       "path": "desktop/shell/src/host-protocol.ts",
       "sha256": "215d8f4e5dcc962e2c85e24e82efae599db728bf103cd5e075b539e3011d8674"
+    },
+    {
+      "path": "desktop/shell/src/main.ts",
+      "sha256": "cbdba535ffb665f69539a2e0cd65938c14f41c0043f2fd27c3c5f7c4a9ac17f9"
     },
     {
       "path": "desktop/tests/company-model-description.test.mjs",
@@ -411,8 +431,16 @@
       "sha256": "dd363a4e141d8a20b021a0519edbe4ea464700e9d49537a7896edc32300ace52"
     },
     {
+      "path": "desktop/tests/desktop-outcomes.test.mjs",
+      "sha256": "91da40816c158aac0612e61719ced2e4c5b44d397924f900f702b46d067ce5a7"
+    },
+    {
       "path": "desktop/tests/profile-state.test.mjs",
       "sha256": "4bab3a35d92b7da25aa2dc473ce7c0f1f543c626d163342329b46a635fbe1722"
+    },
+    {
+      "path": "desktop/tests/self-check.test.mjs",
+      "sha256": "3f70d202cae2817a7d1129b0a03a622853fb7a69fdacc89f7a22a1eb1416b32a"
     },
     {
       "path": "docs/2026-12-09-runtime-verification.md",
@@ -435,8 +463,16 @@
       "sha256": "6f9f50ecd9d5aa593c97fca84360acfbb38bdc324ea5a674deee2d7bbe0163e0"
     },
     {
+      "path": "docs/employee-quick-start.zh-CN.md",
+      "sha256": "0142cbb3662c9e95ed629204911efb86b0500f3998020bc5ff72e1f38c76ee65"
+    },
+    {
       "path": "docs/enterprise-skills.md",
       "sha256": "ef0c8973bc52cf99ff7c60fb0a0f6d765f3dd0ef51649741b873e4b07c69d2d2"
+    },
+    {
+      "path": "docs/operations-baseline.zh-CN.md",
+      "sha256": "45d4128f6573e10ec53cec990595691a29954b9c52df60763bd04a8fc5670e82"
     },
     {
       "path": "docs/operations.md",
@@ -800,19 +836,19 @@
     },
     {
       "path": "server/gateway/app/admin_assets/admin.js",
-      "sha256": "b532d6fd9edde6a588a633902e1923fd340228b1d8cec0c83343536b609190db"
+      "sha256": "8aaa6b1152a40dddf3f6ae071e8ad98ef74bd974483eaae244db578661168562"
     },
     {
       "path": "server/gateway/app/admin_assets/index.html",
-      "sha256": "91906ff4c5ed18d3b166cd7d859091709ac140a9a7a62f40f78e656fc6a688ef"
+      "sha256": "dceecd5a0a43c793cac9ca73cbe523d1f211a41e8e33406c85cb0de6197503db"
     },
     {
       "path": "server/gateway/app/admin_assets/logs.html",
-      "sha256": "ef5af60240a0ef4a111b5fb1b4bc0cf70cd1705623b64001de4c6044fb26f1ed"
+      "sha256": "0162b22bba1c3a334dae4119e5fd424d7413d3dadbde41d9977293c749cdb0d4"
     },
     {
       "path": "server/gateway/app/admin_assets/system.html",
-      "sha256": "80aa960b7d248a8044449bab97626cff11b77902503ebf9dc630322f2b94bd8d"
+      "sha256": "89c85f7a660561c1d9f2b342cf1d4a6a32e2e04e4e9cc99d90953088bef1e790"
     },
     {
       "path": "server/gateway/app/admin_console.py",
@@ -987,6 +1023,22 @@
       "matches_reference_bytes": false
     },
     {
+      "path": "server/gateway/app/employee_help_assets/check.js",
+      "sha256": "4e6bac5413fd0b6fde59b889cbdb6287610250978d9aa1c5a655c028d961604c"
+    },
+    {
+      "path": "server/gateway/app/employee_help_assets/help.css",
+      "sha256": "8f21ba08880b87306e013aeb9b7268ba458676fb4b11688847cb41875fb6ef66"
+    },
+    {
+      "path": "server/gateway/app/employee_help_assets/quick-start.md",
+      "sha256": "0142cbb3662c9e95ed629204911efb86b0500f3998020bc5ff72e1f38c76ee65"
+    },
+    {
+      "path": "server/gateway/app/employee_self_check.py",
+      "sha256": "d3f1f47034b08b00448f4723710bff390689318888e39c43cfbb79a5a5899f86"
+    },
+    {
       "path": "server/gateway/app/enterprise_connectors.py",
       "sha256": "f51818f2e2fc44b9c6ad541e8a36ec5c07e91d16f081491e0762a7e366c5a406"
     },
@@ -1074,7 +1126,7 @@
     },
     {
       "path": "server/gateway/app/main.py",
-      "sha256": "37ad1112350b9ca23f10e7c04443113a3c88ead0a5dee33f4aedb93661698296"
+      "sha256": "426f78408f6785025c495b90ccdcf0d1606d69bf091f6094a2f7c4022c819cf7"
     },
     {
       "path": "server/gateway/app/maintenance_metrics.py",
@@ -1144,6 +1196,10 @@
       "matches_reference_bytes": true
     },
     {
+      "path": "server/gateway/app/observability/alert_catalog.py",
+      "sha256": "c53ffbb25f90ad2b4fba24351a5a159f1266febaaf5086c5ade0ec1fb397b29e"
+    },
+    {
       "path": "server/gateway/app/observability/assets/index.html",
       "sha256": "172bbccf7016ebcda29580230dd72ede792528ce294417ede625c3f7071ad739",
       "compared_with": [
@@ -1185,15 +1241,15 @@
     },
     {
       "path": "server/gateway/app/observability/cluster-assets/app.js",
-      "sha256": "e1855c98d4307ed84f8749bcd60f261400b0ccb50b645e8874b662939f377265"
+      "sha256": "41e755b6e42f4f5d0a9453ca2602c55dbcd48027eb510f93b27e17022bcc6298"
     },
     {
       "path": "server/gateway/app/observability/cluster-assets/index.html",
-      "sha256": "4c46033267c4204a52dcb1d5dd9d22c82a20e8b73552aa12d4b3dd5f056774ac"
+      "sha256": "2d5a4c921610c1e60b22ca2aae36b39bd47d2bd4dda4434970b6984e7381e166"
     },
     {
       "path": "server/gateway/app/observability/cluster_monitor.py",
-      "sha256": "781f33709fbc06c0477cc7f31adfd08b62d0102e933b370e9a9113d461b28342"
+      "sha256": "d94174f135a7c1362bda15610839a9d9adb0674fd436ab7da6b6ae351e2c92f7"
     },
     {
       "path": "server/gateway/app/observability/collector.schema.json",
@@ -1212,12 +1268,16 @@
       "matches_reference_bytes": true
     },
     {
+      "path": "server/gateway/app/observability/desktop_outcomes.py",
+      "sha256": "5482d23cde92eb122d2427c07caa26612cf3c22740d7fffb899e2cc6c9e856fd"
+    },
+    {
       "path": "server/gateway/app/observability/diagnostic_events.py",
-      "sha256": "5353a99004eb12010479e67c1348c827f69c5d9f364d63724315f8e771ae34bc"
+      "sha256": "ef8ba25fb6379bcf48848e33e2ddc2e5eefc2ca77796b595bf575ea53725a347"
     },
     {
       "path": "server/gateway/app/observability/diagnostic_store.py",
-      "sha256": "2004c58cf3f9651886d35043595afab2acbd7d6e39a17a77d39e5513b4df1925"
+      "sha256": "24f6dd948b10c12d9aeaf81063eedc4595d62ef3025b9aa69e210e8e9d6d4406"
     },
     {
       "path": "server/gateway/app/observability/diagnostic_webhook.py",
@@ -1229,15 +1289,11 @@
     },
     {
       "path": "server/gateway/app/observability/history_runtime.py",
-      "sha256": "12fed7c918e0d2381cec548faac28c4908a10bc5e85cd7ea912999904b10c459"
+      "sha256": "1285f4aef2e4a3476bb75f822ee63f183e553038e71126285c0f8eea9716c7c3"
     },
     {
       "path": "server/gateway/app/observability/history_store.py",
-      "sha256": "ae6cc777b6d627978602567eeb5e14db20cdd6cd515b16f8a4d048cd1f068992",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true
+      "sha256": "8366f44564d1545ebcb9acc437af39e1944594f296198d8322aea93c9449886b"
     },
     {
       "path": "server/gateway/app/observability/monitor.py",
@@ -1314,12 +1370,7 @@
     },
     {
       "path": "server/gateway/app/personal_cloud_transport.py",
-      "sha256": "af0b90c0ff9f764a7da75eacbbc251be110905feb9ada80c03f7fc237e993c22",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true,
-      "comparison_date": "2026-12-08"
+      "sha256": "fce284d0171eefb2188d2ecba7ff001b47dd511318f9cbacceb12d0c5ba4eb9c"
     },
     {
       "path": "server/gateway/app/personal_cloud_web.py",
@@ -1441,7 +1492,7 @@
     },
     {
       "path": "server/gateway/app/production_landing.py",
-      "sha256": "48f920c91a688942b94c09203e7979e228e5fcd3fb7bd6dc029b8850a0f95266"
+      "sha256": "d0149cdf37835185b206d7ac68a81968288b86655f2f26034a96874a4317a207"
     },
     {
       "path": "server/gateway/app/project_card_lifecycle.py",
@@ -1481,6 +1532,10 @@
       "comparison_date": "2026-12-08"
     },
     {
+      "path": "server/gateway/app/request_trace.py",
+      "sha256": "efe2dda4ea20fba6aa4bfc9697f6c73f8d61e9317a6b28e325aea161585e44b6"
+    },
+    {
       "path": "server/gateway/app/restricted_transfer.py",
       "sha256": "9e5fe8d694957e24d83ff835a9b4016c1ad60a917d475eacbf42e94227e8ba84",
       "compared_with": [
@@ -1506,7 +1561,7 @@
     },
     {
       "path": "server/gateway/app/sales_order_transport.py",
-      "sha256": "7fae7fdf9f8d10674caba4a1b67bbb58dfbbbc22a37c194c7aadd7f0a0bac9f8"
+      "sha256": "7610d9372b88106165492b1ffb81b149899af2ea0f052c302b96de0b3d2edd21"
     },
     {
       "path": "server/gateway/app/shared_redis.py",
@@ -1973,6 +2028,10 @@
       "sha256": "441a297093fb8687fb039e12407906e3886db508eb3839071412b0e62c85d67f"
     },
     {
+      "path": "server/gateway/migrations/043_desktop_outcomes.sql",
+      "sha256": "d2a9d79fbb3d6f5ccec808888be7b54bb6178497a210370ffad364e72758fa6a"
+    },
+    {
       "path": "server/gateway/requirements-linux.lock.txt",
       "sha256": "f813e669020a2461ea048fd3c5c42935679f1918d25b45cc50d88d85b2cd7e29"
     },
@@ -2209,7 +2268,7 @@
     },
     {
       "path": "server/release.json",
-      "sha256": "c04555f6b21f32d7fff1c47f38ef5682f47ff1f18d4930f6e4504df0fc1f51c2"
+      "sha256": "f4214c1a0654b5c051b1a9b18fa2981c520dbd02bbf18d95e139d2ef04117abd"
     },
     {
       "path": "server/storage/nfs_owner_provisioner.py",
@@ -2252,8 +2311,16 @@
       "sha256": "d0e06746bea4444d4170316fd06e90d79fd7e048c8b9e8c01393148109566c08"
     },
     {
+      "path": "server/tests/test_desktop_outcomes.py",
+      "sha256": "bd58b18c48e635513f48c1850189762cfbc2c0ed3455b78518fb06259f229998"
+    },
+    {
       "path": "server/tests/test_diagnostic_events.py",
-      "sha256": "ee072cff919ec6a151181fd0232e03866c22c26980f14aed52ccc07091deb488"
+      "sha256": "2eeb043e9fbccf0060862b7674ca240d255faab9fc7a228a6929a14011451be6"
+    },
+    {
+      "path": "server/tests/test_employee_self_check.py",
+      "sha256": "e454ebf2a09a2cf57ce6c5bae884583bdf260d23cbdad730e26bacd0ebf5538c"
     },
     {
       "path": "server/tests/test_execution_start_recovery.py",
@@ -2282,6 +2349,10 @@
     {
       "path": "server/tests/test_native_program_assets.py",
       "sha256": "dee69dfad604c21252af0051d78a521d54d5133b1c9ce929dcdd9ee577e8be87"
+    },
+    {
+      "path": "server/tests/test_request_trace.py",
+      "sha256": "0f3812ed8826dff826d7349395266a067541eafd956c9d6486bff177fbcdbd92"
     },
     {
       "path": "server/tests/test_returning_termination.py",
@@ -3407,6 +3478,10 @@
     {
       "path": "tools/build-native-startup-prototype.cjs",
       "sha256": "3708966160ed810cb069fc5ab59381973c08cb6b95e32ac392d651957afe5ae6"
+    },
+    {
+      "path": "tools/business_baseline.py",
+      "sha256": "2518653be723dcebe42a7a6af37e8ebdec4fa8e45f64ad00bea1ea86345dfbcb"
     }
   ],
   "excluded_site_artwork_count": 1

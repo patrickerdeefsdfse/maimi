@@ -1,7 +1,8 @@
 <main><div class="heading"><h1>系统与版本</h1><button id="system-refresh" type="button">刷新</button></div>
 <section class="admin-sheet"><h2>Windows 发布</h2><div class="release-info"><strong id="release-version">正在读取…</strong><a class="button" href="/maimi/download">安装包下载</a></div><p id="release-status" role="status"></p></section>
-<section id="device-versions" class="admin-sheet" hidden><h2>桌面版本分布</h2><p id="device-note">正在读取最近一天的设备回执…</p><div class="table-scroll"><table><thead><tr><th>客户端版本</th><th>登记设备数</th><th>最近三分钟在线</th></tr></thead><tbody id="device-rows"></tbody></table></div></section>
+<section id="device-versions" class="admin-sheet" hidden><h2>桌面版本分布</h2><p id="device-note">正在读取设备回执…</p><div class="table-scroll"><table><thead><tr><th>客户端版本</th><th>登记设备数</th><th>近三分钟有回执</th></tr></thead><tbody id="device-rows"></tbody></table></div></section>
 <section class="admin-sheet"><h2>运行组件</h2><dl class="version-list"><dt>网关发布标识</dt><dd>@@MAIMI_GATEWAY_BUILD@@</dd><dt>DSH 运行基线</dt><dd>@@MAIMI_DSH_BASELINE@@</dd></dl></section>
+<section id="desktop-outcomes" class="admin-sheet" hidden><h2>近 24 小时桌面故障与更新</h2><p id="outcome-status"></p><div class="table-scroll"><table><thead><tr><th>上报版本</th><th>事件</th><th>原因</th><th>回执数</th></tr></thead><tbody id="outcome-rows"></tbody></table></div></section>
 <section class="admin-sheet"><h2>桌面插件</h2><dl class="version-list">
 <dt>GenUI 0.15.0</dt><dd>公司适配版已通过网页和桌面的交互图表、表格及明暗主题验证。</dd>
 <dt>高级侧栏</dt><dd>沿用公司版 0.28.2。上游 0.33.0 依赖当前宿主尚未导出的模块。</dd>

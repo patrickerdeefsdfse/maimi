@@ -11,6 +11,8 @@ from .plugin_admin import employee_identity, lookup_role
 from .observability.cluster_monitor import monitor_readers
 from .distribution import router as distribution_router, current_release, PREFIX
 from .plugin_admin import router as plugin_admin_router
+from .employee_self_check import help_page, router as employee_self_check_router
+router.include_router(employee_self_check_router)
 router.include_router(plugin_admin_router)
 router.include_router(distribution_router)
 
@@ -69,6 +71,9 @@ def navigation(request: Request):
 @router.api_route('/maimi/download', methods=['GET','HEAD'], include_in_schema=False)
 def download(request: Request):
     enabled()
+    view = request.query_params.get('view') if request.scope.get('query_string') else None
+    if view in {'check', 'guide', 'check-js', 'help-css'}:
+        return help_page(request, view)
     info = installer_info()
     source = '钉钉网盘' if info['shared'] else '公司更新服务'
     fallback = '见网盘文件' if info['shared'] else '待发布'
@@ -88,6 +93,7 @@ def download(request: Request):
         '<li><strong>终端与插件</strong><span>在本机工作区运行命令，按需启用桌面插件。</span></li></ul>'
         + action + '<a class="back" href="/maimi/web/">返回麦米对话</a>'
         + ('<p class="download-note">下载后可在安装包属性中查看产品版本，与公司发布记录核对。</p>' if info['url'] else '')
+        + '<p><a href="?view=guide">员工使用指南</a> · <a href="?view=check">环境自检</a></p>'
         + '</main></body></html>')
     return HTMLResponse(body if request.method == 'GET' else '', headers={'Cache-Control':'no-store',
         'Content-Length':str(len(body.encode())), 'Referrer-Policy':'no-referrer',

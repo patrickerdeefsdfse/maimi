@@ -14,4 +14,6 @@
 | [deploy](deploy/) | 网页入口、集群、数据库高可用和共享存储的部署模板 |
 | [docs](docs/) | 架构、运行维护和更新说明 |
 
+员工可从下载页进入环境自检，并按任务查阅操作示例。值班人员可按巡检手册复测服务和业务样例。[员工上手指南](docs/employee-quick-start.zh-CN.md) · [运维巡检手册](docs/operations-baseline.zh-CN.md)
+
 **部署准备。** 从[服务端说明](server/README.md)和[五机部署说明](deploy/README.md)准备基础镜像、站点地址、存储和企业接口。员工授权名单、企业凭据、客户主数据和实际员工照片由部署环境提供。Windows 构建和内部更新源的设置见[桌面构建说明](desktop/README.md)。公司安装包通过站点配置的下载入口分发。
