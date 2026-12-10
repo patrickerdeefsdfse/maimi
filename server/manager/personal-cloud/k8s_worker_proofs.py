@@ -90,6 +90,6 @@ async def authenticated_ready(handle, state, route_token, http=None):
                 'NATIVE_WORKER_NOT_READY')
         result['native_workspace_id'] = value['native_workspace_id']
     else:
-        require(value.get('mode') == ('card-retention-v1' if handle.mode=='card' else 'source-retention-v1'), 'MAINTENANCE_HELPER_NOT_READY')
+        require(handle.mode == 'files' and value.get('mode') == 'source-retention-v1', 'MAINTENANCE_HELPER_NOT_READY')
         result['mode'] = value['mode']
     return result

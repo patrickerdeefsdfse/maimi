@@ -368,10 +368,7 @@ def _encrypt_personal_credential(sid: str, account_no: str, user_no: str,
     payload = {"version": PERSONAL_SESSION_VERSION, "session": _digest(sid),
                "account_no": account_no, "user_no": user_no, "expires_at": expires_at,
                "api_key": credential.api_key,
-               "models": [{"model_code": model.code, "model_name": model.name,
-                           **({"inputModalities": list(model.input_modalities)}
-                              if model.input_modalities is not None else {})}
-                          for model in credential.models]}
+               "models": [model.stored() for model in credential.models]}
     if policy is not None:
         if policy not in LOGIN_POLICIES or type(revocation_version) is not int or revocation_version < 0:
             raise IAMFailure(503, 'iam_configuration_unavailable')

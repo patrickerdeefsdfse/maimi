@@ -12,7 +12,7 @@
     "./locale/*.json": "./locale/*.json"
   },
   "engines": {
-    "dsh": "0.2.2-rc.5"
+    "dsh": "0.2.3-alpha.4"
   },
   "dsh": {
     "client": {

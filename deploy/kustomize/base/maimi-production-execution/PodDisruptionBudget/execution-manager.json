@@ -1,0 +1,22 @@
+{
+  "apiVersion": "policy/v1",
+  "kind": "PodDisruptionBudget",
+  "metadata": {
+    "labels": {
+      "maimi.megmeet.com/environment": "production",
+      "maimi.megmeet.com/release": "maimi-r96-production"
+    },
+    "name": "execution-manager",
+    "namespace": "maimi-production-execution"
+  },
+  "spec": {
+    "minAvailable": 1,
+    "selector": {
+      "matchLabels": {
+        "maimi.megmeet.com/component": "personal-cloud-manager",
+        "maimi.megmeet.com/environment": "production",
+        "maimi.megmeet.com/pool-role": "execution"
+      }
+    }
+  }
+}

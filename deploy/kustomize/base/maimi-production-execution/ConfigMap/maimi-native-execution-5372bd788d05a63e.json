@@ -1,0 +1,10 @@
+{
+  "apiVersion": "v1",
+  "data": {},
+  "immutable": true,
+  "kind": "ConfigMap",
+  "metadata": {
+    "name": "maimi-native-execution-5372bd788d05a63e",
+    "namespace": "maimi-production-execution"
+  }
+}

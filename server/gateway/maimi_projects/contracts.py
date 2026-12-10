@@ -7,6 +7,7 @@ import re
 SCHEMA = 'megmeet-project-result-v1'
 KEYS = ('meeting', 'infrastructure-monitor', 'heatcost', 'service', 'sales-orders', 'sales-order-approval', 'employee-badges')
 NAMES = dict(zip(KEYS, ('会议文档', 'vmware', '图纸成本分析', 'service', '销售订单识别与归档', '销售订单审核', '工卡制作')))
+ACTIVE_KEYS = ('meeting', 'infrastructure-monitor', 'sales-orders', 'sales-order-approval')
 OPAQUE = re.compile(r'^[A-Za-z0-9_-]{1,128}$')
 
 

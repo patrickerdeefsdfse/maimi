@@ -1,0 +1,35 @@
+{
+  "apiVersion": "networking.k8s.io/v1",
+  "kind": "NetworkPolicy",
+  "metadata": {
+    "name": "sales-orders-to-oracle-test",
+    "namespace": "maimi-production"
+  },
+  "spec": {
+    "egress": [
+      {
+        "ports": [
+          {
+            "port": 1541,
+            "protocol": "TCP"
+          }
+        ],
+        "to": [
+          {
+            "ipBlock": {
+              "cidr": "192.0.2.0/24"
+            }
+          }
+        ]
+      }
+    ],
+    "podSelector": {
+      "matchLabels": {
+        "maimi.megmeet.com/component": "sales-orders"
+      }
+    },
+    "policyTypes": [
+      "Egress"
+    ]
+  }
+}

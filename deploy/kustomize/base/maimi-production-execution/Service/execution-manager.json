@@ -1,0 +1,38 @@
+{
+  "apiVersion": "v1",
+  "kind": "Service",
+  "metadata": {
+    "labels": {
+      "maimi.megmeet.com/environment": "production",
+      "maimi.megmeet.com/release": "maimi-r96-production"
+    },
+    "name": "execution-manager",
+    "namespace": "maimi-production-execution"
+  },
+  "spec": {
+    "clusterIP": "10.0.0.10",
+    "clusterIPs": [
+      "10.0.0.10"
+    ],
+    "internalTrafficPolicy": "Cluster",
+    "ipFamilies": [
+      "IPv4"
+    ],
+    "ipFamilyPolicy": "SingleStack",
+    "ports": [
+      {
+        "name": "http",
+        "port": 8092,
+        "protocol": "TCP",
+        "targetPort": 8092
+      }
+    ],
+    "selector": {
+      "maimi.megmeet.com/component": "personal-cloud-manager",
+      "maimi.megmeet.com/environment": "production",
+      "maimi.megmeet.com/pool-role": "execution"
+    },
+    "sessionAffinity": "None",
+    "type": "ClusterIP"
+  }
+}

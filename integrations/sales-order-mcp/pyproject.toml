@@ -7,7 +7,7 @@ name = "megmeet-order-mcp"
 version = "0.1.1"
 description = "Sales order extraction and reviewed Oracle submission for DeepSeek Harness"
 requires-python = ">=3.11"
-dependencies = ["mcp==1.30.0", "pydantic>=2.11,<3", "httpx>=0.28,<1", "websockets==15.0.1", "Pillow>=11,<14", "pypdf>=5,<7", "pypdfium2>=4,<6", "openpyxl>=3.1,<4", "python-dotenv>=1,<2", "oracledb>=3,<5"]
+dependencies = ["mcp==1.30.0", "psycopg[binary]==3.2.3", "psycopg-pool==3.3.3", "pydantic>=2.11,<3", "httpx>=0.28,<1", "websockets==15.0.1", "Pillow>=11,<14", "pypdf>=5,<7", "pypdfium2>=4,<6", "openpyxl>=3.1,<4", "python-dotenv>=1,<2", "oracledb>=3,<5"]
 
 [project.optional-dependencies]
 test = ["pytest>=8", "pytest-asyncio>=1"]

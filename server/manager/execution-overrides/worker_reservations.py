@@ -332,7 +332,7 @@ class PostgresReservations(LifecycleStore):
             return None if row is None or row['storage'] is None else dict(row['storage'],admitted=row['storage_admitted'])
 
     async def claim(self, op, *, purpose='worker', expires_at, catalog_hash, policy_hash, request_id=None, resource_class='legacy', execution_node=''):
-        require(purpose in ('worker','card','files'), 'INVALID_PURPOSE')
+        require(purpose in ('worker','files'), 'INVALID_PURPOSE')
         await self.require_no_placement_transfer(op)
         require(type(expires_at) is int and 1 <= expires_at <= 4102444800, 'INVALID_EXPIRY')
         catalog_hash,policy_hash = _hash(catalog_hash),_hash(policy_hash)

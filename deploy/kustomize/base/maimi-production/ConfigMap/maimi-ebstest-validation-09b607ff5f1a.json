@@ -1,0 +1,13 @@
+{
+  "apiVersion": "v1",
+  "data": {},
+  "immutable": true,
+  "kind": "ConfigMap",
+  "metadata": {
+    "labels": {
+      "maimi.megmeet.com/release": "ebs-test-validation-20261118"
+    },
+    "name": "maimi-ebstest-validation-09b607ff5f1a",
+    "namespace": "maimi-production"
+  }
+}

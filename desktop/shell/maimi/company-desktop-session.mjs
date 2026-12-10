@@ -1,4 +1,3 @@
-import enterpriseUsers from './enterprise-users.json' with { type: 'json' };
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -7,12 +6,12 @@ import {fork} from 'node:child_process';
 import {dragRequest} from './company-file-drag.mjs';
 import {createRequire} from 'node:module';
 import {createCompanyModelBridge} from './company-model-bridge.mjs';
-import {createLocalEnterpriseBridge} from './local-enterprise/bridge.mjs';
+import {companyModelDescription} from './company-model-description.mjs';
 import {createCompanyDeviceLogin} from './company-device-login.mjs';
 import {startDesktopTelemetry} from './desktop-telemetry.mjs';
 import {createDistributionSync} from './distributed-sync.mjs';
 import nativeDigests from './trusted-native-digests.json' with {type:'json'};
-const DESKTOP_VERSION='0.15.10';
+const DESKTOP_VERSION='0.15.14';
 const require=createRequire(import.meta.url);
 const companyAuth=require('./company-auth/auth.cjs');
 const MARKER='maimi-native-desktop-isolated-candidate-state-v1';
@@ -32,7 +31,7 @@ function ownedDirectory(root,...segments){
 
 /** Ready-message adapter for the official Electron HostProcess. Never returns a
  * company token, replaces a native UI bundle, or accesses an installed profile. */
-export async function startCompanyNativeSession({auth,models,runtimeRoot,stateRoot,primaryRuntime,packageManager,gatewayOrigin='https://desktop-gateway.example.invalid',testOnly=false,onStatus=()=>{},onFailure=()=>{},signal}){
+export async function startCompanyNativeSession({auth,models,defaultModel,runtimeRoot,stateRoot,primaryRuntime,packageManager,gatewayOrigin='https://desktop-gateway.example.invalid',testOnly=false,onStatus=()=>{},onFailure=()=>{},signal}){
  signal?.throwIfAborted();
  if(!auth||!/^M\d{8}$/.test(auth.user?.user_no)||typeof auth.token!=='string'||!auth.token||!(auth.expiresAt>Date.now())||!validModels(models))throw Error('VERIFIED_COMPANY_AUTH_REQUIRED');
  stateDirectory(stateRoot);
@@ -43,11 +42,10 @@ export async function startCompanyNativeSession({auth,models,runtimeRoot,stateRo
  let active=true,stopping,readyResolve,readyReject,reportedReady=false;
  let nextControl=1;const controls=new Map();
  const session={owner,generation:1,token:auth.token,expiresAt:auth.expiresAt,models};
- let bridge,enterprise,child,telemetry,distribution;
+ let bridge,child,telemetry,distribution;
  try{
   bridge=await createCompanyModelBridge({getAuthorization:()=>active?{...session,expiresAt:auth.expiresAt}:null,gatewayOrigin,testOnly});
   signal?.throwIfAborted();
-  if(enterpriseUsers.includes(owner))enterprise=await createLocalEnterpriseBridge({getAuthorization:()=>active?{...session,expiresAt:auth.expiresAt}:null,gatewayOrigin,testOnly});
   signal?.throwIfAborted();
   const env={};for(const key of ['PATH','Path','SystemRoot','TEMP','TMP','APPDATA','LOCALAPPDATA','USERPROFILE'])if(process.env[key])env[key]=process.env[key];
   // The Windows native loader supports standalone Node 24; keep Electron as the UI process.
@@ -60,7 +58,7 @@ export async function startCompanyNativeSession({auth,models,runtimeRoot,stateRo
  }catch(error){
   // No child/stop lifecycle exists yet. Reclaim every opened listener if bridge
   // creation, early cancellation or synchronous fork setup fails.
-  await Promise.allSettled([bridge?.close(),enterprise?.close()]);
+  await bridge?.close();
   active=false;session.generation++;
   throw error;
  }
@@ -77,7 +75,7 @@ export async function startCompanyNativeSession({auth,models,runtimeRoot,stateRo
   for(const request of controls.values()){clearTimeout(request.timer);request.reject(Error('NATIVE_HOST_STOPPING'));}controls.clear();
   // Close admission and cancel outstanding enterprise work while the existing
   // IAM authorization can still retire its server-side connection grants.
-  await Promise.allSettled([bridge.close(),enterprise?.close()]);
+  await bridge.close();
   active=false;session.generation++;
   if(child.connected)child.send({type:'shutdown'});
   await Promise.race([stopped,new Promise(resolve=>{const timer=setTimeout(resolve,10000);timer.unref();})]);
@@ -90,7 +88,7 @@ export async function startCompanyNativeSession({auth,models,runtimeRoot,stateRo
  child.on('error',()=>readyReject(Error('NATIVE_HOST_START_FAILED')));
  child.on('exit',()=>{clearTimeout(startupTimeout);if(!shutdownComplete){readyReject(Error('NATIVE_HOST_EXITED'));if(reportedReady&&!stopping)onFailure(Error('NATIVE_HOST_EXITED'));}void stop();});
  child.on('message',message=>{
-  if(message?.type==='bootstrap-ready')child.send({type:'maimi-native-start',home,profileRoot,runtimeRoot,primaryRuntime,packageManager,modelBase:bridge.origin+'/v1',models,modelId:models.some(x=>x.id==='deepseek-v4.1-flash') ? 'deepseek-v4.1-flash' : (testOnly ? models[0].id : 'megmeet-unavailable'),capability:bridge.capability,...enterprise?{enterprise:{endpoint:enterprise.origin,nativeCapability:enterprise.nativeCapability}}:{}});
+  if(message?.type==='bootstrap-ready')child.send({type:'maimi-native-start',home,profileRoot,runtimeRoot,primaryRuntime,packageManager,modelBase:bridge.origin+'/v1',models:models.map(companyModelDescription),modelId:models.find(x=>x.id===defaultModel)?.id ?? models[0].id,capability:bridge.capability});
   if(message?.type==='fatal')readyReject(Error('NATIVE_HOST_START_FAILED'));
   if(message?.type==='shutdown-complete')shutdownComplete=true;
   if(Number.isSafeInteger(message?.requestId)&&controls.has(message.requestId)){
@@ -142,8 +140,8 @@ export async function signInAndStartCompanyNativeSession(options){
     const failure = new Error(error?.message==='COMPANY_LOGIN_CANCELLED'?'cancelled':'unavailable',{cause:error});
     failure.name='CompanySignInError'; throw failure;
   }
-  const models=value?.data?.map(({id,name,inputModalities})=>({id,name,inputModalities}));
-  session=await startCompanyNativeSession({...options,auth,models,gatewayOrigin:companyAuth.GATEWAY,testOnly:false});
+  const models=value?.data?.map(companyModelDescription);
+  session=await startCompanyNativeSession({...options,auth,models,defaultModel:value?.default_model,gatewayOrigin:companyAuth.GATEWAY,testOnly:false});
   expiry.arm(auth);const stop=session.stop;
   session.stop=async()=>{expiry.clear();await deviceLogin.stop();await stop();};
   session.blockResume=async()=>{deviceLogin.blockResume();};

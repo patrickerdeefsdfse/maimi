@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 /** Company policy is host configuration, never a browser preference. */
 export const CONTEXT_ROUTES = Object.freeze(['detail','fleet','skills','backfill','attachment','balance'].map(x=>'/api/dsh-context/'+x));
-export const VERSIONS = Object.freeze({dsh:'0.2.2-rc.1',context:'0.81.0',sidebar:'0.28.2',market:'1.73.10',modlens:'3.27.2',modsearch:'5.10.11',files:'0.6.2',genui:'0.15.0',background:'0.4.3',browser:'0.4.1',im:'5.10.0'});
+export const VERSIONS = Object.freeze({dsh:'0.2.3-alpha.4',sidebar:'0.28.2',genui:'0.15.0',background:'0.4.3',browser:'0.4.1',im:'5.10.0'});
 export const PLUGIN_MANAGER_BLOCKED_METHODS=Object.freeze(['setVersionExemption','setPluginEnabled','setBundleEnabled','installBundle','cancelInstall','removeBundle','inspect']);
 export function installPluginManagerFence(ctx) {
  ctx.inject(['pluginManager'],scope=>{
@@ -16,15 +16,9 @@ export function installPluginManagerFence(ctx) {
  });
 }
 export const CATALOG = Object.freeze([
- {name:'@xmanrui/dsh-im',version:VERSIONS.im,surfaces:['desktop'],state:'installed-not-configured',purpose:'钉钉机器人及个人微信扫码',restrictions:['尚未接入平台账户','公司机器人需要独立常驻服务及员工绑定','不在短生命周期的网页工作区启动']},
- {name:'dsh-files',version:VERSIONS.files,surfaces:['web','desktop'],state:'managed',purpose:'分页读取文档',restrictions:['固定作者 Git 源码；未使用同名 npm 占位包','网页版解析仅在按需执行环境','桌面办公文件和企业 PDF 优先 wps-read','不加载独立附件库/删除/导出副本']},
  {name:'@changfenhuang/dsh-genui',version:VERSIONS.genui,surfaces:['web','desktop'],state:'managed',purpose:'交互图表、表格和流程图',restrictions:['界面表单状态仅内存，聊天仍遵循历史清理','无外部媒体自动加载','不自动反复请求模型修复']},
  {name:'@wxg-prc-cpg/browser-skill-dsh-plugin',version:VERSIONS.browser,surfaces:['desktop'],state:'installed-not-configured',purpose:'本机浏览器操作',restrictions:['需本机程序与扩展完成配对','未配对不注册浏览器执行工具','不加载到网页版']},
- {name:'dsh-context',version:VERSIONS.context,surfaces:['web','desktop'],state:'managed',purpose:'上下文与工具使用统计',restrictions:['公司模型费用不使用公共价格估算','不向全局提示词注入前后缀','附件复用原文件']},
- {name:'dsh-better-sidebar',version:VERSIONS.sidebar,surfaces:['desktop'],state:'managed',purpose:'文件、Git与预览',restrictions:['仅本机用户权限','额外模型生成与任务修改需公司任务授权']},
- {name:'dshmarket',version:VERSIONS.market,surfaces:['desktop'],state:'managed',purpose:'社区插件市场',restrictions:['使用当前员工的本机配置']},
- {name:'@liustack/modlens',version:VERSIONS.modlens,surfaces:['web','desktop'],state:'optional-not-enabled',purpose:'图像识别',restrictions:['需公司视觉模型与文件外发授权','不接受员工自填外部服务密钥']},
- {name:'@liustack/modsearch',version:VERSIONS.modsearch,surfaces:['web','desktop'],state:'optional-not-enabled',purpose:'网页检索',restrictions:['需公司批准的搜索出口与查询外发策略','不接受员工自填外部服务密钥']},
+ {name:'dsh-better-sidebar',version:VERSIONS.sidebar,surfaces:['desktop'],state:'managed',purpose:'文件、Git与预览',restrictions:['仅本机用户权限','本机任务遵循原生权限与确认设置']},
  {name:'@deepseek-ai/dsh-experimental-session-search',version:VERSIONS.dsh,surfaces:['web','desktop'],state:'optional',purpose:'个人会话检索',restrictions:['仅当前员工历史']},
  {name:'@deepseek-ai/dsh-skill-office',version:VERSIONS.dsh,surfaces:['web','desktop'],state:'native',purpose:'原生 Office 技能',restrictions:[]},
 ]);
@@ -98,7 +92,7 @@ export function sidebarRouteAllowed(url, config={}) {
  const pathname=new URL(url,'http://localhost').pathname;
  if(!pathname.startsWith('/sidebar/'))return false;
  const method=pathname.slice('/sidebar/api/'.length);
- if(pathname.startsWith('/sidebar/api/')&&SIDEBAR_UNAUTHORIZED.test(method)&&config.authorizedExtraGeneration!==true)return false;
+ if(pathname.startsWith('/sidebar/api/')&&SIDEBAR_UNAUTHORIZED.test(method)&&config.surface!=='desktop'&&config.authorizedExtraGeneration!==true)return false;
  // Unsafe same-origin HTML previews may not grant a document DSH credentials.
  if(pathname.startsWith('/sidebar/html')&&new URL(url,'http://localhost').searchParams.has('unsafe'))return false;
  return true;

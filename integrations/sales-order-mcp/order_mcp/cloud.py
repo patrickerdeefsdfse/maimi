@@ -41,7 +41,14 @@ def create_app(settings=None, *, auth_key=None, provider=None, oracle=None, arch
     server = FastMCP("maimi-sales-orders", stateless_http=True, json_response=True,
                      transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
                      max_request_body_size=42 * 1024 * 1024)
-    ledger = CloudStore(root, "", "")
+    backend = os.environ.get("ORDER_STATE_BACKEND", "sqlite")
+    if backend == "postgres":
+        from .postgres_store import PostgresCloudStore
+        ledger = PostgresCloudStore.from_env()
+    elif backend == "sqlite":
+        ledger = CloudStore(root, "", "")
+    else:
+        raise ValueError("未知的订单状态库配置。")
     slots = asyncio.Semaphore(2)
     gateway = oracle if oracle is not None else OracleGateway(base)
     directory = CustomerDirectory.configured(root, gateway) if isinstance(gateway, OracleGateway) else None
@@ -190,13 +197,16 @@ def create_app(settings=None, *, auth_key=None, provider=None, oracle=None, arch
             if ("origin" in headers or "sec-fetch-site" in headers or
                     not secrets.compare_digest(supplied, ("Bearer "+key).encode())):
                 return await Response(status_code=403)(scope,receive,send)
-        if scope["type"] == "lifespan" and directory is not None:
-            task = asyncio.create_task(directory.run())
+        if scope["type"] == "lifespan":
+            task = asyncio.create_task(directory.run()) if directory is not None else None
             try:
                 await inner(scope,receive,send)
             finally:
-                task.cancel()
-                await asyncio.gather(task, return_exceptions=True)
+                if task is not None:
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+                if backend == "postgres":
+                    await asyncio.to_thread(ledger.close)
             return
         await inner(scope,receive,send)
     return guarded

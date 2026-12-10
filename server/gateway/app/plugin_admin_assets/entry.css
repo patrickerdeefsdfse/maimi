@@ -207,3 +207,20 @@ dialog[aria-labelledby="maimi-idle-title"] p { color: #476155; margin: 0 0 22px;
   .mm-choice { transition: none; }
   html[data-maimi-web] [data-dsh-boot-spinner] { animation: none; }
 }
+
+/* Employee workbench; desktop and dark mode keep their native theme. */
+html[data-maimi-web] body:not([data-ds-dark-theme]) {--dsw-alias-bg-base:#f7f8fa;--dsh-boot-bg:#f7f8fa;--dsw-alias-brand-primary:#22598c;--dsw-alias-border-l2:#d6dee6}
+html[data-maimi-web] #root:empty,html[data-maimi-web] #root [data-dsh-boot]{background:#f7f8fa}
+html[data-maimi-web] #root [data-dsh-boot] > :first-child{background:#fff;border-color:#d6dee6}
+.mm-client-download,.mm-download-dialog button,.mm-issue-jump{font:inherit;color:inherit;border:1px solid var(--dsw-alias-border-l2,#cad4df);border-radius:6px;padding:6px 10px;background:var(--dsw-alias-bg-base,#fff);cursor:pointer}
+.mm-client-download{width:100%;text-align:center;white-space:nowrap;font-size:12px}
+.mm-download-dialog{color:#20344c;border:1px solid #c8d3dd;border-radius:12px;max-width:min(400px,90vw);background:#fff;padding:24px;box-shadow:0 18px 60px #16263830}
+.mm-download-dialog h2{font-size:20px;margin:0}.mm-download-dialog p{color:#506078}.mm-download-dialog::backdrop{background:#15243566}.mm-download-dialog>div{display:flex;gap:12px;align-items:center}.mm-download-dialog a{color:#fff;background:#205488;padding:7px 12px;text-decoration:none;border-radius:6px}
+[data-megmeet-sales-editor] [data-mm-review="待补"]{outline:2px solid #b74a36;outline-offset:-2px}[data-megmeet-sales-editor] [data-mm-review="待核"]{outline:2px solid #ac7827;outline-offset:-2px}
+.mm-order-actions{position:sticky;bottom:0;z-index:2;background:var(--dsw-alias-bg-base,#fff);border-top:1px solid var(--dsw-alias-border-l2,#d3dce5);padding:8px 4px}
+html[data-maimi-dragging] [data-composer-seat]{outline:3px dashed #376e9f;outline-offset:3px}
+@media(min-width:1200px){html[data-maimi-web] :is([data-message-content],[data-message-row]):has([data-megmeet-sales-editor]){width:100%;max-width:min(94vw,1440px)}}
+
+.mm-history{width:100%;padding:4px 10px;color:var(--dsw-alias-label-secondary,#4b6275);font-size:13px}.mm-history summary{cursor:pointer;padding:4px 0}.mm-history input{width:100%;margin:6px 0;padding:7px 9px;border:1px solid var(--dsw-alias-border-l2,#cbd7e1);border-radius:5px;background:var(--dsw-alias-bg-base,#fff);color:inherit}
+.mm-history-rows{max-height:34vh;overflow:auto}.mm-history-rows strong,.mm-history-rows small{display:block;font-size:11px;margin-top:6px}.mm-history-rows button{display:block;background:transparent;border:0;padding:5px 2px;text-align:left;width:100%;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;color:inherit;cursor:pointer}
+@media(min-width:1200px){html[data-maimi-web] :has(> [data-megmeet-sales-editor]){--dsh-composer-card-max-width:min(94vw,1440px)}}

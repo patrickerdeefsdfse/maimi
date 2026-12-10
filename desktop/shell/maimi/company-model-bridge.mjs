@@ -1,5 +1,6 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
+import {companyModelDescription} from './company-model-description.mjs';
 
 const MAX_BODY = 16 * 1024 * 1024;
 const deny = (res, status, code) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify({error:{code}})); };
@@ -20,7 +21,8 @@ export async function createCompanyModelBridge({ getAuthorization, gatewayOrigin
   let closing;
   const server = http.createServer(async (req, res) => {
     if (closed || req.headers.authorization !== `Bearer ${token}` || req.headers.origin) return deny(res, 401, 'BRIDGE_AUTH_REQUIRED');
-    if (req.url !== '/v1/models' && req.url !== '/v1/chat/completions') return deny(res, 404, 'NOT_FOUND');
+    const search=req.url==='/v1/web-search';
+    if (!search && req.url !== '/v1/models' && req.url !== '/v1/chat/completions') return deny(res, 404, 'NOT_FOUND');
     let owner;
     try { owner = await getAuthorization(); }
     catch { return deny(res, 401, 'COMPANY_SESSION_UNAVAILABLE'); }
@@ -30,26 +32,37 @@ export async function createCompanyModelBridge({ getAuthorization, gatewayOrigin
     if (req.url === '/v1/models') {
       if (req.method !== 'GET') return deny(res, 405, 'METHOD_NOT_ALLOWED');
       res.writeHead(200, {'content-type':'application/json','cache-control':'no-store'});
-      return res.end(JSON.stringify({data:owner.models.map(({id,contextWindow,maxTokens})=>({id,object:'model',contextWindow,maxTokens}))}));
+      return res.end(JSON.stringify({data:owner.models.map(model=>({...companyModelDescription(model),object:'model'}))}));
     }
     if (req.method !== 'POST') return deny(res, 405, 'METHOD_NOT_ALLOWED');
     const controller = new AbortController(); requests.add(controller);
-    const timeout = setTimeout(()=>controller.abort(), 120000);timeout.unref();
+    // Limit uploading the input independently. Once forwarded, the time limit
+    // measures silence between upstream chunks, including reasoning events.
+    const inputDeadline = setTimeout(()=>req.destroy(), 120000);inputDeadline.unref();
+    let idle;
     req.on('aborted', ()=>controller.abort());res.on('close',()=>controller.abort());
     try {
       const chunks=[];let size=0;
-      for await (const part of req) {size+=part.length;if(size>MAX_BODY){deny(res,413,'REQUEST_TOO_LARGE');return;}chunks.push(part);}
+      for await (const part of req) {size+=part.length;if(size>(search?4096:MAX_BODY)){deny(res,413,'REQUEST_TOO_LARGE');return;}chunks.push(part);}
+      clearTimeout(inputDeadline);
       const bytes=Buffer.concat(chunks);let body;
       try {body=JSON.parse(bytes);} catch {deny(res,400,'INVALID_JSON');return;}
-      if (!body || !owner.models.some(x=>x.id===body.model)) {deny(res,403,'MODEL_NOT_AUTHORIZED');return;}
+      if (search) {
+        if(typeof body?.query!=='string'||!body.query.trim()||body.query.length>400||/[\u0000-\u001f]/u.test(body.query)||Object.keys(body).some(k=>k!=='query')) {deny(res,400,'INVALID_SEARCH_QUERY');return;}
+      } else if (!body || !owner.models.some(x=>x.id===body.model)) {deny(res,403,'MODEL_NOT_AUTHORIZED');return;}
       const current=await getAuthorization();
       if (!active(current) || current.owner!==owner.owner || current.generation!==owner.generation || current.token!==owner.token) {deny(res,401,'COMPANY_SESSION_CHANGED');return;}
-      const response=await fetchImpl(`${gatewayOrigin}/v1/personal-model/chat/completions`,{method:'POST',headers:{authorization:`Bearer ${owner.token}`,'content-type':'application/json'},body:bytes,signal:controller.signal,redirect:'error'});
+      idle=setTimeout(()=>controller.abort(),300000);idle.unref();
+      const route=search?'/v1/connectors/invoke':'/v1/personal-model/chat/completions';
+      const payload=search?JSON.stringify({connector:'web-search',action:'web_search',request_id:crypto.randomUUID(),arguments:{query:body.query.trim(),count:5}}):bytes;
+      const response=await fetchImpl(gatewayOrigin+route,{method:'POST',headers:{authorization:`Bearer ${owner.token}`,'content-type':'application/json'},body:payload,signal:controller.signal,redirect:'error'});
+      idle.refresh();
       const after=await getAuthorization();
       if (!active(after)||after.owner!==owner.owner||after.generation!==owner.generation||after.token!==owner.token) {controller.abort();deny(res,401,'COMPANY_SESSION_CHANGED');return;}
-      if (!response.ok) {await response.body?.cancel();deny(res,response.status>=400&&response.status<=599?response.status:502,'COMPANY_MODEL_REQUEST_FAILED');return;}
+      if (!response.ok) {await response.body?.cancel();deny(res,response.status>=400&&response.status<=599?response.status:502,search?'COMPANY_SEARCH_FAILED':'COMPANY_MODEL_REQUEST_FAILED');return;}
       res.writeHead(response.status,{'content-type':body.stream?'text/event-stream':'application/json','cache-control':'no-store'});
       if(response.body)for await(const part of response.body){
+        idle.refresh();
         const state=await getAuthorization();
         if(!active(state)||state.owner!==owner.owner||state.generation!==owner.generation||state.token!==owner.token){controller.abort();res.destroy();return;}
         if (!res.write(part)) await new Promise((resolve,reject)=>{
@@ -60,7 +73,7 @@ export async function createCompanyModelBridge({ getAuthorization, gatewayOrigin
       }
       res.end();
     } catch {if(!res.headersSent)deny(res,502,'COMPANY_MODEL_UNAVAILABLE');else res.destroy();}
-    finally {clearTimeout(timeout);requests.delete(controller);}
+    finally {clearTimeout(inputDeadline);clearTimeout(idle);requests.delete(controller);}
   });
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
   const address=server.address();

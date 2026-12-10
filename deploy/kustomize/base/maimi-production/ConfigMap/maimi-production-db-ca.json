@@ -1,0 +1,14 @@
+{
+  "apiVersion": "v1",
+  "data": {},
+  "immutable": true,
+  "kind": "ConfigMap",
+  "metadata": {
+    "labels": {
+      "app.kubernetes.io/part-of": "maimi",
+      "maimi.megmeet.com/environment": "production"
+    },
+    "name": "maimi-production-db-ca",
+    "namespace": "maimi-production"
+  }
+}

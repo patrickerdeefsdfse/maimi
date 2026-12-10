@@ -5,6 +5,21 @@ import os from 'node:os';
 import path from 'node:path';
 import {prepareDesktopProfile} from '../shell/maimi/profile-state.mjs';
 const fixture=()=>{const root=fs.mkdtempSync(path.join(os.tmpdir(),'maimi-profile-r104-'));return {root,profileRoot:path.join(root,'desktop')};};
+test('new bundled options reach existing profiles once and respect employee removal',()=>{
+ const f=fixture();
+ try{
+   const options={...f,bundles:['base','web'],patch:[]};
+   prepareDesktopProfile(options);
+   const manifest=path.join(f.profileRoot,'package.json');
+   prepareDesktopProfile({...options,optionalBundles:['voice']});
+   const pkg=JSON.parse(fs.readFileSync(manifest));
+   assert.deepEqual(pkg.dsh.profile.bundles,['base','web','voice','@megmeet/desktop-defaults']);
+   pkg.dsh.profile.bundles.splice(2,1,'personal-provider');
+   fs.writeFileSync(manifest,JSON.stringify(pkg));
+   prepareDesktopProfile({...options,optionalBundles:['voice','market']});
+   assert.deepEqual(JSON.parse(fs.readFileSync(manifest)).dsh.profile.bundles,['base','web','personal-provider','market','@megmeet/desktop-defaults']);
+ } finally {fs.rmSync(f.root,{recursive:true,force:true});}
+});
 test('relogin and software upgrade preserve custom plugins, settings and files',()=>{
   const f=fixture();
   try {

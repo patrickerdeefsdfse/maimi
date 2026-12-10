@@ -27,7 +27,16 @@ process.once('message',async message=>{
   distribution=createDistributedRuntime(ctx);
   quitInspection=installDesktopQuitInspection(ctx);
   updateTasks=installDesktopUpdateTaskControl(ctx);
-  await send({type:'ready',url:ctx.connection.authenticatedUrl(`${ctx.webServer.protocol}//127.0.0.1:${ctx.webServer.port}`),injections:ctx.webServer.collectIndexInjections(ctx.connection.browserPeer)});
+  const baseUrl=ctx.webServer.protocol+'//127.0.0.1:'+ctx.webServer.port+'/';
+  const entries=[];
+  ctx.emit(ctx.webServer,'webserver/entry-url',baseUrl,entries);
+  const entry=entries.find(item=>{
+    if(item.label!=='dsh web'||item.open!==true)return false;
+    const url=new URL(item.url);
+    return url.origin===new URL(baseUrl).origin&&url.pathname==='/'&&url.searchParams.has('token');
+  });
+  if(!entry)throw Error('DESKTOP_LOCAL_ENTRY_UNAVAILABLE');
+  await send({type:'ready',url:entry.url,injections:ctx.webServer.collectIndexInjections(ctx.connection.browserPeer)});
  } catch {
   await send({type:'fatal',message:'COMPANY_NATIVE_HOST_START_FAILED'});process.exitCode=1;
   await stop();

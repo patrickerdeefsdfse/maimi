@@ -1,0 +1,24 @@
+{
+  "apiVersion": "v1",
+  "kind": "Service",
+  "metadata": {
+    "labels": {
+      "maimi.megmeet.com/environment": "production",
+      "maimi.megmeet.com/release": "maimi-r96-production"
+    },
+    "name": "gateway",
+    "namespace": "maimi-production-execution"
+  },
+  "spec": {
+    "externalName": "gateway.maimi-production.svc.cluster.local",
+    "ports": [
+      {
+        "port": 8080,
+        "protocol": "TCP",
+        "targetPort": 8080
+      }
+    ],
+    "sessionAffinity": "None",
+    "type": "ExternalName"
+  }
+}

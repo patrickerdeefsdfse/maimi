@@ -1,0 +1,320 @@
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "name": "sales-orders",
+    "namespace": "maimi-production"
+  },
+  "spec": {
+    "progressDeadlineSeconds": 600,
+    "replicas": 2,
+    "revisionHistoryLimit": 2,
+    "selector": {
+      "matchLabels": {
+        "maimi.megmeet.com/component": "sales-orders"
+      }
+    },
+    "strategy": {
+      "rollingUpdate": {
+        "maxSurge": 1,
+        "maxUnavailable": 0
+      },
+      "type": "RollingUpdate"
+    },
+    "template": {
+      "metadata": {
+        "annotations": {
+          "maimi.megmeet.com/oracle-config": "site-managed"
+        },
+        "labels": {
+          "maimi.megmeet.com/component": "sales-orders",
+          "maimi.megmeet.com/order-ledger-client": "true"
+        }
+      },
+      "spec": {
+        "affinity": {
+          "nodeAffinity": {
+            "requiredDuringSchedulingIgnoredDuringExecution": {
+              "nodeSelectorTerms": [
+                {
+                  "matchExpressions": [
+                    {
+                      "key": "kubernetes.io/hostname",
+                      "operator": "In",
+                      "values": [
+                        "maimi-a1",
+                        "maimi-a2"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "podAntiAffinity": {
+            "preferredDuringSchedulingIgnoredDuringExecution": [
+              {
+                "podAffinityTerm": {
+                  "labelSelector": {
+                    "matchLabels": {
+                      "maimi.megmeet.com/component": "sales-orders"
+                    }
+                  },
+                  "topologyKey": "kubernetes.io/hostname"
+                },
+                "weight": 100
+              }
+            ]
+          }
+        },
+        "automountServiceAccountToken": false,
+        "containers": [
+          {
+            "env": [
+              {
+                "name": "MAIMI_ORDER_MCP_SECRET",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "shared-key",
+                    "name": "sales-orders-gateway-auth",
+                    "optional": false
+                  }
+                }
+              },
+              {
+                "name": "ORDER_EXTRACT_PLATFORM_TOKEN",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "platform-token",
+                    "name": "sales-orders-integrations",
+                    "optional": true
+                  }
+                }
+              },
+              {
+                "name": "ORACLE_DSN",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "oracle-dsn",
+                    "name": "sales-orders-integrations",
+                    "optional": true
+                  }
+                }
+              },
+              {
+                "name": "ORACLE_USER",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "oracle-user",
+                    "name": "sales-orders-integrations",
+                    "optional": true
+                  }
+                }
+              },
+              {
+                "name": "ORACLE_PASSWORD",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "oracle-password",
+                    "name": "sales-orders-integrations",
+                    "optional": true
+                  }
+                }
+              },
+              {
+                "name": "ORDER_ENABLE_ORACLE_WRITE",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "oracle-write-enabled",
+                    "name": "sales-orders-integrations",
+                    "optional": true
+                  }
+                }
+              },
+              {
+                "name": "ORACLE_MULTI_LINE_CONFIRMED",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "oracle-multiline-confirmed",
+                    "name": "sales-orders-integrations",
+                    "optional": true
+                  }
+                }
+              },
+              {
+                "name": "ORACLE_ENVIRONMENT",
+                "value": "site-value"
+              },
+              {
+                "name": "ORACLE_EXPECTED_DSN",
+                "value": "site-value"
+              },
+              {
+                "name": "ORACLE_DRIVER_MODE",
+                "value": "site-value"
+              },
+              {
+                "name": "ORDER_EXTRACT_URL",
+                "value": "site-value"
+              },
+              {
+                "name": "ORACLE_EBS_TEST_MULTI_LINE_CONFIRMED",
+                "value": "site-value"
+              },
+              {
+                "name": "ORDER_STATE_BACKEND",
+                "value": "site-value"
+              },
+              {
+                "name": "ORDER_STATE_DATABASE_URL",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "database-url",
+                    "name": "maimi-sales-orders-postgres"
+                  }
+                }
+              },
+              {
+                "name": "ORDER_DATA_DIR",
+                "value": "site-value"
+              }
+            ],
+            "image": "docker.io/library/maimi-secured-sales-orders@sha256:59d8aeec364f26fdfac865fe99eb10968aeea6681231e9ab065728a354e0339a",
+            "imagePullPolicy": "Never",
+            "livenessProbe": {
+              "exec": {
+                "command": [
+                  "sh"
+                ]
+              },
+              "failureThreshold": 4,
+              "periodSeconds": 20,
+              "successThreshold": 1,
+              "timeoutSeconds": 4
+            },
+            "name": "sales-orders",
+            "ports": [
+              {
+                "containerPort": 8765,
+                "protocol": "TCP"
+              }
+            ],
+            "readinessProbe": {
+              "exec": {
+                "command": [
+                  "sh"
+                ]
+              },
+              "failureThreshold": 3,
+              "periodSeconds": 10,
+              "successThreshold": 1,
+              "timeoutSeconds": 9
+            },
+            "resources": {
+              "limits": {
+                "cpu": "2",
+                "memory": "768Mi"
+              },
+              "requests": {
+                "cpu": "100m",
+                "memory": "128Mi"
+              }
+            },
+            "securityContext": {
+              "allowPrivilegeEscalation": false,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              },
+              "readOnlyRootFilesystem": true
+            },
+            "startupProbe": {
+              "exec": {
+                "command": [
+                  "sh"
+                ]
+              },
+              "failureThreshold": 30,
+              "periodSeconds": 3,
+              "successThreshold": 1,
+              "timeoutSeconds": 4
+            },
+            "terminationMessagePath": "/dev/termination-log",
+            "terminationMessagePolicy": "File",
+            "volumeMounts": [
+              {
+                "mountPath": "/var/lib/orders",
+                "name": "records"
+              },
+              {
+                "mountPath": "/tmp",
+                "name": "tmp"
+              },
+              {
+                "mountPath": "/var/lib/orders/documents",
+                "name": "documents"
+              },
+              {
+                "mountPath": "/run/maimi-db",
+                "name": "pg-ca",
+                "readOnly": true
+              }
+            ]
+          }
+        ],
+        "dnsPolicy": "ClusterFirst",
+        "enableServiceLinks": false,
+        "restartPolicy": "Always",
+        "schedulerName": "default-scheduler",
+        "securityContext": {
+          "fsGroup": 1000,
+          "runAsGroup": 1000,
+          "runAsNonRoot": true,
+          "runAsUser": 1000,
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          }
+        },
+        "terminationGracePeriodSeconds": 30,
+        "topologySpreadConstraints": [
+          {
+            "labelSelector": {
+              "matchLabels": {
+                "maimi.megmeet.com/component": "sales-orders"
+              }
+            },
+            "maxSkew": 1,
+            "topologyKey": "kubernetes.io/hostname",
+            "whenUnsatisfiable": "ScheduleAnyway"
+          }
+        ],
+        "volumes": [
+          {
+            "emptyDir": {},
+            "name": "tmp"
+          },
+          {
+            "emptyDir": {
+              "sizeLimit": "1Gi"
+            },
+            "name": "records"
+          },
+          {
+            "name": "documents",
+            "persistentVolumeClaim": {
+              "claimName": "sales-order-originals"
+            }
+          },
+          {
+            "configMap": {
+              "defaultMode": 420,
+              "name": "maimi-production-db-ca"
+            },
+            "name": "pg-ca"
+          }
+        ]
+      }
+    }
+  }
+}

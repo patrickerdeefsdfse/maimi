@@ -25,7 +25,7 @@ function writeOwned(file,text) {
 }
 /** Company defaults are a bundle below the user's patch, so setting changes
  * survive restarts. Only this named, marked bundle is regenerated. */
-export function prepareDesktopProfile({profileRoot,bundles,patch}) {
+export function prepareDesktopProfile({profileRoot,bundles,optionalBundles=[],patch}) {
   if (!path.isAbsolute(profileRoot)||!Array.isArray(bundles)||!Array.isArray(patch)||
       !bundles.every(x=>typeof x==='string'&&x.length>0)) throw Error('PROFILE_ARGUMENTS');
   directory(profileRoot);
@@ -64,16 +64,22 @@ export function prepareDesktopProfile({profileRoot,bundles,patch}) {
   if (!fs.existsSync(manifest)) {
     writeOwned(manifest,JSON.stringify({name:'maimi-desktop-user-profile',private:true,
       dependencies:{[DEFAULTS]:DEFAULTS_DEPENDENCY},
-      dsh:{profile:{bundles:required}}},null,2)+'\n');
+      maimiOptionalDefaults:[...optionalBundles],
+      dsh:{profile:{bundles:[...bundles,...optionalBundles,DEFAULTS]}}},null,2)+'\n');
   } else {
     const pkg=JSON.parse(ordinary(manifest));
     const current=pkg?.dsh?.profile?.bundles;
     if (!Array.isArray(current)||!current.every(x=>typeof x==='string')) throw Error('PROFILE_MANIFEST_INVALID');
     const missing=required.filter(x=>!current.includes(x));
+    const seeded=Array.isArray(pkg.maimiOptionalDefaults)?pkg.maimiOptionalDefaults:[];
+    const firstSeen=optionalBundles.filter(x=>!seeded.includes(x));
     const dependency=pkg.dependencies?.[DEFAULTS];
     if(dependency!==undefined&&dependency!==DEFAULTS_DEPENDENCY&&dependency!=='file:.maimi-managed/defaults') throw Error('DEFAULTS_DEPENDENCY_CONFLICT');
-    if (missing.length || dependency!==DEFAULTS_DEPENDENCY) {
+    if (missing.length || firstSeen.length || dependency!==DEFAULTS_DEPENDENCY) {
       pkg.dsh.profile.bundles=[...current,...missing];
+      const index=pkg.dsh.profile.bundles.indexOf(DEFAULTS);
+      pkg.dsh.profile.bundles.splice(index,0,...firstSeen.filter(x=>!current.includes(x)));
+      pkg.maimiOptionalDefaults=[...seeded,...firstSeen];
       pkg.dependencies={...pkg.dependencies,[DEFAULTS]:DEFAULTS_DEPENDENCY};
       writeOwned(manifest,JSON.stringify(pkg,null,2)+'\n');
     }

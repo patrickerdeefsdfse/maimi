@@ -34,8 +34,9 @@ def accept(store,batch,index,count,source_key,drafts=None):
     slot(index,count)
     scope=(*store.scope,batch_key(batch))
     with store.connect() as db:
-        init(db)
-        db.execute("BEGIN IMMEDIATE")
+        store.lock(db,"batch",*scope)
+        if store.needs_schema(db):
+            init(db)
         row=db.execute("SELECT total,source_key FROM order_batch_inputs WHERE employee=? AND conversation=? AND batch=? AND idx=?",(*scope,index)).fetchone()
         if row:
             if row!=(count,source_key):
@@ -165,8 +166,9 @@ def finish(store,batch,skipped):
     if not isinstance(skipped,list) or any(type(n) is not int or not 0<=n<20 for n in skipped) or len(set(skipped))!=len(skipped):
         raise ValueError("无法核对识别失败的附件。")
     with store.connect() as db:
-        init(db)
-        db.execute("BEGIN IMMEDIATE")
+        store.lock(db,"batch",*scope)
+        if store.needs_schema(db):
+            init(db)
         receipt=db.execute("SELECT receipt FROM order_batch_receipts WHERE employee=? AND conversation=? AND batch=?",scope).fetchone()
         if receipt:
             return json.loads(receipt[0])
@@ -197,14 +199,14 @@ def batch_index(store, ids):
     with store.connect() as db:
         result = []
         for rid in ids:
-            row = db.execute("""SELECT json_extract(r.data,'$.order.customer_po'),
-                    json_extract(r.data,'$.order.customer_name'),json_extract(r.data,'$.status'),
-                    (SELECT json_group_array(json_extract(o.value,'$.file_name'))
-                       FROM json_each(r.data,'$.originals') o)
-                FROM records r JOIN scopes s ON s.id=r.id
+            row = db.execute("""SELECT r.data FROM records r JOIN scopes s ON s.id=r.id
                 WHERE s.employee=? AND s.conversation=? AND r.id=?""", (*store.scope,rid)).fetchone()
             if row is None:
                 raise ValueError("当前会话中没有这份订单。")
-            result.append({"order_id":rid, "customer_po":row[0] or "", "customer_name":row[1] or "",
-                           "status":row[2], "source_names":list(dict.fromkeys(json.loads(row[3])))})
+            record = json.loads(row[0])
+            order = record.get("order") or {}
+            names = (source.get("file_name") for source in record.get("originals", []) if isinstance(source,dict))
+            result.append({"order_id":rid, "customer_po":order.get("customer_po") or "",
+                           "customer_name":order.get("customer_name") or "", "status":record.get("status") or "",
+                           "source_names":list(dict.fromkeys(name for name in names if name))})
         return result

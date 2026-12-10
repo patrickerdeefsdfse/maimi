@@ -1,0 +1,887 @@
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "labels": {
+      "app.kubernetes.io/part-of": "maimi",
+      "maimi.megmeet.com/environment": "production"
+    },
+    "name": "gateway",
+    "namespace": "maimi-production"
+  },
+  "spec": {
+    "minReadySeconds": 30,
+    "progressDeadlineSeconds": 300,
+    "replicas": 2,
+    "revisionHistoryLimit": 3,
+    "selector": {
+      "matchLabels": {
+        "maimi.megmeet.com/component": "gateway",
+        "maimi.megmeet.com/environment": "production"
+      }
+    },
+    "strategy": {
+      "rollingUpdate": {
+        "maxSurge": 1,
+        "maxUnavailable": 0
+      },
+      "type": "RollingUpdate"
+    },
+    "template": {
+      "metadata": {
+        "annotations": {
+          "maimi.megmeet.com/availability-trial": "site-managed"
+        },
+        "labels": {
+          "maimi.megmeet.com/component": "gateway",
+          "maimi.megmeet.com/environment": "production",
+          "maimi.megmeet.com/release": "production-r96",
+          "maimi.megmeet.com/round5-handoff": "gateway"
+        }
+      },
+      "spec": {
+        "affinity": {
+          "nodeAffinity": {
+            "requiredDuringSchedulingIgnoredDuringExecution": {
+              "nodeSelectorTerms": [
+                {
+                  "matchExpressions": [
+                    {
+                      "key": "kubernetes.io/hostname",
+                      "operator": "In",
+                      "values": [
+                        "maimi-a1",
+                        "maimi-a2"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "podAntiAffinity": {
+            "preferredDuringSchedulingIgnoredDuringExecution": [
+              {
+                "podAffinityTerm": {
+                  "labelSelector": {
+                    "matchLabels": {
+                      "maimi.megmeet.com/component": "gateway",
+                      "maimi.megmeet.com/environment": "production"
+                    }
+                  },
+                  "topologyKey": "kubernetes.io/hostname"
+                },
+                "weight": 100
+              }
+            ]
+          }
+        },
+        "automountServiceAccountToken": false,
+        "containers": [
+          {
+            "command": [
+              "sh"
+            ],
+            "env": [
+              {
+                "name": "AUTH_MODE",
+                "value": "site-value"
+              },
+              {
+                "name": "AUTH_REQUIRED",
+                "value": "site-value"
+              },
+              {
+                "name": "IAM_DEV_MODE",
+                "value": "site-value"
+              },
+              {
+                "name": "IAM_IDENTITY_MODE",
+                "value": "site-value"
+              },
+              {
+                "name": "DSH_ENABLED",
+                "value": "site-value"
+              },
+              {
+                "name": "BROWSER_SMOKE_ENABLED",
+                "value": "site-value"
+              },
+              {
+                "name": "PYTHONDONTWRITEBYTECODE",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_KEY_ADAPTER",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_MODEL_SIMULATION",
+                "value": "site-value"
+              },
+              {
+                "name": "IAM_BASE_URL",
+                "value": "site-value"
+              },
+              {
+                "name": "IAM_AUTHORIZATION_BASE_URL",
+                "value": "site-value"
+              },
+              {
+                "name": "IAM_PUBLIC_ORIGIN",
+                "value": "site-value"
+              },
+              {
+                "name": "IAM_REDIRECT_URI",
+                "value": "site-value"
+              },
+              {
+                "name": "IAM_LOGOUT_RETURN_URI",
+                "value": "site-value"
+              },
+              {
+                "name": "IAM_POST_LOGIN_PATH",
+                "value": "site-value"
+              },
+              {
+                "name": "IAM_CLIENT_SECRET_FILE",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_KEY_SERVICE_SECRET_FILE",
+                "value": "site-value"
+              },
+              {
+                "name": "IAM_TOKEN_ENCRYPTION_KEY_FILE",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_MANAGER_URL",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_MANAGER_SECRET_FILE",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_EXECUTION_NAMESPACE",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_EXECUTION_MANAGER_URL",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_EXECUTION_MANAGER_SECRET_FILE",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_METRICS_SECRET_FILE",
+                "value": "site-value"
+              },
+              {
+                "name": "MIGRATIONS_REQUIRED_VERSION",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_NATIVE_HISTORY_BACKEND",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_WORKSPACE_STATE_BACKEND",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_STORAGE_POLICY",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_RETENTION_POLICY",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_STORAGE_BACKEND",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_DEPLOYMENT_MODE",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_STORAGE_ROOT",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_STORAGE_NFS_SOURCE",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_STORAGE_OWNER_BYTES",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_STORAGE_SESSION_BYTES",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_STORAGE_GLOBAL_BYTES",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_STORAGE_MIN_FREE_BYTES",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_STORAGE_SHARED_BURST",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_CLUSTER_MONITOR_ENABLED",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_PROJECT_MEETING_ASSETS_DIR",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_PROJECT_MEETING_MANIFEST_FILE",
+                "value": "site-value"
+              },
+              {
+                "name": "REDIS_URL",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_REDIS_MODE",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_REDIS_MASTER_NAME",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_REDIS_SENTINELS",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_REDIS_ALLOWED_DATA_NODES",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_REDIS_USERNAME",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_REDIS_SENTINEL_USERNAME",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_REDIS_DB",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_REDIS_PASSWORD_FILE",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_REDIS_SENTINEL_PASSWORD_FILE",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_REDIS_CA_FILE",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_REDIS_CLIENT_CERT_FILE",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_REDIS_CLIENT_KEY_FILE",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_REDIS_ACCEPTED_PRIMARY_RUN_ID",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_REDIS_ACCEPTED_CONFIG_EPOCH",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_MONITOR_ENVIRONMENT",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_MONITOR_LOCAL_NODE",
+                "valueFrom": {
+                  "fieldRef": {
+                    "apiVersion": "v1",
+                    "fieldPath": "spec.nodeName"
+                  }
+                }
+              },
+              {
+                "name": "DATABASE_URL",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "DATABASE_URL",
+                    "name": "maimi-production-db-direct-20261103"
+                  }
+                }
+              },
+              {
+                "name": "MAIMI_NODE_NAME",
+                "valueFrom": {
+                  "fieldRef": {
+                    "apiVersion": "v1",
+                    "fieldPath": "spec.nodeName"
+                  }
+                }
+              },
+              {
+                "name": "MAIMI_MONITOR_HISTORY_ENABLED",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_MONITOR_ENABLED",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_PLUGIN_ADMIN_USERS",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_ORDER_MCP_URL",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_ORDER_MCP_SECRET",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "shared-key",
+                    "name": "sales-orders-gateway-auth"
+                  }
+                }
+              },
+              {
+                "name": "MAIMI_WINDOWS_INSTALLER_SHARE_URL",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_WINDOWS_DOWNLOAD_SHARE_URL",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_WINDOWS_DOWNLOAD_SHARE_VERSION",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_AUTHORIZED_STAFF_GROUP_1",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "MAIMI_AUTHORIZED_STAFF_GROUP_1",
+                    "name": "maimi-gateway-role-settings-dad72f920c884409"
+                  }
+                }
+              },
+              {
+                "name": "MAIMI_INITIAL_PLUGIN_MANAGERS",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "MAIMI_INITIAL_PLUGIN_MANAGERS",
+                    "name": "maimi-gateway-role-settings-dad72f920c884409"
+                  }
+                }
+              },
+              {
+                "name": "MAIMI_PLUGIN_OWNER",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "MAIMI_PLUGIN_OWNER",
+                    "name": "maimi-gateway-role-settings-dad72f920c884409"
+                  }
+                }
+              },
+              {
+                "name": "MAIMI_PORTAL_ASSETS",
+                "value": "site-value"
+              }
+            ],
+            "envFrom": [
+              {
+                "secretRef": {
+                  "name": "maimi-production-connections-nolog-config"
+                }
+              }
+            ],
+            "image": "docker.io/library/maimi-secured-gateway@sha256:9d63954a7797760f3bf2db023e7390a45be66276387c6472e4a1fb019367a20d",
+            "imagePullPolicy": "Never",
+            "livenessProbe": {
+              "failureThreshold": 6,
+              "httpGet": {
+                "path": "/health",
+                "port": 8080,
+                "scheme": "HTTP"
+              },
+              "periodSeconds": 20,
+              "successThreshold": 1,
+              "timeoutSeconds": 3
+            },
+            "name": "gateway",
+            "ports": [
+              {
+                "containerPort": 8080,
+                "name": "http",
+                "protocol": "TCP"
+              }
+            ],
+            "readinessProbe": {
+              "failureThreshold": 3,
+              "httpGet": {
+                "path": "/ready",
+                "port": 8080,
+                "scheme": "HTTP"
+              },
+              "periodSeconds": 10,
+              "successThreshold": 1,
+              "timeoutSeconds": 8
+            },
+            "resources": {
+              "limits": {
+                "cpu": "1500m",
+                "memory": "1Gi"
+              },
+              "requests": {
+                "cpu": "200m",
+                "memory": "384Mi"
+              }
+            },
+            "securityContext": {
+              "allowPrivilegeEscalation": false,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              },
+              "readOnlyRootFilesystem": true,
+              "runAsGroup": 1000,
+              "runAsNonRoot": true,
+              "runAsUser": 1000,
+              "seccompProfile": {
+                "type": "RuntimeDefault"
+              }
+            },
+            "startupProbe": {
+              "failureThreshold": 36,
+              "httpGet": {
+                "path": "/ready",
+                "port": 8080,
+                "scheme": "HTTP"
+              },
+              "periodSeconds": 5,
+              "successThreshold": 1,
+              "timeoutSeconds": 8
+            },
+            "terminationMessagePath": "/dev/termination-log",
+            "terminationMessagePolicy": "File",
+            "volumeMounts": [
+              {
+                "mountPath": "/run/maimi",
+                "name": "private",
+                "readOnly": true,
+                "subPath": "private"
+              },
+              {
+                "mountPath": "/run/secrets",
+                "name": "private",
+                "readOnly": true,
+                "subPath": "private/connections"
+              },
+              {
+                "mountPath": "/mnt/maimi-objects",
+                "name": "objects"
+              },
+              {
+                "mountPath": "/opt/maimi/r93-assets",
+                "name": "objects",
+                "readOnly": true,
+                "subPath": ".enterprise-r96-assets"
+              },
+              {
+                "mountPath": "/run/maimi-db",
+                "name": "pg-ca",
+                "readOnly": true
+              },
+              {
+                "mountPath": "/run/maimi-monitor-api",
+                "name": "monitor-api",
+                "readOnly": true
+              },
+              {
+                "mountPath": "/tmp",
+                "name": "tmp"
+              },
+              {
+                "mountPath": "/opt/maimi-desktop-releases",
+                "name": "desktop-releases",
+                "readOnly": true
+              },
+              {
+                "mountPath": "/app/app/plugin_admin_assets/8b6e086edfbca846bb00-maimi-nebula.jpg",
+                "name": "objects",
+                "readOnly": true,
+                "subPath": ".enterprise-r96-assets/portal-artwork-fcaa2799838bf5/wallpaper.jpg"
+              },
+              {
+                "mountPath": "/app/app/auth_client.py",
+                "name": "round5-gateway-site",
+                "readOnly": true,
+                "subPath": "site-000"
+              },
+              {
+                "mountPath": "/app/app/dsh_adapter.py",
+                "name": "round5-gateway-site",
+                "readOnly": true,
+                "subPath": "site-001"
+              },
+              {
+                "mountPath": "/app/app/iam_oauth.py",
+                "name": "round5-gateway-site",
+                "readOnly": true,
+                "subPath": "site-002"
+              },
+              {
+                "mountPath": "/app/app/maintenance_metrics.py",
+                "name": "round5-gateway-site",
+                "readOnly": true,
+                "subPath": "site-003"
+              },
+              {
+                "mountPath": "/app/app/observability/monitor.py",
+                "name": "round5-gateway-site",
+                "readOnly": true,
+                "subPath": "site-004"
+              },
+              {
+                "mountPath": "/app/app/observability/owner_monitor.py",
+                "name": "round5-gateway-site",
+                "readOnly": true,
+                "subPath": "site-005"
+              },
+              {
+                "mountPath": "/app/app/observability/production_monitor.py",
+                "name": "round5-gateway-site",
+                "readOnly": true,
+                "subPath": "site-006"
+              },
+              {
+                "mountPath": "/app/app/path_check.py",
+                "name": "round5-gateway-site",
+                "readOnly": true,
+                "subPath": "site-007"
+              },
+              {
+                "mountPath": "/app/app/personal_cloud_web.py",
+                "name": "round5-gateway-site",
+                "readOnly": true,
+                "subPath": "site-008"
+              },
+              {
+                "mountPath": "/app/app/personal_model_proxy.py",
+                "name": "round5-gateway-site",
+                "readOnly": true,
+                "subPath": "site-009"
+              },
+              {
+                "mountPath": "/app/app/plugin_admin.py",
+                "name": "round5-gateway-site",
+                "readOnly": true,
+                "subPath": "site-010"
+              },
+              {
+                "mountPath": "/app/app/project_platform.py",
+                "name": "round5-gateway-site",
+                "readOnly": true,
+                "subPath": "site-011"
+              },
+              {
+                "mountPath": "/app/app/usage_producer.py",
+                "name": "round5-gateway-site",
+                "readOnly": true,
+                "subPath": "site-012"
+              },
+              {
+                "mountPath": "/app/app/web_brand_images.py",
+                "name": "round5-gateway-site",
+                "readOnly": true,
+                "subPath": "site-013"
+              },
+              {
+                "mountPath": "/app/maimi_projects/service.py",
+                "name": "round5-gateway-site",
+                "readOnly": true,
+                "subPath": "site-014"
+              },
+              {
+                "mountPath": "/app/migrations/004_tokenkey_default_model.sql",
+                "name": "round5-gateway-site",
+                "readOnly": true,
+                "subPath": "site-015"
+              },
+              {
+                "mountPath": "/app/migrations/023_storage_cache_receipts.sql",
+                "name": "round5-gateway-site",
+                "readOnly": true,
+                "subPath": "site-016"
+              }
+            ]
+          }
+        ],
+        "dnsPolicy": "ClusterFirst",
+        "hostAliases": [
+          {
+            "hostnames": [
+              "site-value"
+            ],
+            "ip": "site-value"
+          }
+        ],
+        "initContainers": [
+          {
+            "command": [
+              "sh"
+            ],
+            "image": "docker.io/library/maimi-secured-gateway@sha256:e9fbdaedcf77a3e4a40c2de732a1f6b28fca761c8f933d39e80a198be7246334",
+            "imagePullPolicy": "Never",
+            "name": "private-config",
+            "resources": {
+              "limits": {
+                "cpu": "100m",
+                "memory": "64Mi"
+              },
+              "requests": {
+                "cpu": "10m",
+                "memory": "16Mi"
+              }
+            },
+            "securityContext": {
+              "allowPrivilegeEscalation": false,
+              "capabilities": {
+                "add": [
+                  "CHOWN"
+                ],
+                "drop": [
+                  "ALL"
+                ]
+              },
+              "readOnlyRootFilesystem": true,
+              "runAsGroup": 0,
+              "runAsNonRoot": false,
+              "runAsUser": 0,
+              "seccompProfile": {
+                "type": "RuntimeDefault"
+              }
+            },
+            "terminationMessagePath": "/dev/termination-log",
+            "terminationMessagePolicy": "File",
+            "volumeMounts": [
+              {
+                "mountPath": "/private",
+                "name": "private"
+              },
+              {
+                "mountPath": "/input/manager",
+                "name": "input-manager",
+                "readOnly": true
+              },
+              {
+                "mountPath": "/input/auth",
+                "name": "input-auth",
+                "readOnly": true
+              },
+              {
+                "mountPath": "/input/redis",
+                "name": "input-redis",
+                "readOnly": true
+              },
+              {
+                "mountPath": "/input/connections",
+                "name": "input-connections",
+                "readOnly": true
+              }
+            ]
+          }
+        ],
+        "restartPolicy": "Always",
+        "schedulerName": "default-scheduler",
+        "securityContext": {},
+        "serviceAccount": "gateway",
+        "serviceAccountName": "gateway",
+        "terminationGracePeriodSeconds": 45,
+        "topologySpreadConstraints": [
+          {
+            "labelSelector": {
+              "matchLabels": {
+                "maimi.megmeet.com/component": "gateway",
+                "maimi.megmeet.com/environment": "production"
+              }
+            },
+            "matchLabelKeys": [
+              "pod-template-hash"
+            ],
+            "maxSkew": 1,
+            "topologyKey": "kubernetes.io/hostname",
+            "whenUnsatisfiable": "DoNotSchedule"
+          }
+        ],
+        "volumes": [
+          {
+            "emptyDir": {
+              "medium": "Memory",
+              "sizeLimit": "2Mi"
+            },
+            "name": "private"
+          },
+          {
+            "name": "objects",
+            "persistentVolumeClaim": {
+              "claimName": "maimi-production-objects"
+            }
+          },
+          {
+            "configMap": {
+              "defaultMode": 292,
+              "name": "maimi-production-db-ca"
+            },
+            "name": "pg-ca"
+          },
+          {
+            "emptyDir": {
+              "sizeLimit": "128Mi"
+            },
+            "name": "tmp"
+          },
+          {
+            "name": "monitor-api",
+            "projected": {
+              "defaultMode": 292,
+              "sources": [
+                {
+                  "serviceAccountToken": {
+                    "expirationSeconds": 3600,
+                    "path": "token"
+                  }
+                },
+                {
+                  "configMap": {
+                    "items": [
+                      {
+                        "key": "ca.crt",
+                        "path": "ca.crt"
+                      }
+                    ],
+                    "name": "kube-root-ca.crt"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "name": "input-manager",
+            "secret": {
+              "defaultMode": 292,
+              "items": [
+                {
+                  "key": "personal-cloud-manager",
+                  "path": "personal-cloud-manager"
+                }
+              ],
+              "secretName": "maimi-production-manager-auth"
+            }
+          },
+          {
+            "name": "input-auth",
+            "secret": {
+              "defaultMode": 292,
+              "items": [
+                {
+                  "key": "fernet-key",
+                  "path": "fernet-key"
+                },
+                {
+                  "key": "metrics-token",
+                  "path": "metrics-token"
+                },
+                {
+                  "key": "execution-token",
+                  "path": "execution-token"
+                }
+              ],
+              "secretName": "maimi-production-gateway-auth"
+            }
+          },
+          {
+            "name": "input-redis",
+            "secret": {
+              "defaultMode": 292,
+              "items": [
+                {
+                  "key": "app.password",
+                  "path": "app.password"
+                },
+                {
+                  "key": "discovery.password",
+                  "path": "discovery.password"
+                },
+                {
+                  "key": "ca.crt",
+                  "path": "ca.crt"
+                },
+                {
+                  "key": "client.crt",
+                  "path": "client.crt"
+                },
+                {
+                  "key": "client.key",
+                  "path": "client.key"
+                }
+              ],
+              "secretName": "maimi-production-redis"
+            }
+          },
+          {
+            "name": "input-connections",
+            "secret": {
+              "defaultMode": 292,
+              "items": [
+                {
+                  "key": "iam-client-secret",
+                  "path": "iam-client-secret"
+                },
+                {
+                  "key": "personal-key-service-secret",
+                  "path": "personal-key-service-secret"
+                }
+              ],
+              "secretName": "maimi-production-connections-nolog-files"
+            }
+          },
+          {
+            "hostPath": {
+              "path": "/srv/site-config",
+              "type": "Directory"
+            },
+            "name": "desktop-releases"
+          },
+          {
+            "name": "round5-gateway-site",
+            "secret": {
+              "defaultMode": 292,
+              "secretName": "maimi-gateway-site-8a56e3ccf5d814f8"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

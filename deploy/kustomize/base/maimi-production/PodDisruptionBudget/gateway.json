@@ -1,0 +1,21 @@
+{
+  "apiVersion": "policy/v1",
+  "kind": "PodDisruptionBudget",
+  "metadata": {
+    "labels": {
+      "app.kubernetes.io/part-of": "maimi",
+      "maimi.megmeet.com/environment": "production"
+    },
+    "name": "gateway",
+    "namespace": "maimi-production"
+  },
+  "spec": {
+    "minAvailable": 1,
+    "selector": {
+      "matchLabels": {
+        "maimi.megmeet.com/component": "gateway",
+        "maimi.megmeet.com/environment": "production"
+      }
+    }
+  }
+}

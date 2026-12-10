@@ -18,11 +18,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from .contracts import NAMES, KEYS, OPAQUE, card, table, notice, invoke_action, text, cell
-from .heatcost import calculate, FIELDS, PROCESS_RATES
+from .contracts import NAMES, KEYS, ACTIVE_KEYS, OPAQUE, card, table, notice, invoke_action, text, cell
 from .monitor import LOCATIONS, MonitorFailure
 from .monitor_projection import DISK_SECTIONS, project_disk
-from .server_operations import TOOLS as SERVICE_TOOLS, USERS as SERVICE_USERS, ServiceFailure
 
 VERSION = '1.0.1'
 MONITOR_USERS = frozenset(configured_staff_group('MAIMI_AUTHORIZED_STAFF_GROUP_2'))
@@ -78,44 +76,20 @@ TOOLS = {
          'offset': {'type': 'integer', 'minimum': 0, 'maximum': 100000}}, ('kind', 'section', 'offset'))),
         ('disconnect', '清除本人当前会话的集群连接凭证', schema()),
     ],
-    'heatcost': [
-        ('review', '查看本会话最近的图纸成本结果及人工修改入口，不重新识别旧图纸', schema({'analysis_id': REF_SCHEMA})),
-        ('prepare_drawing', '读取本条消息的图纸附件并准备受控字段识别；不由模型选择是否启动，缺失值不得编造', schema({'attachment_id': REF_SCHEMA}, ('attachment_id',))),
-        ('drawing_requirements', '返回图纸识别字段规范；由当前会话模型读取本会话图纸，禁止猜测缺失数值', schema()),
-        ('calculate', '依据本会话图纸的已识别字段确定性计算参考成本；模型不得编造图纸值或金额', schema({
-            'attachment_id': REF_SCHEMA,
-            'fields': {'type': 'object', 'description': '字段key见drawing_requirements。值为{value,evidence,confidence}；未识别value=null。'},
-            'processes': {'type': 'object', 'description': '工艺key见drawing_requirements；值为{enabled,billable,evidence}。不确定的工艺省略。'},
-            'rates': {'type': 'object', 'description': '只填用户明确提供的单价；不得由模型自行报价。'},
-            'scrap_weight_g': {'type': 'number', 'minimum': 0, 'maximum': 1000000}}, ('attachment_id', 'fields', 'processes'))),
-    ],
+
 }
 
 
 from . import sales_orders, order_approvals
-TOOLS['employee-badges'] = [
-    ('template', '下载可填写的工卡名单模板', schema()),
-    ('generate', '从当前会话的名单和获准的员工照片生成可打印 Word', schema({
-        'attachment_id': REF_SCHEMA,
-        'allow_partial': {'type':'boolean','default':False},
-        'photo_overrides': {'type':'array','maxItems':20,'items':schema({
-            'employee_no': {'type':'string','pattern':'^M[0-9]{8}$'},'attachment_id':REF_SCHEMA
-        },('employee_no','attachment_id'))}
-    }, ('attachment_id',)))
-]
-TOOLS['service'] = SERVICE_TOOLS
 TOOLS['sales-orders'] = sales_orders.TOOLS
 TOOLS['sales-order-approval'] = order_approvals.TOOLS
 
 
 class ProjectSkillService:
     def __init__(self, *, authorize, state, files, monitor=None, clock=time.time,
-                 meeting_assets_dir=None, meeting_assets_manifest=None, drawing_text=None, progress=None, server_operations=None, sales_order_call=None):
+                 meeting_assets_dir=None, meeting_assets_manifest=None, sales_order_call=None):
         self.authorize, self.state, self.files = authorize, state, files
         self.monitor, self.clock = monitor, clock
-        self.drawing_text = drawing_text
-        self.progress = progress
-        self.server_operations = server_operations
         self.sales_orders = sales_order_call
         self.meeting_assets = None
         if meeting_assets_dir is not None or meeting_assets_manifest is not None:
@@ -137,13 +111,11 @@ class ProjectSkillService:
             from app.plugin_admin import project_granted
             if not await asyncio.to_thread(project_granted, ctx.user_no, key):
                 raise ProjectFailure(403,'project_not_authorized')
-        if key and key not in KEYS:
+        if key and key not in ACTIVE_KEYS:
             raise ProjectFailure(404, 'project_not_found')
-        if key in {'sales-order-approval','employee-badges'} and ctx.location != 'cloud':
+        if key == 'sales-order-approval' and ctx.location != 'cloud':
             raise ProjectFailure(403, 'project_not_authorized')
         if key == 'infrastructure-monitor' and (ctx.user_no not in MONITOR_USERS or ctx.location != 'cloud'):
-            raise ProjectFailure(403, 'project_not_authorized')
-        if key == 'service' and (ctx.user_no not in SERVICE_USERS or ctx.location != 'cloud'):
             raise ProjectFailure(403, 'project_not_authorized')
         if selected and key and key not in ctx.selected:
             raise ProjectFailure(403, 'project_not_selected')
@@ -153,17 +125,15 @@ class ProjectSkillService:
         items = []
         if ctx.location == 'cloud':
             from app.plugin_admin import inventory
-            grants = {r['plugin_key'] for r in await asyncio.to_thread(inventory,ctx.user_no) if r['effective'] and (r['plugin_key']!='employee-badges' or (r.get('kind')=='skill' and r.get('state')=='published'))}
+            grants = {r['plugin_key'] for r in await asyncio.to_thread(inventory,ctx.user_no) if r['effective']}
         else:
-            grants = set(KEYS)
-        for key in KEYS:
+            grants = set(ACTIVE_KEYS)
+        for key in ACTIVE_KEYS:
             if key not in grants:
                 continue
-            if key in {'sales-order-approval','employee-badges'} and ctx.location != 'cloud':
+            if key == 'sales-order-approval' and ctx.location != 'cloud':
                 continue
             if key == 'infrastructure-monitor' and (ctx.user_no not in MONITOR_USERS or ctx.location != 'cloud'):
-                continue
-            if key == 'service' and (ctx.user_no not in SERVICE_USERS or ctx.location != 'cloud'):
                 continue
             if key in {'sales-orders','sales-order-approval'} and self.sales_orders is None:
                 continue
@@ -172,12 +142,8 @@ class ProjectSkillService:
                 status, reason = 'limited', 'meeting_templates_not_configured'
             elif key == 'infrastructure-monitor' and self.monitor is None:
                 status, reason = 'unavailable', 'monitor_service_not_configured'
-            if key == 'service':
-                ready, reason = self.server_operations.availability(ctx) if self.server_operations is not None else (False, 'project_service_not_configured')
-                if not ready:status='unavailable'
-            descriptions = {'service':'在对话中的连接区域填写 IP 和密码后，查看服务器环境、读写代码和执行任务；密码不进入聊天', 'meeting': '核对董事会会议清单，按公司母版生成签字页及成套Word',
-                            'infrastructure-monitor': '在对话中查看集群性能和磁盘健康', 'heatcost': '从图纸提取字段并核算参考成本'}
-            descriptions['employee-badges'] = '从已上传的 Excel 名单生成带照片的 Word 工卡。'
+            descriptions = {'meeting': '核对董事会会议清单，按公司母版生成签字页及成套 Word',
+                            'infrastructure-monitor': '在对话中查看集群性能和磁盘健康'}
             descriptions['sales-orders'] = '从本会话上传的订单提取关键字段、复核建单，并在审核通过后自动归档。'
             descriptions['sales-order-approval'] = '查看 Oracle 分派给本人的待审销售订单，核对详情后由本人提交审核决定。'
             items.append({'plugin_key': key, 'version': VERSION, 'name': NAMES[key], 'description': descriptions[key],
@@ -207,94 +173,26 @@ class ProjectSkillService:
                 results = [row for row in results if row.get('connector') != 'sales-order-approval']
         return [r for r in results if r['connector'] in KEYS and (r['connector'] != 'infrastructure-monitor' or
                 (ctx.user_no in MONITOR_USERS and ctx.location == 'cloud')) and
-                (r['connector'] != 'service' or (ctx.user_no in SERVICE_USERS and ctx.location == 'cloud'))]
+                (r['connector'] != 'service' or (ctx.user_no in MONITOR_USERS and ctx.location == 'cloud'))]
 
     async def invoke(self, ctx, connector, action, arguments):
         await self._authorize(ctx, connector)
         confirmed_order = connector == 'sales-orders' and action in {'confirm_order','prepare','submit','recognize_test','recognize_production'} and ctx.source == 'human'
         confirmed_approval = connector == 'sales-order-approval' and action == 'approve' and ctx.source == 'human'
-        if not any(item[0] == action for item in TOOLS[connector]) and not confirmed_order and not confirmed_approval and not (connector == 'heatcost' and action == 'revise' and ctx.source == 'human'):
+        if not any(item[0] == action for item in TOOLS[connector]) and not confirmed_order and not confirmed_approval:
             raise ProjectFailure(404, 'project_action_not_found')
         async with self.state.lock(ctx):
             await self._authorize(ctx, connector)
-            if connector == 'service':
-                return await self._server_operation(ctx, action, arguments)
             if connector == 'sales-orders':
                 return await sales_orders.invoke(self, ctx, action, arguments)
             if connector == 'sales-order-approval':
                 return await order_approvals.invoke(self, ctx, action, arguments)
-            if connector == 'heatcost':
-                return await self._heatcost(ctx, action, arguments)
             if connector == 'infrastructure-monitor':
                 return await self._monitor(ctx, action, arguments)
-            if connector == 'employee-badges':
-                from .badge_flow import invoke_badges
-                return await invoke_badges(self,ctx,action,arguments)
             if connector == 'meeting':
                 from .meeting_flow import invoke_meeting
                 return await invoke_meeting(self, ctx, action, arguments)
         raise ProjectFailure(503, 'project_source_review_pending')
-
-    async def _server_operation(self, ctx, action, arguments):
-        if self.server_operations is None:
-            raise ProjectFailure(503, 'project_service_not_configured')
-        try:
-            value = await self.server_operations.invoke(ctx, action, arguments)
-        except ServiceFailure as exc:
-            if exc.code in {'project_service_connection_required','project_service_ssh_session_expired'}:
-                await self._authorize(ctx,'service')
-                return self._service_connection_card({'protocol':'maimi-service-session-v2','connected':False,'server':None})
-            error = ProjectFailure(exc.status, exc.code)
-            error.remote_status_unknown = exc.remote_status_unknown
-            raise error from None
-        await self._authorize(ctx, 'service')
-        if action in {'status','list_servers','disconnect'}:
-            return self._service_connection_card(value)
-        title = {'inspect_server':'服务器检查已完成','read_file':'代码文件已读取','write_file':'代码文件已写入并校验','run_command':'服务器命令已返回'}[action]
-        sections = []
-        if action == 'inspect_server':
-            sections.append(table('检查结果', [{'key':'name','label':'检查项'},{'key':'status','label':'状态'},{'key':'exit_code','label':'退出码'}], value['checks'], maximum=32))
-            for check in value['checks'][:8]:
-                sections.append(notice(check['name'] + '\n' + text(check['output'], 1800)))
-        elif action in {'read_file','write_file'}:
-            sections.append(notice(value['relative_path'] + '；SHA256：' + value['sha256']))
-            if action == 'read_file':sections.append(notice(text(value['content'], 1800)))
-        else:
-            sections.append(notice('退出码：' + str(value['exit_code']) + ('；达到超时限制' if value['timed_out'] else '')))
-            sections.append(notice(text(value['output'], 1800)))
-            if value['high_privilege']:sections.append(notice('本次使用已授权的服务器管理员权限执行；该运行环境不是隔离沙箱。'))
-        if value.get('truncated'):sections.append(notice('输出已达到长度限制；不得据此声称未展示的部分执行成功。'))
-        result = card('service', uuid4().hex, 'completed', title, sections=sections)
-        saved = await self._save_result(ctx, result)
-        return {**saved, 'service_result':value, 'untrusted_external_content':True}
-
-    @staticmethod
-    def _service_connection_card(value):
-        # Connection authority lives only in the broker. Do not save a grant
-        # or a persistent live-status card into the project state result list.
-        if not value['connected']:
-            result=card('service','service-connection','needs_input','请在下方填写服务器 IP 和密码，再点击连接。密码不进入聊天。',
-                actions=[{'id':'service-login','label':'连接服务器','kind':'secure_form','form':'service-login','connector':'service',
-                    'fields':[{'name':'host','label':'服务器 IP 地址','type':'text'},
-                              {'name':'password','label':'密码','type':'password'}]}])
-        else:
-            result=card('service','service-connection','completed','本次检查已连接：'+value['server']['label']+'。请直接描述需要完成的任务。',
-                actions=[invoke_action('检查连接','service','status',{}),invoke_action('断开连接','service','disconnect',{})])
-        return {'status':result['status'],'project_result':result,'service_result':value,'untrusted_external_content':True}
-
-    async def secure_connect(self,ctx,fields):
-        """Human form only. Never register this method in the model catalog."""
-        await self._authorize(ctx,'service')
-        if ctx.source!='human':raise ProjectFailure(403,'project_human_authorization_required')
-        if self.server_operations is None:raise ProjectFailure(503,'project_service_not_configured')
-        async with self.state.lock(ctx):
-            await self._authorize(ctx,'service')
-            try:value=await self.server_operations.secure_connect(ctx,fields)
-            except ServiceFailure as exc:
-                error=ProjectFailure(exc.status,exc.code);error.remote_status_unknown=exc.remote_status_unknown
-                raise error from None
-            await self._authorize(ctx,'service')
-            return self._service_connection_card(value)
 
     async def _attachment(self, ctx, attachment_id, suffixes, maximum):
         # Files port must resolve and authorize an opaque reference, never a
@@ -305,24 +203,6 @@ class ProjectSkillService:
                 Path(value['name']).suffix.lower() not in suffixes):
             raise ProjectFailure(400, 'project_attachment_invalid')
         return value
-
-    async def _heatcost(self, ctx, action, args):
-        if action == 'prepare_drawing':
-            from .heatcost_flow import prepare_drawing
-            return await prepare_drawing(self, ctx, args)
-        if action == 'drawing_requirements':
-            object_args(args, set())
-            result = await self._save_result(ctx, card('heatcost', 'drawing-requirements', 'needs_input',
-                '请随本条消息上传PDF、PNG、JPG、WebP、BMP或TIFF图纸；每份最多分析前三页。DWG/DXF请先导出PDF。', sections=[
-                    notice('上传后按图纸明确标注提取字段和工艺，再计算参考成本。未识别字段保持空缺，不按文件名套用样例或编造价格。'),
-                    table('识别字段', [{'key': 'label', 'label': '字段'}, {'key': 'unit', 'label': '单位'}],
-                          [{'label': label, 'unit': unit} for label, unit in FIELDS.values()])]))
-            return {**result, 'instruction': '使用当前会话已选视觉模型读取本次图纸，逐字段列出依据。未知值传null，不能按文件名套用样例。',
-                    'fields': {key: {'label': label, 'unit': unit} for key, (label, unit) in FIELDS.items()},
-                    'processes': list(PROCESS_RATES), 'next_action': 'calculate',
-                    'evidence_shape': {'value': None, 'evidence': '图纸页码与明确标注', 'confidence': 0.0}}
-        from .heatcost_actions import invoke_cost
-        return await invoke_cost(self, ctx, action, args)
 
     async def _login_card(self):
         if self.monitor is None: raise ProjectFailure(503, 'monitor_service_not_configured')

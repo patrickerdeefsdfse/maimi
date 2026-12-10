@@ -13,9 +13,24 @@ let active=false, epoch=0, queueRequest=null, deadline=0;
 const reentry = new URLSearchParams(location.search).get('recover');
 let handoff = reentry === '1';
 const delayFor = ms => new Promise(resolve => setTimeout(resolve,ms));
+const steps=[...document.querySelectorAll('.steps li')];
+const elapsed=document.getElementById('elapsed');
+if(elapsed){
+  const started=performance.now();
+  setInterval(()=>{if(!document.hidden)elapsed.textContent='已等待 '+Math.floor((performance.now()-started)/1000)+' 秒';},1000);
+}
+function showStage(step,message){
+  steps.forEach((el,i)=>{
+    el.classList.toggle('done',i<step);
+    el.classList.toggle('current',i===step);
+    if(i===step)el.setAttribute('aria-current','step');
+    else el.removeAttribute('aria-current');
+  });
+  status.textContent=message;
+}
 function forgetAttempt(){try{sessionStorage.removeItem(attemptKey);}catch{}}
 function requireLogin(){
-  login.hidden=false;status.textContent='请通过公司 IAM 登录，已登录的账号将尝试自动进入。';
+  login.hidden=false;showStage(0,'请通过公司 IAM 登录，已登录的账号将尝试自动进入。');
   if(document.body.dataset.autoLogin!=='true')return;
   try{const raw=sessionStorage.getItem(attemptKey),last=raw===null?NaN:Number(raw),now=Date.now();
     if(Number.isFinite(last)&&(last>now||now-last<120000))return;
@@ -40,12 +55,13 @@ async function cancelWaiting(){
 cancelQueue.onclick=()=>void cancelWaiting();
 async function enter() {
   if(active)return;
+  showStage(0,'正在验证登录态…');
   active=true;const current=++epoch;queueRequest=null;deadline=Date.now()+300000;
   retry.hidden=true;login.hidden=true;cancelQueue.hidden=true;
   let interruptions=0;
   try{
     while(current===epoch&&Date.now()<deadline){
-      status.textContent=queueRequest?'正在确认排队进度…':'正在连接个人云端工作区…';
+      if(queueRequest)showStage(1,'正在确认排队进度…');
       let response;
       try {
         globalThis.__MEGMEET_ENTRY_TIMING__?.mark('workspace_request');
@@ -69,7 +85,7 @@ async function enter() {
         if(++interruptions>4){
           status.textContent='工作区暂未就绪。请稍后点击重试，继续打开本次工作区。';retry.hidden=false;return;
         }
-        status.textContent='工作区仍在启动，正在重新检查…';
+        status.textContent='正在重新检查连接…';
         await delayFor(Math.min(1000*2**interruptions,10000,Math.max(0,deadline-Date.now())));
         continue;
       }
@@ -92,9 +108,9 @@ async function enter() {
           if(queueRequest&&queueRequest!==value.request_id)throw Error();
           queueRequest=value.request_id;deadline=Math.min(deadline,value.expires_at*1000);
           cancelQueue.hidden=false;
-          status.textContent='云端工作区正在排队（第 '+value.position+' 位），空闲后会进入。最多等待 5 分钟。';
+          showStage(1,'云端工作区正在排队（第 '+value.position+' 位），空闲后会进入。最多等待 5 分钟。');
         }else if(value.status==='starting'&&value.phase==='preparing'){
-          cancelQueue.hidden=true;status.textContent='正在准备云端工作区，请稍候…';
+          cancelQueue.hidden=true;showStage(1,'正在准备云端工作区，请稍候…');
         }else throw Error();
         const delay=value.retry_after===2||value.status==='queued'?2000:1000;
         await new Promise(resolve=>setTimeout(resolve,delay));continue;
@@ -104,6 +120,7 @@ async function enter() {
       if(current!==epoch)return;
       if(!opened || typeof opened.workspace_id!=='string' || !opened.workspace_id ||
          typeof opened.native_workspace_id!=='string' || !opened.native_workspace_id) throw Error();
+      showStage(2,'正在载入会话…');
       forgetAttempt();
       globalThis.__MEGMEET_ENTRY_TIMING__?.mark('workspace_ready');
       const chatURL = handoff ? '/maimi/web/chat?recover=1' : '/maimi/web/chat';
@@ -119,7 +136,7 @@ if(new URLSearchParams(location.search).get('idle')==='1'){
   status.textContent='云端工作区已释放。点击继续，重新进入你的聊天和文件。';
   retry.textContent='继续使用';retry.hidden=false;
 }else if(reentry==='2'){
-  status.textContent='工作区已响应，但聊天页面暂未就绪。请点击重试。';retry.hidden=false;
+  showStage(2,'工作区已响应，但聊天页面暂未就绪。请点击重试。');retry.hidden=false;
 }else{void enter();}
 """
 

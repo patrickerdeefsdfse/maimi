@@ -5,7 +5,7 @@ import {pathToFileURL} from 'node:url';
 import {packagedImportsPlugin,importPackageName} from './desktop-bundle-imports.mjs';
 const repo=path.resolve(import.meta.dirname,'..');
 const work=path.resolve(process.env.MAIMI_WORK);
-const releaseVersion=JSON.parse(fs.readFileSync(path.join(repo,'deps/pins.json'))).dsh.release;
+const releaseVersion=JSON.parse(fs.readFileSync(path.join(repo,'shell/package.json'))).dependencies['@deepseek-ai/dsh-api-gateway'];
 const app=path.join(work,'windows/win-unpacked/resources/app');
 const tool=createRequire(process.env.MAIMI_BUILD_TOOLS_PACKAGE??path.join(import.meta.dirname,'package.json'));
 const staged=createRequire(path.join(app,'dsh/package.json'));
@@ -24,7 +24,7 @@ fs.mkdirSync(utilities,{recursive:true});
 const tsconfig=path.join(utilities,'tsconfig.json');
 fs.writeFileSync(tsconfig,JSON.stringify({compilerOptions:{target:'ES2024',module:'ESNext',moduleResolution:'Bundler',allowImportingTsExtensions:true}}));
 const common={cwd:path.join(repo,'shell'),config:false,tsconfig,platform:'node',target:'es2024',dts:false,clean:false,codeSplitting:false};
-for (const [name,format,packages] of [['main','esm',external],['preload-app','cjs',new Set(['electron','events','timers','url'])]]){
+for (const [name,format,packages] of [['main','esm',external],...['preload-app','preload-welcome','preload-platform-account','preload-mandatory','preload-update-dialog'].map(name=>[name,'cjs',new Set(['electron','events','timers','url'])])]){
   await build({...common,entry:{[name]:'src/'+name+'.ts'},outDir:path.join(app,'lib'),format,fixedExtension:false,
     define:{'process.env.DSH_CLIENT_VERSION':JSON.stringify(releaseVersion)},deps:{neverBundle:[...packages]},
     plugins:[resolver,packagedImportsPlugin({packages,nodeBuiltins:name==='main'})]});

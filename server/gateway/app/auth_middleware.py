@@ -50,22 +50,16 @@ class PlatformAuthMiddleware(BaseHTTPMiddleware):
             from .distribution import public_download
             if public_download(request):
                 return await call_next(request)
-            from .office_remote import internal_route
             from .native_history import internal_route as history_internal_route
             from .native_workspace_state import internal_route as workspace_internal_route
             from .storage_api import internal_route as storage_internal_route
             from .maintenance_metrics import internal_route as maintenance_internal_route
             from .execution_bridge import internal_route as execution_internal_route
-            from .connector_desktop_handoff import HEADERS as HANDOFF_HEADERS, public_handoff_request
-            if public_handoff_request(request):
-                response = await call_next(request)
-                response.headers.update(HANDOFF_HEADERS)
-                return response
-            if request.url.path in INTERNAL_MODEL_PATHS | INTERNAL_CONNECTOR_PATHS | INTERNAL_SEARCH_PATHS or internal_route(request) or history_internal_route(request) or workspace_internal_route(request) or storage_internal_route(request) or maintenance_internal_route(request) or execution_internal_route(request):
+            if request.url.path in INTERNAL_MODEL_PATHS | INTERNAL_CONNECTOR_PATHS | INTERNAL_SEARCH_PATHS or history_internal_route(request) or workspace_internal_route(request) or storage_internal_route(request) or maintenance_internal_route(request) or execution_internal_route(request):
                 return await call_next(request)
             # Selecting the new provider always enforces authentication; an old
             # AUTH_REQUIRED=false setting must not silently disable it.
-            if os.getenv("MAIMI_DEPLOYMENT_MODE") == "production-ha" and request.method in {"GET", "HEAD"} and request.url.path in {"/", "/maimi", "/maimi/", "/maimi/plugins/", "/maimi/plugins/assets/app.js", "/maimi/plugins/assets/app.css", "/maimi/plugins/assets/entry.css"}:
+            if os.getenv("MAIMI_DEPLOYMENT_MODE") == "production-ha" and request.method in {"GET", "HEAD"} and request.url.path in {"/", "/maimi", "/maimi/", "/maimi/plugins/", "/maimi/plugins/assets/app.js", "/maimi/plugins/assets/app.css", "/maimi/plugins/assets/entry.css", "/maimi/download", "/maimi/plugins/assets/workbench.css", "/maimi/plugins/assets/workbench-nav.js"}:
                 return await call_next(request)
             # These fixed files contain only the monitor login shell, no metrics.
             monitor_shell = {"/maimi/monitor/", "/maimi/monitor/assets/app.js", "/maimi/monitor/assets/app.css"}

@@ -25,7 +25,7 @@ class CloudStore(Store):
             """)
 
     def for_conversation(self, employee, conversation):
-        """Reuse the initialized schema. SQLite connections remain per operation."""
+        """Reuse the initialized schema. Connections remain per operation."""
         scoped = copy(self)
         scoped.scope = (employee, conversation)
         return scoped
@@ -48,7 +48,7 @@ class CloudStore(Store):
     def pending(self, limit=8):
         # Reserve a bounded page across gateway replicas, including after restart.
         with self.connect() as db:
-            db.execute("BEGIN IMMEDIATE")
+            self.lock(db, "archive-poll")
             now = int(time.time())
             rows = db.execute("""SELECT scopes.id,employee,conversation FROM scopes JOIN records USING(id)
                 WHERE next_check<=? AND json_extract(data,'$.status')='submitted'

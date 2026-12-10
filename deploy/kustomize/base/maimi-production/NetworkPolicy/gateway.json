@@ -1,0 +1,352 @@
+{
+  "apiVersion": "networking.k8s.io/v1",
+  "kind": "NetworkPolicy",
+  "metadata": {
+    "labels": {
+      "app.kubernetes.io/part-of": "maimi",
+      "maimi.megmeet.com/environment": "production"
+    },
+    "name": "gateway",
+    "namespace": "maimi-production"
+  },
+  "spec": {
+    "egress": [
+      {
+        "ports": [
+          {
+            "port": 53,
+            "protocol": "TCP"
+          },
+          {
+            "port": 53,
+            "protocol": "UDP"
+          }
+        ],
+        "to": [
+          {
+            "namespaceSelector": {
+              "matchLabels": {
+                "kubernetes.io/metadata.name": "kube-system"
+              }
+            },
+            "podSelector": {
+              "matchLabels": {
+                "k8s-app": "kube-dns"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "ports": [
+          {
+            "port": 6432,
+            "protocol": "TCP"
+          }
+        ],
+        "to": [
+          {
+            "ipBlock": {
+              "cidr": "192.0.2.0/24"
+            }
+          },
+          {
+            "ipBlock": {
+              "cidr": "192.0.2.0/24"
+            }
+          }
+        ]
+      },
+      {
+        "ports": [
+          {
+            "port": 6379,
+            "protocol": "TCP"
+          },
+          {
+            "port": 26379,
+            "protocol": "TCP"
+          }
+        ],
+        "to": [
+          {
+            "ipBlock": {
+              "cidr": "192.0.2.0/24"
+            }
+          },
+          {
+            "ipBlock": {
+              "cidr": "192.0.2.0/24"
+            }
+          }
+        ]
+      },
+      {
+        "ports": [
+          {
+            "port": 26379,
+            "protocol": "TCP"
+          }
+        ],
+        "to": [
+          {
+            "ipBlock": {
+              "cidr": "192.0.2.0/24"
+            }
+          }
+        ]
+      },
+      {
+        "ports": [
+          {
+            "port": 8092,
+            "protocol": "TCP"
+          }
+        ],
+        "to": [
+          {
+            "namespaceSelector": {
+              "matchLabels": {
+                "kubernetes.io/metadata.name": "maimi-production"
+              }
+            },
+            "podSelector": {
+              "matchLabels": {
+                "maimi.megmeet.com/component": "personal-cloud-manager"
+              }
+            }
+          },
+          {
+            "namespaceSelector": {
+              "matchLabels": {
+                "kubernetes.io/metadata.name": "maimi-production-execution"
+              }
+            },
+            "podSelector": {
+              "matchLabels": {
+                "maimi.megmeet.com/component": "personal-cloud-manager"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "ports": [
+          {
+            "port": 3084,
+            "protocol": "TCP"
+          }
+        ],
+        "to": [
+          {
+            "namespaceSelector": {
+              "matchLabels": {
+                "kubernetes.io/metadata.name": "maimi-production"
+              }
+            }
+          },
+          {
+            "namespaceSelector": {
+              "matchLabels": {
+                "kubernetes.io/metadata.name": "maimi-production-execution"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "ports": [
+          {
+            "port": 443,
+            "protocol": "TCP"
+          },
+          {
+            "port": 6443,
+            "protocol": "TCP"
+          }
+        ],
+        "to": [
+          {
+            "ipBlock": {
+              "cidr": "192.0.2.0/24"
+            }
+          },
+          {
+            "ipBlock": {
+              "cidr": "192.0.2.0/24"
+            }
+          },
+          {
+            "ipBlock": {
+              "cidr": "192.0.2.0/24"
+            }
+          },
+          {
+            "ipBlock": {
+              "cidr": "192.0.2.0/24"
+            }
+          }
+        ]
+      },
+      {
+        "ports": [
+          {
+            "port": 443,
+            "protocol": "TCP"
+          }
+        ],
+        "to": [
+          {
+            "ipBlock": {
+              "cidr": "192.0.2.0/24",
+              "except": [
+                "192.0.2.128/25"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "ports": [
+          {
+            "port": 443,
+            "protocol": "TCP"
+          }
+        ],
+        "to": [
+          {
+            "ipBlock": {
+              "cidr": "192.0.2.0/24"
+            }
+          }
+        ]
+      },
+      {
+        "ports": [
+          {
+            "port": 9080,
+            "protocol": "TCP"
+          }
+        ],
+        "to": [
+          {
+            "ipBlock": {
+              "cidr": "192.0.2.0/24"
+            }
+          }
+        ]
+      },
+      {
+        "ports": [
+          {
+            "port": 443,
+            "protocol": "TCP"
+          }
+        ],
+        "to": [
+          {
+            "ipBlock": {
+              "cidr": "192.0.2.0/24"
+            }
+          }
+        ]
+      },
+      {
+        "ports": [
+          {
+            "port": 8098,
+            "protocol": "TCP"
+          }
+        ],
+        "to": [
+          {
+            "ipBlock": {
+              "cidr": "192.0.2.0/24"
+            }
+          }
+        ]
+      },
+      {
+        "ports": [
+          {
+            "port": 443,
+            "protocol": "TCP"
+          }
+        ],
+        "to": [
+          {
+            "ipBlock": {
+              "cidr": "192.0.2.0/24"
+            }
+          }
+        ]
+      }
+    ],
+    "ingress": [
+      {
+        "from": [
+          {
+            "namespaceSelector": {
+              "matchLabels": {
+                "kubernetes.io/metadata.name": "maimi-production"
+              }
+            },
+            "podSelector": {
+              "matchLabels": {
+                "maimi.megmeet.com/component": "chat-host"
+              }
+            }
+          },
+          {
+            "namespaceSelector": {
+              "matchLabels": {
+                "kubernetes.io/metadata.name": "maimi-production-execution"
+              }
+            },
+            "podSelector": {
+              "matchLabels": {
+                "maimi.megmeet.com/component": "execution-worker"
+              }
+            }
+          }
+        ],
+        "ports": [
+          {
+            "port": 8080,
+            "protocol": "TCP"
+          }
+        ]
+      },
+      {
+        "from": [
+          {
+            "ipBlock": {
+              "cidr": "192.0.2.0/24"
+            }
+          },
+          {
+            "ipBlock": {
+              "cidr": "192.0.2.0/24"
+            }
+          }
+        ],
+        "ports": [
+          {
+            "port": 8080,
+            "protocol": "TCP"
+          }
+        ]
+      }
+    ],
+    "podSelector": {
+      "matchLabels": {
+        "maimi.megmeet.com/component": "gateway",
+        "maimi.megmeet.com/environment": "production"
+      }
+    },
+    "policyTypes": [
+      "Ingress",
+      "Egress"
+    ]
+  }
+}

@@ -25,6 +25,7 @@ from urllib.parse import quote
 from uuid import UUID, uuid4
 
 import httpx
+from maimi_projects.contracts import ACTIVE_KEYS
 from fastapi.responses import JSONResponse, Response
 from . import cloud_retention as retention
 from . import project_card_lifecycle as card_lifecycle
@@ -37,6 +38,8 @@ SID = retention.SESSION
 INVOCATION = re.compile(r'^pi_[A-Za-z0-9_-]{43}$')
 ARTIFACT = re.compile(r'^pjf_[A-Za-z0-9_-]{32}$')
 STATE_KEY = re.compile(r'^(?:results|result-children:[a-f0-9-]{36}|sales-batch:[a-f0-9-]{36}|cards:[A-Za-z0-9_-]{1,128}|meeting:[A-Za-z0-9_-]{1,128}|heatcost:[a-f0-9]{32}|heatcost-latest|monitor-grant|monitor-cache:(?:performance|disk))$')
+
+# Older connectors remain valid only when reading past jobs.
 KEYS = frozenset({'meeting', 'heatcost', 'infrastructure-monitor', 'service', 'sales-orders','sales-order-approval','employee-badges'})
 SERVICE_USERS = frozenset(configured_staff_group('MAIMI_AUTHORIZED_STAFF_GROUP_2'))
 SERVICE_UNKNOWN = frozenset({'project_service_stop_unknown','project_service_operation_unknown'})
@@ -47,7 +50,7 @@ CARD_PRINT_NAME = "员工工卡.docx"
 CARD_PRINT_MEDIA = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 HUMAN_PATHS = frozenset('/__megmeet/tools/' + x for x in ('form-ticket', 'secure-form', 'invoke', 'cancel-job'))
 INTERNAL_PATHS = frozenset('/internal/personal-cloud/projects/' + x for x in
-    ('catalog', 'invoke', 'status', 'cancel', 'results', 'attachments', 'current-step', 'drawing-pages', 'form-ticket', 'secure-form', 'human-proof'))
+    ('catalog', 'invoke', 'status', 'cancel', 'results', 'attachments', 'current-step', 'form-ticket', 'secure-form', 'human-proof'))
 
 
 _CARD_PHASES = {'cards_photos', 'cards_prepare', 'cards_document', 'cards_publish'}
@@ -822,35 +825,15 @@ class ProjectRuntime:
     def service(self, access):
         from maimi_projects import ProjectSkillService
         from maimi_projects.service import Context
-        from maimi_projects.server_operations import ServerOperations
         ctx = Context(access.actor.user_no, access.session_id, 'cloud', tuple(access.permit['selected']), digest(access.lease), source=access.permit['source'])
         async def authorize(candidate):
             if candidate != ctx:
                 raise failure('project_identity_invalid')
             await self.authorize(access)
-        def operation_scope():
-            return {'session_id':access.session_id,'invocation_id':access.invocation_id,'job_id':access.job_id,
-                    'generation':digest(encoded({'lease_hash':digest(access.lease),'worker_hash':access.worker_hash,
-                        'epoch':access.epoch,'selection_revision':access.permit['selection_revision']})),
-                    'expires_at':int(min(access.permit['deadline'],access.job_deadline or access.permit['deadline']))}
-        server_operations=ServerOperations(context=ctx,scope=operation_scope,authorize=authorize)
-        async def drawing_text(candidate, source, total_pages):
-            await authorize(candidate)
-            if 'heatcost' not in ctx.selected:
-                raise failure('project_not_selected')
-            from .drawing_office import read_drawing_text
-            return await read_drawing_text(access.actor, source, total_pages, lambda: authorize(candidate))
-        async def progress(phase, completed, total):
-            if (phase not in {'cards_photos','cards_prepare','cards_document','cards_publish'} or
-                    type(completed) is not int or type(total) is not int or not 0 <= completed <= total <= 1000):
-                raise failure('project_progress_invalid', 500)
-            # Counts only, bound to this existing authorized in-memory task.
-            # No employee, attachment or raw exception content is exposed.
-            access.progress = {'phase': phase, 'completed': completed, 'total': total}
         from . import sales_order_transport
         orders = sales_order_transport.bind(access,self.authorize) if sales_order_transport.configuration() else None
         svc = ProjectSkillService(authorize=authorize, state=StatePort(self, access, ctx), files=FilePort(self, access, ctx),
-            drawing_text=drawing_text, progress=progress, server_operations=server_operations, sales_order_call=orders, **self.options)
+            sales_order_call=orders, **self.options)
         return svc, ctx
 
     async def _heartbeat(self):
@@ -887,7 +870,7 @@ class ProjectRuntime:
             await retention._finish_thread(mark)
 
     async def submit(self, access, body, *, fields=None):
-        if body.get('connector') not in KEYS:
+        if body.get('connector') not in ACTIVE_KEYS:
             raise failure('project_not_authorized', 403)
         require_online_project(access.actor)
         await self.authorize(access)
@@ -901,17 +884,13 @@ class ProjectRuntime:
             raise failure('project_not_selected')
         if connector == 'infrastructure-monitor' and access.actor.user_no not in configured_staff_group('MAIMI_AUTHORIZED_STAFF_GROUP_2'):
             raise failure('project_not_authorized')
-        if connector == 'service' and access.actor.user_no not in SERVICE_USERS:
-            raise failure('project_not_authorized')
         if connector == 'sales-orders' and action in {'confirm_order','prepare','submit','recognize_test','recognize_production'} and access.permit['source'] != 'human':
             raise failure('project_human_authorization_required')
         if connector == 'sales-order-approval' and action == 'approve' and access.permit['source'] != 'human':
             raise failure('project_human_authorization_required')
-        if connector == 'heatcost' and action == 'revise' and access.permit['source'] != 'human':
+        if fields is not None and (access.permit['source'] != 'human' or (connector,action) not in {('infrastructure-monitor','secure_login')}):
             raise failure('project_human_authorization_required')
-        if fields is not None and (access.permit['source'] != 'human' or (connector,action) not in {('infrastructure-monitor','secure_login'),('service','secure_connect')}):
-            raise failure('project_human_authorization_required')
-        if fields is None and (connector,action) in {('infrastructure-monitor','secure_login'),('service','secure_connect')}:
+        if fields is None and (connector,action) in {('infrastructure-monitor','secure_login')}:
             raise failure('project_human_authorization_required')
         request_id = uuid(body['request_id'])
         arguments = body.get('arguments', {})
@@ -987,7 +966,7 @@ class ProjectRuntime:
                 if not await self.db.tx(access, running):
                     raise failure('project_task_cancelled', 409)
         svc, ctx = self.service(access)
-        operation = asyncio.create_task((svc.secure_connect(ctx,fields) if connector=='service' else svc.secure_login(ctx,fields)) if fields is not None else svc.invoke(ctx, connector, action, arguments))
+        operation = asyncio.create_task(svc.secure_login(ctx,fields) if fields is not None else svc.invoke(ctx, connector, action, arguments))
         guard = asyncio.create_task(watch())
         diagnostic = None
         result, status, code = None, 'failed', 'project_operation_failed'
@@ -1433,7 +1412,7 @@ async def dispatch(lease, operation, body):
     common = {'native_session_id', 'invocation_id'}
     history_fields = {'history_job_ids','history_children_of','history_before','history_limit'}
     extra = {'invoke': {'connector','action','arguments','request_id','parent_job_id'}, 'status': {'job_id'}, 'cancel': {'job_id'},
-             'secure-form': {'ticket','fields','request_id','parent_job_id','form'}, 'form-ticket': {'form'}, 'catalog': {'approval_catalog'}, 'results': history_fields, 'attachments': set(), 'current-step': set(), 'drawing-pages': {'attachment_ids'}}
+             'secure-form': {'ticket','fields','request_id','parent_job_id','form'}, 'form-ticket': {'form'}, 'catalog': {'approval_catalog'}, 'results': history_fields, 'attachments': set(), 'current-step': set()}
     if operation not in extra:
         raise failure('project_route_not_found', 404)
     optional = {'job_id'} if operation == 'cancel' else {'arguments','parent_job_id'} if operation == 'invoke' else {'parent_job_id','form'} if operation == 'secure-form' else history_fields if operation == 'results' else set()
@@ -1454,19 +1433,6 @@ async def dispatch(lease, operation, body):
         return {'attachments': await svc.files.list(include_native_refs=True)}
     if operation == 'current-step':
         return await svc.files.current_step()
-    if operation == 'drawing-pages':
-        ids = body['attachment_ids']
-        if ('heatcost' not in access.permit['selected'] or not isinstance(ids, list)
-                or not 1 <= len(ids) <= 3 or any(not isinstance(i, str) or not ARTIFACT.fullmatch(i) for i in ids)):
-            raise failure('project_drawing_pages_invalid', 400)
-        images = []
-        for artifact_id in ids:
-            record, source = await svc.files.record(artifact_id)
-            if source != 'project_output' or record['media_type'] not in {'image/jpeg', 'image/png'}:
-                raise failure('project_drawing_pages_invalid', 400)
-            value = await svc.files.read(ctx, artifact_id, 700 * 1024)
-            images.append({'media_type': record['media_type'], 'data_base64': base64.b64encode(value['data']).decode('ascii')})
-        return {'images': images}
     if operation == 'results':
         def jobs(cur, _):
             # An exact history request also needs the exact job's terminal
@@ -1501,7 +1467,7 @@ async def dispatch(lease, operation, body):
         return await r.submit(access, body)
     connector,action=access.permit.get('connector'),access.permit.get('action')
     require_online_project(access.actor)
-    form={('infrastructure-monitor','secure_login'):'monitor-login',('service','secure_connect'):'service-login'}.get((connector,action))
+    form={('infrastructure-monitor','secure_login'):'monitor-login'}.get((connector,action))
     if (access.permit['source'] != 'human' or access.actor.user_no not in SERVICE_USERS
             or connector not in access.permit['selected'] or form is None):
         raise failure('project_human_authorization_required')

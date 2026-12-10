@@ -1,15 +1,14 @@
 # 麦米办公助手
 
-麦米为员工提供浏览器云工作区和 Windows 本地客户端。员工通过企业 IAM 登录，使用已获授权的办公工具、销售订单和工卡技能。管理员可批量分发或收回插件，查看设备同步和实际使用回执。
+麦米提供浏览器云工作区和 Windows 本地客户端。员工通过企业 IAM 登录，在原生技能菜单或用 `/` 命令选择已授权的能力。管理员可以按工号批量分发或收回权限，并分别核对设备同步与实际使用回执。
 
-此源码快照对应 2026-11-30。Windows 客户端为 **0.15.10**，内置 DeepSeek Harness **0.2.2-rc.5**。Linux 网关、任务管理器、办公服务和销售订单服务各自发布，版本分别记录在服务端清单中。
+本次源码快照更新于 2026 年 12 月 10 日，云端使用 DSH 0.2.3-alpha.4。云端部署版本见[服务清单](server/release.json)，桌面构建目标与内部更新方式见[Windows 构建说明](desktop/README.md)。
 
 | 目录 | 内容 |
 | --- | --- |
 | [server](server/) | 登录网关、管理与监控、云工作区、文件处理、办公服务和企业工具 |
 | [desktop](desktop/) | Windows 桌面壳、安装与内部更新、原生插件、运行时定制和测试 |
 | [integrations/sales-order-mcp](integrations/sales-order-mcp/) | 文件识别、可编辑订单复核、Oracle 建单与审核、鸿翼归档接入 |
-| [integrations/dingtalk](integrations/dingtalk/) | 钉钉与员工身份关联、消息接入及路由 |
 | [deploy](deploy/) | 网页入口、集群、数据库高可用和共享存储的部署模板 |
 | [docs](docs/) | 架构、运行维护和更新说明 |
 

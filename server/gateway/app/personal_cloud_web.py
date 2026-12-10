@@ -1,4 +1,5 @@
 """Browser entry for the employee's existing native cloud Host and data."""
+import os
 import hashlib
 import json
 import re
@@ -221,13 +222,6 @@ router.include_router(image_router)
 router.include_router(file_router)
 router.include_router(web_idle.router)
 PUBLIC_WEB_PATHS=frozenset((WEB_BRIDGE_PATH,'/maimi/web/','/maimi/web/entry.js','/maimi/web/session.js','/maimi/web/upload.js','/maimi/web/image.js','/maimi/web/files.js'))
-WEB_SCRIPTS['entry_script']=WEB_SCRIPTS['entry_script'].replace(
-    "if(response.status===202){", "if(response.status===202){globalThis.maimiEntryStage?.(1);")
-WEB_SCRIPTS['entry_script']=WEB_SCRIPTS['entry_script'].replace(
-    "      forgetAttempt();", "      globalThis.maimiEntryStage?.(2);\n      forgetAttempt();")
-WEB_SCRIPTS['entry_script']=WEB_SCRIPTS['entry_script'].replace(
-    "if(active)return;", "if(active)return;globalThis.maimiEntryStage?.(0);")
-
 # Fixed public program bytes: preload independently of private worker startup.
 from .cosmic_entry import ASSETS as COSMIC_ASSETS, WAITING_HTML
 BRIDGE_ASSETS={}
@@ -296,7 +290,19 @@ BRIDGE_ASSETS[WORKSPACE_URL] = (WORKSPACE_PROGRAM, WORKSPACE_DIGEST)
 _PRIOR_WORKSPACE_DIGEST = hashlib.sha256(_PRIOR_WORKSPACE_PROGRAM.encode()).hexdigest()
 _PRIOR_WORKSPACE_URL = '/maimi/web/static/' + _PRIOR_WORKSPACE_DIGEST + '-workspace.js'
 BRIDGE_ASSETS[_PRIOR_WORKSPACE_URL] = (_PRIOR_WORKSPACE_PROGRAM, _PRIOR_WORKSPACE_DIGEST)
-_ACTIVE_WORKSPACE_URL = WORKSPACE_URL
+# Preserve both immutable programs previously advertised to already-open tabs.
+_previous_timing = json.loads(_gzip.decompress(Path(__file__).with_name('web_timing_r4.json.gz').read_bytes()))
+_previous_programs = {**BRIDGE_PROGRAMS, 'session':_session_prefix + _previous_timing['session']}
+_previous_workspace = "\n;\n".join([*(_previous_programs[k] for k in ("upload","session","image","files")), _previous_timing['editor']])
+_R4_REPRESENTATIONS = {}
+for _kind, _text in (('workspace', _previous_workspace), ('session', _previous_programs['session']), ('session', BRIDGE_PROGRAMS['session'])):
+    _raw = _text.encode()
+    _hash = hashlib.sha256(_raw).hexdigest()
+    _url = f'/maimi/web/static/{_hash}-{_kind}.js'
+    _R4_REPRESENTATIONS[_url] = (_raw, _gzip.compress(_raw, mtime=0), _hash)
+    BRIDGE_ASSETS[_url] = (_text, _hash)
+_ACTIVE_WORKSPACE_URL = (next(url for url in _R4_REPRESENTATIONS if url.endswith('-workspace.js'))
+                         if os.getenv('MAIMI_WEB_USE_PRIOR_PROGRAM') == '1' else WORKSPACE_URL)
 
 
 _PRIOR_WORKSPACE_BYTES = _PRIOR_WORKSPACE_PROGRAM.encode()
@@ -308,7 +314,10 @@ _SITE_V1_GZIP = _V1_WORKSPACE_GZIP if _SITE_V1_URL == _V1_WORKSPACE_URL else _gz
 def workspace_script(request):
     from .portal_assets import accepts_gzip
     compressed = accepts_gzip(request.headers.get("accept-encoding", "")) and "range" not in request.headers
-    if request.url.path == _PRIOR_WORKSPACE_URL:
+    if request.url.path in _R4_REPRESENTATIONS:
+        raw, zipped, digest = _R4_REPRESENTATIONS[request.url.path]
+        data = zipped if compressed else raw
+    elif request.url.path == _PRIOR_WORKSPACE_URL:
         data = _PRIOR_WORKSPACE_GZIP if compressed else _PRIOR_WORKSPACE_BYTES
         digest = _PRIOR_WORKSPACE_DIGEST
     elif request.url.path == _V1_WORKSPACE_URL:
@@ -337,10 +346,11 @@ PUBLIC_WEB_PATHS=PUBLIC_WEB_PATHS|{'/maimi/confidential'}|frozenset(COSMIC_ASSET
 async def fixed_bridge(request:Request,name:str):
     item=BRIDGE_ASSETS.get(request.url.path)
     if item is None or request.url.query:return Response(status_code=404,headers={'Cache-Control':'no-store'})
-    if request.url.path in (WORKSPACE_URL, _PRIOR_WORKSPACE_URL, _V1_WORKSPACE_URL, _SITE_V1_URL):
+    if request.url.path in _R4_REPRESENTATIONS or request.url.path in (WORKSPACE_URL, _PRIOR_WORKSPACE_URL, _V1_WORKSPACE_URL, _SITE_V1_URL):
         return workspace_script(request)
     body,digest=item
     return Response(body if request.method=='GET' else b'',media_type='text/javascript',headers={
+        'Content-Length':str(len(body.encode('utf-8'))),
         'Cache-Control':'private, max-age=31536000, immutable',
         'ETag':'"'+digest+'"','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'})
 
@@ -365,7 +375,7 @@ async def entry(request:Request):
         html = html.replace('</body>', '<script async fetchpriority="high" src="'+ENTRY_PROGRAM_URL+'"></script></body>', 1)
     else:
         html = html.replace('src="/maimi/web/entry.js"', 'src="'+ENTRY_PROGRAM_URL+'"', 1)
-    html = html.replace('</head>', version_links('<link rel="stylesheet" href="/maimi/plugins/assets/entry.css">')+'</head>', 1)
+    html = version_links(html)
     return HTMLResponse(html,headers={**HEADERS,'Content-Security-Policy':"default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
 
 @router.get('/maimi/web/entry.js')

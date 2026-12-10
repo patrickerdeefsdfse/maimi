@@ -2,10 +2,9 @@
 import os
 import re
 from fastapi import HTTPException
-from .badge_grants import DEFAULT_BADGE_SQL
 from .history_store import _connect
 from .plugin_packages import KEY, VERSION
-from .builtin_skill_grants import BUNDLED
+from .builtin_skill_grants import BUNDLED, RETIRED_KEYS
 
 FIELDS="""r.plugin_key,r.version,p.name,p.description,r.kind,r.sha256,r.state,
           octet_length(r.archive) AS size_bytes,r.created_at,r.updated_at"""
@@ -13,7 +12,7 @@ JOIN="""platform.plugin_releases r JOIN platform.enterprise_plugin_catalog p USI
 # Join the override for this employee only. A stored False always wins.
 GRANT_JOIN = """ LEFT JOIN platform.enterprise_plugin_grants g
                  ON g.plugin_key=r.plugin_key AND g.version=r.version AND g.user_no=%s """
-EFFECTIVE_GRANT = f"COALESCE(g.enabled, {DEFAULT_BADGE_SQL})"
+EFFECTIVE_GRANT = "COALESCE(g.enabled, FALSE)"
 USER=re.compile(r'M[0-9]{8}')
 HASH=re.compile(r'[a-f0-9]{64}')
 
@@ -38,14 +37,14 @@ def _release(row):
 def releases():
     with _connect() as c,c.cursor() as cur:
         cur.execute('SELECT '+FIELDS+' FROM '+JOIN+' ORDER BY r.updated_at DESC,r.plugin_key,r.version')
-        return [_release(r) for r in cur.fetchall()]
+        return [_release(r) for r in cur.fetchall() if r['plugin_key'] not in RETIRED_KEYS]
 
 
 def create_release(admin, package):
     from .plugin_admin import PROJECTS
     manifest, archive, sha, instructions=package
     key, version=manifest['plugin_key'],manifest['version']
-    if key in PROJECTS or key=='employee-cards' or 'company-'+key in BUNDLED:
+    if key in PROJECTS or key in RETIRED_KEYS or 'company-'+key in BUNDLED:
         raise HTTPException(409,'plugin_key_reserved')
     with _connect() as c,c.cursor() as cur:
         cur.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))',('maimi-release:'+key,))
@@ -76,6 +75,8 @@ def _checks(row):
 
 
 def change_state(admin,key,version,sha,action,expected_state=None,expected_updated_at=None):
+    if key in RETIRED_KEYS and action == 'publish':
+        raise HTTPException(409,'plugin_key_retired')
     with _connect() as c,c.cursor() as cur:
         # Take the catalog lock before the release lock, in the same order as grant edits.
         cur.execute('SELECT 1 FROM platform.enterprise_plugin_catalog WHERE plugin_key=%s AND version=%s FOR UPDATE',(key,version))
@@ -117,6 +118,7 @@ def _available(cur,employee,client,key=None,*,network_mode='public'):
     rows=cur.fetchall()
     selected={}
     for row in rows:
+        if row['plugin_key'] in RETIRED_KEYS:continue
         if row['kind']=='native' and not _native_trusted(row['sha256']):continue
         item=_release(row);k,v=row['plugin_key'],row['version']
         item['network_mode']='public'

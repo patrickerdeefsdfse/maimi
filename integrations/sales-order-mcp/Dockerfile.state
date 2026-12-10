@@ -1,0 +1,10 @@
+# Supply the approved company order runtime by immutable digest.
+ARG ORDER_RUNTIME
+FROM ${ORDER_RUNTIME}
+COPY order_mcp/cloud.py order_mcp/cloud_store.py order_mcp/store.py order_mcp/order_batch.py order_mcp/postgres_store.py /opt/order/order_mcp/
+COPY sql/postgresql.sql /opt/order/sql/postgresql.sql
+COPY tools/migrate_state.py tools/copy_originals.py tools/health.py /opt/order/tools/
+# wheels/ is supplied by the build's approved artifact store, never by a live package index.
+COPY wheels/ /tmp/order-pg-wheels/
+RUN /opt/order-env/bin/python -m pip install --no-index --no-deps --find-links=/tmp/order-pg-wheels psycopg==3.2.3 psycopg-binary==3.2.3 psycopg-pool==3.3.3 && rm -rf /tmp/order-pg-wheels
+RUN /opt/order-env/bin/python -IB -c "import sys, psycopg; sys.path.insert(0, '/opt/order'); from order_mcp.postgres_store import PostgresCloudStore"

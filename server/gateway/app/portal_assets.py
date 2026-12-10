@@ -11,7 +11,7 @@ APP = Path(__file__).parent
 PLUGIN = "/maimi/plugins/assets/"
 MONITOR = "/maimi/monitor/assets/"
 FILES = {**{PLUGIN + name: APP / "plugin_admin_assets" / name
-            for name in ("app.css", "app.js", "entry.css")},
+            for name in ("app.css", "app.js", "entry.css", "workbench.css", "workbench-nav.js")},
          **{MONITOR + name: APP / "observability" / "cluster-assets" / name
             for name in ("app.css", "app.js")}}
 

@@ -1,0 +1,441 @@
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "labels": {
+      "maimi.megmeet.com/component": "personal-cloud-manager",
+      "maimi.megmeet.com/environment": "production",
+      "maimi.megmeet.com/release": "maimi-r96-production"
+    },
+    "name": "execution-manager",
+    "namespace": "maimi-production-execution"
+  },
+  "spec": {
+    "progressDeadlineSeconds": 600,
+    "replicas": 2,
+    "revisionHistoryLimit": 2,
+    "selector": {
+      "matchLabels": {
+        "maimi.megmeet.com/component": "personal-cloud-manager",
+        "maimi.megmeet.com/environment": "production",
+        "maimi.megmeet.com/pool-role": "execution"
+      }
+    },
+    "strategy": {
+      "rollingUpdate": {
+        "maxSurge": 1,
+        "maxUnavailable": 0
+      },
+      "type": "RollingUpdate"
+    },
+    "template": {
+      "metadata": {
+        "annotations": {
+          "maimi.megmeet.com/availability-trial": "site-managed"
+        },
+        "labels": {
+          "maimi.megmeet.com/component": "personal-cloud-manager",
+          "maimi.megmeet.com/environment": "production",
+          "maimi.megmeet.com/pool-role": "execution",
+          "maimi.megmeet.com/round5-handoff": "execution-manager"
+        }
+      },
+      "spec": {
+        "affinity": {
+          "nodeAffinity": {
+            "requiredDuringSchedulingIgnoredDuringExecution": {
+              "nodeSelectorTerms": [
+                {
+                  "matchExpressions": [
+                    {
+                      "key": "kubernetes.io/hostname",
+                      "operator": "In",
+                      "values": [
+                        "maimi-a1",
+                        "maimi-a2"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "podAntiAffinity": {
+            "preferredDuringSchedulingIgnoredDuringExecution": [
+              {
+                "podAffinityTerm": {
+                  "labelSelector": {
+                    "matchLabels": {
+                      "maimi.megmeet.com/component": "personal-cloud-manager",
+                      "maimi.megmeet.com/environment": "production",
+                      "maimi.megmeet.com/pool-role": "execution"
+                    }
+                  },
+                  "topologyKey": "kubernetes.io/hostname"
+                },
+                "weight": 100
+              }
+            ]
+          }
+        },
+        "automountServiceAccountToken": true,
+        "containers": [
+          {
+            "command": [
+              "sh"
+            ],
+            "env": [
+              {
+                "name": "MAIMI_POOL_ROLE",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_CLOSED_SECONDS",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_IDLE_SECONDS",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_K8S_API",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_K8S_CA_FILE",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_K8S_COMPLETED_IDLE_SECONDS",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_K8S_CPU_MILLIS",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_K8S_EPHEMERAL_MIB",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_K8S_FILES_ACCESS_MODE",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_K8S_FILES_GIB",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_K8S_FILES_STORAGE_CLASS",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_K8S_IMAGE_ADMISSION_FILE",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_K8S_IMAGE_ADMISSION_SHA256",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_K8S_LOCAL_STATE_ROOT",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_K8S_MEMORY_MIB",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_K8S_NAMESPACE",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_K8S_POOL_FILE",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_K8S_PRESSURE_IDLE_SECONDS",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_K8S_QUEUE_LIMIT",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_K8S_QUEUE_SECONDS",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_K8S_RELOCATABLE_CHAT_STATE",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_K8S_RUNTIME_CLASS",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_K8S_SHARED_FILES_BACKEND",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_K8S_SHARED_FILES_PREFIX",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_K8S_SHARED_NFS_EXPORT",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_K8S_SHARED_NFS_SERVER",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_K8S_STARTUP_PARALLELISM",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_K8S_STATE_ACCESS_MODE",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_K8S_STATE_GIB",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_K8S_STATE_STORAGE_CLASS",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_K8S_TOKEN_FILE",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_K8S_TOTAL_CPU_MILLIS",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_K8S_TOTAL_EPHEMERAL_MIB",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_K8S_TOTAL_MEMORY_MIB",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_K8S_WORKER_NODE",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_K8S_WORKSPACE_STATE_BACKEND"
+              },
+              {
+                "name": "PERSONAL_CLOUD_MANAGER_NAMESPACE",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_MANAGER_SECRET_FILE",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_MAX_ACTIVE_HOSTS",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_METRICS_SECRET_FILE",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_MODEL_BASE_URL",
+                "value": "site-value"
+              },
+              {
+                "name": "PERSONAL_CLOUD_RUNTIME_BACKEND",
+                "value": "site-value"
+              },
+              {
+                "name": "PYTHONDONTWRITEBYTECODE",
+                "value": "site-value"
+              },
+              {
+                "name": "DATABASE_URL",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "DATABASE_URL",
+                    "name": "maimi-production-db-direct-20261103"
+                  }
+                }
+              }
+            ],
+            "image": "docker.io/library/maimi-secured-personal-cloud-manager@sha256:1214e94413f28b8205f24867648e5e58acdb51cbba681687dc6cf2c3c1f67a7f",
+            "imagePullPolicy": "Never",
+            "livenessProbe": {
+              "exec": {
+                "command": [
+                  "sh"
+                ]
+              },
+              "failureThreshold": 4,
+              "periodSeconds": 20,
+              "successThreshold": 1,
+              "timeoutSeconds": 4
+            },
+            "name": "manager",
+            "ports": [
+              {
+                "containerPort": 8092,
+                "name": "http",
+                "protocol": "TCP"
+              }
+            ],
+            "readinessProbe": {
+              "exec": {
+                "command": [
+                  "sh"
+                ]
+              },
+              "failureThreshold": 3,
+              "periodSeconds": 10,
+              "successThreshold": 1,
+              "timeoutSeconds": 5
+            },
+            "resources": {
+              "limits": {
+                "cpu": "1",
+                "ephemeral-storage": "256Mi",
+                "memory": "512Mi"
+              },
+              "requests": {
+                "cpu": "100m",
+                "ephemeral-storage": "64Mi",
+                "memory": "192Mi"
+              }
+            },
+            "securityContext": {
+              "allowPrivilegeEscalation": false,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              },
+              "readOnlyRootFilesystem": true,
+              "runAsGroup": 1000,
+              "runAsNonRoot": true,
+              "runAsUser": 1000,
+              "seccompProfile": {
+                "type": "RuntimeDefault"
+              }
+            },
+            "startupProbe": {
+              "exec": {
+                "command": [
+                  "sh"
+                ]
+              },
+              "failureThreshold": 30,
+              "periodSeconds": 10,
+              "successThreshold": 1,
+              "timeoutSeconds": 5
+            },
+            "terminationMessagePath": "/dev/termination-log",
+            "terminationMessagePolicy": "File",
+            "volumeMounts": [
+              {
+                "mountPath": "/etc/maimi",
+                "name": "config",
+                "readOnly": true
+              },
+              {
+                "mountPath": "/run/maimi",
+                "name": "auth",
+                "readOnly": true
+              },
+              {
+                "mountPath": "/run/observer",
+                "name": "observer",
+                "readOnly": true
+              },
+              {
+                "mountPath": "/tmp",
+                "name": "tmp"
+              },
+              {
+                "mountPath": "/run/maimi-db",
+                "name": "db-ca",
+                "readOnly": true
+              }
+            ]
+          }
+        ],
+        "dnsPolicy": "ClusterFirst",
+        "enableServiceLinks": false,
+        "restartPolicy": "Always",
+        "schedulerName": "default-scheduler",
+        "securityContext": {
+          "fsGroup": 1000,
+          "runAsGroup": 1000,
+          "runAsNonRoot": true,
+          "runAsUser": 1000,
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          }
+        },
+        "serviceAccount": "maimi-manager",
+        "serviceAccountName": "maimi-manager",
+        "terminationGracePeriodSeconds": 30,
+        "topologySpreadConstraints": [
+          {
+            "labelSelector": {
+              "matchLabels": {
+                "maimi.megmeet.com/component": "personal-cloud-manager",
+                "maimi.megmeet.com/environment": "production",
+                "maimi.megmeet.com/pool-role": "execution"
+              }
+            },
+            "matchLabelKeys": [
+              "pod-template-hash"
+            ],
+            "maxSkew": 1,
+            "topologyKey": "kubernetes.io/hostname",
+            "whenUnsatisfiable": "DoNotSchedule"
+          }
+        ],
+        "volumes": [
+          {
+            "configMap": {
+              "defaultMode": 292,
+              "name": "maimi-native-execution-5372bd788d05a63e"
+            },
+            "name": "config"
+          },
+          {
+            "name": "auth",
+            "secret": {
+              "defaultMode": 288,
+              "secretName": "maimi-runtime-manager-auth-r96"
+            }
+          },
+          {
+            "name": "observer",
+            "secret": {
+              "defaultMode": 288,
+              "secretName": "maimi-runtime-observer-keys-r96"
+            }
+          },
+          {
+            "emptyDir": {
+              "sizeLimit": "64Mi"
+            },
+            "name": "tmp"
+          },
+          {
+            "configMap": {
+              "defaultMode": 292,
+              "name": "maimi-production-db-ca"
+            },
+            "name": "db-ca"
+          }
+        ]
+      }
+    }
+  }
+}

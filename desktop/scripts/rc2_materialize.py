@@ -51,8 +51,6 @@ def stage():
     for name in ['icon.png','tray.ico','elevate.exe']:shutil.copyfile(previous/'resources'/name,resources/name)
     shutil.copytree(old/'maimi',app/'maimi')
     shutil.copytree(repo/'shell/maimi',app/'maimi',dirs_exist_ok=True)
-    configured=os.environ.get('MAIMI_ENTERPRISE_USERS')
-    if configured:shutil.copyfile(Path(configured).resolve(strict=True),app/'maimi/enterprise-users.json')
     source=repo/'shell/renderer'
     for name in ['company-login.html','company-login.css','company-login.js','maimi-icon.png']:
         shutil.copyfile(source/name if (source/name).is_file() else old/'renderer'/name,app/'renderer'/name)

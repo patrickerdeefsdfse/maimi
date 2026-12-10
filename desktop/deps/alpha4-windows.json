@@ -1,0 +1,18 @@
+{
+  "release": "0.2.3-alpha.4",
+  "tagCommit": "da0d9842537f4ce472691d53ad9467eaa5a0b0a8",
+  "binaryCommit": "a5c80d0cbd385f88fa9d9852fb8487667e34a01d",
+  "officialInstaller": {
+    "sha256": "0d5aea6c6e1728f994a39a0ecee14d715b8077a614c7aeccc919c2c794c8d706",
+    "sha512": "rPMR0TxdWWu4gJS0gqqRuSmzl/VvSg/y5mAb09GcC7Mjfu4PHL03yW4UGCTYNlt32a8v7RfG9jbiYE216hr2yg==",
+    "url": "https://download.deepseek.com/dsh-desk/bin/win-x64/develop/deepseek-harness-0.2.3-alpha.4-win-x64.exe"
+  },
+  "previousInstaller": {
+    "version": "0.15.12",
+    "sha256": "97df697d99d7540f8a714362bfa6d532eab2b903bf39496766014b0b46d44551"
+  },
+  "primaryRuntimeDigest": "f26c091257a7f4d68fc4a2584d7dac9f93a959b75bb95b210767628b7ba82060",
+  "removedOptionalModules": [
+    "resources/app/dsh/node_modules/@liustack/modlens/node_modules/undici"
+  ]
+}

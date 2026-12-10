@@ -1,0 +1,109 @@
+{
+  "apiVersion": "networking.k8s.io/v1",
+  "kind": "NetworkPolicy",
+  "metadata": {
+    "labels": {
+      "maimi.megmeet.com/environment": "production",
+      "maimi.megmeet.com/release": "maimi-r96-production"
+    },
+    "name": "workers-r96",
+    "namespace": "maimi-production"
+  },
+  "spec": {
+    "egress": [
+      {
+        "ports": [
+          {
+            "port": 53,
+            "protocol": "UDP"
+          },
+          {
+            "port": 53,
+            "protocol": "TCP"
+          }
+        ],
+        "to": [
+          {
+            "namespaceSelector": {
+              "matchLabels": {
+                "kubernetes.io/metadata.name": "kube-system"
+              }
+            },
+            "podSelector": {
+              "matchLabels": {
+                "k8s-app": "kube-dns"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "ports": [
+          {
+            "port": 8080,
+            "protocol": "TCP"
+          }
+        ],
+        "to": [
+          {
+            "namespaceSelector": {
+              "matchLabels": {
+                "kubernetes.io/metadata.name": "maimi-production"
+              }
+            },
+            "podSelector": {
+              "matchLabels": {
+                "maimi.megmeet.com/component": "gateway"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "ingress": [
+      {
+        "from": [
+          {
+            "namespaceSelector": {
+              "matchLabels": {
+                "kubernetes.io/metadata.name": "maimi-production"
+              }
+            },
+            "podSelector": {
+              "matchLabels": {
+                "maimi.megmeet.com/component": "gateway"
+              }
+            }
+          },
+          {
+            "namespaceSelector": {
+              "matchLabels": {
+                "kubernetes.io/metadata.name": "maimi-production"
+              }
+            },
+            "podSelector": {
+              "matchLabels": {
+                "maimi.megmeet.com/component": "personal-cloud-manager"
+              }
+            }
+          }
+        ],
+        "ports": [
+          {
+            "port": 3084,
+            "protocol": "TCP"
+          }
+        ]
+      }
+    ],
+    "podSelector": {
+      "matchLabels": {
+        "maimi.megmeet.com/instance": "maimi-prod-chat-v1"
+      }
+    },
+    "policyTypes": [
+      "Ingress",
+      "Egress"
+    ]
+  }
+}

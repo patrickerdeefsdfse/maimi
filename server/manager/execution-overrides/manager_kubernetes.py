@@ -26,7 +26,6 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from card_retention_manager import validate_refs, validate_result, MAX_BYTES
 from k8s_worker_provider import Handle, WorkerSpec, temporary_turn_owner
 from terminal_execution import terminal_execution
 from worker_reservations import ReservationError
@@ -103,7 +102,7 @@ class StorageBody(BaseModel):
     model_config = ConfigDict(extra='forbid')
     action: Literal['inventory', 'trash', 'quarantine', 'restore', 'purge',
         'wipe-workspace', 'delete-session', 'archived-sessions', 'migration-check',
-        'migration-apply', 'migration-rollback', 'expire-card-files']
+        'migration-apply', 'migration-rollback']
     refs: list[dict] | None = Field(default=None, max_length=64)
     sessionId: str | None = Field(default=None, max_length=200)
     digest: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$')
@@ -738,19 +737,8 @@ class ManagerService:
             'ephemeral_storage_enforcement': 'requires_qualified_node_filesystem_accounting'}
 
     async def storage(self, owner, body):
-        from card_retention_kubernetes import expire
         owner_key(owner)
-        if body.action != 'expire-card-files':
-            # Preserve the existing native-0.2.1 maintenance boundary.
-            raise HTTPException(503, 'personal_cloud_native021_maintenance_unreviewed')
-        if any(value is not None for key, value in body.model_dump().items()
-               if key not in ('action', 'refs')):
-            raise HTTPException(400, 'card_cleanup_arguments')
-        try:
-            value = validate_refs(body.refs)
-        except ValueError:
-            raise HTTPException(400, 'card_cleanup_arguments') from None
-        return await expire(self, owner, value)
+        raise HTTPException(503, 'personal_cloud_native021_maintenance_unreviewed')
 
 
 def create_app(service, token, *, run_reaper=True, metrics_token=None):

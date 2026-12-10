@@ -14,7 +14,7 @@ _AUTO = """(()=>{try {
   sessionStorage.setItem(key,String(now));
   if(sessionStorage.getItem(key)===String(now))location.replace('/v1/iam/login?return_to=%2Fmaimi%2Fweb%2F');
 }catch{}})();"""
-_STYLE = """*{box-sizing:border-box}html{color-scheme:light}body{margin:0;background:#edf4e9;color:#21382e;font:16px/1.6 system-ui,"Microsoft YaHei",sans-serif;min-height:100vh;display:grid;place-items:center}main{width:min(90vw,26rem);padding:2rem}h1{font-size:1.65rem;margin:.4em 0}p{margin:.4em 0 1.4em}a{display:inline-block;color:white;background:#28574a;border-radius:.5rem;padding:.55em 1.15em;text-decoration:none}a:focus-visible{outline:3px solid #14659a;outline-offset:3px}"""
+_STYLE = """*{box-sizing:border-box}html{color-scheme:light}body{margin:0;background:#f6f8fb;color:#172941;font:16px/1.6 system-ui,"Microsoft YaHei",sans-serif;min-height:100vh;display:grid;place-items:center}main{width:min(90vw,26rem);padding:2rem}h1{font-size:1.65rem;margin:.4em 0}p{margin:.4em 0 1.4em}a{display:inline-block;color:white;background:#174880;border-radius:.5rem;padding:.55em 1.15em;text-decoration:none}a:focus-visible{outline:3px solid #14659a;outline-offset:3px}"""
 
 def _csp_hash(text):
     return "'sha256-" + base64.b64encode(hashlib.sha256(text.encode()).digest()).decode() + "'"
@@ -25,7 +25,7 @@ def _signed_out_view(auto):
     title='正在进入麦米' if auto else '登录麦米办公助手'
     msg='正在连接公司登录页。若未跳转，请点击下方按钮。' if auto else '通过公司账号进入个人工作区。'
     html=('<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'+script
-          +'<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#edf4e9">'
+          +'<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f6f8fb">'
           +'<title>'+title+'</title><style>'+_STYLE+'</style></head><body><main><h1>'+title+'</h1><p>'+msg
           +'</p><a href="'+LOGIN+'">通过公司账号登录</a></main></body></html>')
     policy=("default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; "

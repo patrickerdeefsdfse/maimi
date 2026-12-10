@@ -11,7 +11,16 @@ const packed = path.join(buildRoot,'win-unpacked');
 const app = path.join(packed,'resources','app');
 const release = path.join(buildRoot,'release');
 const pins=JSON.parse(fs.readFileSync(new URL('../deps/pins.json',import.meta.url),'utf8'));
-await verifyWindowsSecurity(packed,pins);
+const current = JSON.parse(fs.readFileSync(new URL('../deps/alpha4-windows.json',import.meta.url),'utf8'));
+const shellVersion = JSON.parse(fs.readFileSync(path.join(app,'package.json'))).dependencies['@deepseek-ai/dsh-api-gateway'];
+if (shellVersion !== current.release) throw Error('Wrong desktop release');
+const security = {...pins.windowsSecurityComponents, primaryRuntimeDigest:current.primaryRuntimeDigest,
+  undiciByInstallPath:{...pins.windowsSecurityComponents.undiciByInstallPath}};
+for (const retired of current.removedOptionalModules) {
+  if (fs.existsSync(path.join(packed,retired))) throw Error('Retired optional module unexpectedly packaged');
+  delete security.undiciByInstallPath[retired];
+}
+await verifyWindowsSecurity(packed,{...pins,windowsSecurityComponents:security});
 const require = createRequire(process.env.MAIMI_BUILD_TOOLS_PACKAGE??path.join(import.meta.dirname,'package.json'));
 const { build, Platform, Arch } = require('electron-builder');
 const builderRequire = createRequire(require.resolve('electron-builder/package.json'));
@@ -20,7 +29,7 @@ const wizard=prepareWizardSkin(builderRequire,buildRoot,path.join(import.meta.di
 useCompactPayload(builderRequire, packed, Arch.x64);
 const meta = JSON.parse(fs.readFileSync(path.join(app,'package.json')));
 const dsh = JSON.parse(fs.readFileSync(path.join(app,'dsh','desktop-runtime.json')));
-const releaseVersion = JSON.parse(fs.readFileSync(path.join(import.meta.dirname,'../deps/pins.json'))).dsh.release;
+const releaseVersion = current.release;
 if (dsh.release.version !== releaseVersion) throw Error('wrong release');
 const projectDir = path.join(buildRoot,'installer-project');
 if(fs.existsSync(release))throw Error('Use a fresh release directory');

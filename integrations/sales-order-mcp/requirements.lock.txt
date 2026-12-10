@@ -23,6 +23,9 @@ packaging==26.3
 pillow==13.0.0
 pluggy==1.7.0
 pycparser==3.12
+psycopg==3.2.3
+psycopg-binary==3.2.3
+psycopg-pool==3.3.3
 pydantic==2.14.2
 pydantic-settings==2.16.2
 pydantic_core==2.50.2

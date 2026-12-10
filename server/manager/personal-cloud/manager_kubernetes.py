@@ -26,7 +26,6 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from card_retention_manager import validate_refs, validate_result, MAX_BYTES
 from k8s_worker_provider import Handle, WorkerSpec, WorkerExited
 from worker_reservations import ReservationError
 from execution_pool import RANK
@@ -48,11 +47,11 @@ class Settings:
     startup_parallelism: int = 2
     pressure_idle_seconds: int = 60
     completed_idle_seconds: int = 30
-    business_idle_seconds: int = 3600
+    business_idle_seconds: int = 7200
 
     def __post_init__(self):
         if (not 60 <= self.idle_seconds <= 1800
-                or not 3600 <= self.business_idle_seconds <= 5400
+                or not 3600 <= self.business_idle_seconds <= 7200
                 or not 1 <= self.maximum_hosts <= 768 or not 1 <= self.startup_parallelism <= 16
                 or not 30 <= self.pressure_idle_seconds <= self.idle_seconds
                 or not 10 <= self.completed_idle_seconds <= self.pressure_idle_seconds
@@ -104,7 +103,7 @@ class StorageBody(BaseModel):
     model_config = ConfigDict(extra='forbid')
     action: Literal['inventory', 'trash', 'quarantine', 'restore', 'purge',
         'wipe-workspace', 'delete-session', 'archived-sessions', 'migration-check',
-        'migration-apply', 'migration-rollback', 'expire-card-files']
+        'migration-apply', 'migration-rollback']
     refs: list[dict] | None = Field(default=None, max_length=64)
     sessionId: str | None = Field(default=None, max_length=200)
     digest: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$')
@@ -795,19 +794,8 @@ class ManagerService:
             'ephemeral_storage_enforcement': 'requires_qualified_node_filesystem_accounting'}
 
     async def storage(self, owner, body):
-        from card_retention_kubernetes import expire
         owner_key(owner)
-        if body.action != 'expire-card-files':
-            # Preserve the existing native-0.2.1 maintenance boundary.
-            raise HTTPException(503, 'personal_cloud_native021_maintenance_unreviewed')
-        if any(value is not None for key, value in body.model_dump().items()
-               if key not in ('action', 'refs')):
-            raise HTTPException(400, 'card_cleanup_arguments')
-        try:
-            value = validate_refs(body.refs)
-        except ValueError:
-            raise HTTPException(400, 'card_cleanup_arguments') from None
-        return await expire(self, owner, value)
+        raise HTTPException(503, 'personal_cloud_native021_maintenance_unreviewed')
 
 
 def create_app(service, token, *, run_reaper=True, metrics_token=None):
@@ -1017,7 +1005,7 @@ def build_from_env():
         startup_parallelism=int(os.environ.get(prefix + 'STARTUP_PARALLELISM', '3')),
         pressure_idle_seconds=int(os.environ.get(prefix+'PRESSURE_IDLE_SECONDS','60')),
         completed_idle_seconds=int(os.environ.get(prefix+'COMPLETED_IDLE_SECONDS','30')),
-        business_idle_seconds=int(os.environ.get(prefix+'BUSINESS_IDLE_SECONDS','3600')))
+        business_idle_seconds=int(os.environ.get(prefix+'BUSINESS_IDLE_SECONDS','7200')))
     namespace = required(prefix + 'NAMESPACE')
     admission = ImageAdmission.load(required(prefix + 'IMAGE_ADMISSION_FILE'),
                                     required(prefix + 'IMAGE_ADMISSION_SHA256'))

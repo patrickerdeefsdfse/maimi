@@ -59,6 +59,7 @@
       if (editable() !== editor) { pendingTimer = setTimeout(measure, 100); return; }
       elapsed = Math.round(age());
       stop();
+      window.dispatchEvent(new Event('maimi:editor-sample-ready'));
     }));
   }
   measure();

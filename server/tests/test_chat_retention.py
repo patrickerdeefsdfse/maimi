@@ -19,9 +19,9 @@ class ChatRetentionTests(unittest.TestCase):
 
     def test_budget_pressure(self):
         f = lambda load, waiting=False, healthy=True: retained_seconds(
-            900, 3600, 60, waiting=waiting, load=load, healthy=healthy)
-        self.assertEqual(f(.59), 3600)
-        self.assertAlmostEqual(f(.65), 2250, delta=1)
+            900, 7200, 60, waiting=waiting, load=load, healthy=healthy)
+        self.assertEqual(f(.59), 7200)
+        self.assertAlmostEqual(f(.65), 4050, delta=1)
         self.assertEqual(f(.70), 900)
         self.assertEqual(f(.1, waiting=True), 60)
         self.assertEqual(f(.1, healthy=False), 900)
@@ -43,7 +43,9 @@ class ChatRetentionTests(unittest.TestCase):
 
     def test_iam_deadline_and_passive_presence(self):
         from manager_kubernetes import retained, Settings
-        Settings(business_idle_seconds=5400)
+        self.assertEqual(Settings().business_idle_seconds, 7200)
+        with self.assertRaises(ValueError):
+            Settings(business_idle_seconds=7201)
         record = {'work_touched': 0, 'touched': 1000, 'expires_at': 99999, 'clients': {'visible:qa': 10000}}
         self.assertTrue(retained(record, 8199, 5400, page_states=('visible:',)))
         self.assertFalse(retained(record, 8200, 5400, page_states=('visible:',)))

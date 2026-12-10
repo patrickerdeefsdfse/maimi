@@ -32,6 +32,14 @@ class Store:
         finally:
             connection.close()
 
+    @staticmethod
+    def lock(db, *scope):
+        db.execute("BEGIN IMMEDIATE")
+
+    @staticmethod
+    def needs_schema(db):
+        return isinstance(db, sqlite3.Connection)
+
     def create(self, data):
         rid = uuid.uuid4().hex
         data = {**data, "id": rid, "revision": 1}
@@ -41,8 +49,9 @@ class Store:
 
     def reserve_po(self, rid, account, day, occupied):
         with self.connect() as db:
-            db.execute("BEGIN IMMEDIATE")
-            db.execute("""CREATE TABLE IF NOT EXISTS sales_po_reservations(
+            self.lock(db, "po", account, day)
+            if self.needs_schema(db):
+                db.execute("""CREATE TABLE IF NOT EXISTS sales_po_reservations(
                 account TEXT NOT NULL, day TEXT NOT NULL, seq INTEGER NOT NULL, rid TEXT NOT NULL,
                 PRIMARY KEY(account,day,seq), UNIQUE(rid,account,day))""")
             previous=db.execute("SELECT seq FROM sales_po_reservations WHERE rid=? AND account=? AND day=?",
@@ -80,9 +89,9 @@ class Store:
 
     def claim(self, key, rid):
         with self.connect() as c:
-            try:
-                c.execute("INSERT INTO submissions VALUES(?,?,?,?)", (key, rid, "submitting", "{}"))
-            except sqlite3.IntegrityError:
+            inserted = c.execute("INSERT INTO submissions VALUES(?,?,?,?) ON CONFLICT(business_key) DO NOTHING",
+                                 (key, rid, "submitting", "{}"))
+            if not inserted.rowcount:
                 row = c.execute("SELECT record_id,state,data FROM submissions WHERE business_key=?", (key,)).fetchone()
                 raise ValueError(f"该客户 PO 已提交或结果待核查，禁止重复建单。记录 {row[0]}，状态 {row[1]}。")
 
@@ -91,9 +100,9 @@ class Store:
         old = record["revision"]
         updated = dict(record, revision=old+1)
         with self.connect() as db:
-            try:
-                db.execute("INSERT INTO submissions VALUES(?,?,?,?)", (key,record["id"],"submitting","{}"))
-            except sqlite3.IntegrityError:
+            inserted = db.execute("INSERT INTO submissions VALUES(?,?,?,?) ON CONFLICT(business_key) DO NOTHING",
+                                  (key, record["id"], "submitting", "{}"))
+            if not inserted.rowcount:
                 raise ValueError("同一业务单据已提交或正在核查，禁止重复建单或归档。") from None
             count=db.execute("UPDATE records SET revision=?,data=? WHERE id=? AND revision=?",
                              (old+1,json.dumps(updated,ensure_ascii=False),record["id"],old)).rowcount
@@ -123,7 +132,7 @@ class Store:
         """Commit the draft, audit and PO claim together; retain the last confirmed checkpoint."""
         key, rid, rev = record["business_key"], record["id"], record["revision"]
         with self.connect() as db:
-            db.execute("BEGIN IMMEDIATE")
+            self.lock(db, "submission", key)
             row = db.execute("SELECT data FROM submissions WHERE business_key=? AND record_id=? AND state=?",
                              (key,rid,previous_state)).fetchone()
             if not row:

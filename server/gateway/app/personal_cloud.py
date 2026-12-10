@@ -98,12 +98,12 @@ HEADERS={'Cache-Control':'no-store','Pragma':'no-cache'}
 PREFIX='/v1/personal-cloud'
 NATIVE_CHECK_SECONDS=5
 INTERNAL_MODEL_PATHS=frozenset(('/internal/personal-cloud/model/v1/models','/internal/personal-cloud/model/v1/chat/completions','/internal/personal-cloud/model/v1/session','/internal/personal-cloud/model/v1/vision-capability'))
-INTERNAL_CONNECTOR_PATHS=frozenset('/internal/personal-cloud/connectors/'+p for p in ('catalog','invoke','confirm'))
+INTERNAL_CONNECTOR_PATHS=frozenset('/internal/personal-cloud/connectors/'+p for p in ('catalog','invoke'))
 INTERNAL_CONNECTOR_PATHS |= web_plugin_delivery.PATHS
 # These endpoints validate a revocable worker lease plus a server-side permit.
 # Keep exact methods/paths; the public native proxy still rejects __cloud.
 INTERNAL_CONNECTOR_PATHS |= frozenset('/internal/personal-cloud/projects/'+p for p in
-    ('catalog','invoke','status','cancel','results','attachments','current-step','drawing-pages','form-ticket','secure-form','human-proof'))
+    ('catalog','invoke','status','cancel','results','attachments','current-step','form-ticket','secure-form','human-proof'))
 
 
 async def actor_for(request):
@@ -904,25 +904,20 @@ async def worker_connector(request:Request,operation:str):
     forbid_external_tools(actor)
     if operation=='catalog' and request.method=='GET':
         return JSONResponse(await connectors.respond(connectors.service().catalog(actor)),headers=HEADERS)
-    if request.method!='POST' or operation not in ('invoke','confirm'):raise IAMFailure(405,'method_not_allowed')
+    if request.method!='POST' or operation!='invoke':raise IAMFailure(405,'method_not_allowed')
     raw=bytearray()
     async for chunk in request.stream():
         raw.extend(chunk)
         if len(raw)>32768:raise IAMFailure(413,'connector_request_too_large')
     try:
-        schema=connectors.ConfirmRequest if operation=='confirm' else connectors.InvokeRequest
+        schema=connectors.InvokeRequest
         body=schema.model_validate_json(bytes(raw))
     except ValidationError:raise IAMFailure(400,'connector_request_invalid') from None
-    if operation=='confirm':
-        await consume_confirmation_receipt(request.headers.get('x-megmeet-user-confirm',''),lease,body.confirmation_id)
-        actor=await lease_actor(lease)
-        result=await connectors.respond(connectors.service().confirm(actor,body.confirmation_id))
-    else:
-        async def validate(current):
-            fresh=await lease_actor(lease)
-            if current!=actor or fresh!=actor:raise IAMFailure(403,'connector_identity_changed')
-            return fresh
-        result=await connectors.respond(connectors.service().invoke(actor,body,actor_validator=validate))
+    async def validate(current):
+        fresh=await lease_actor(lease)
+        if current!=actor or fresh!=actor:raise IAMFailure(403,'connector_identity_changed')
+        return fresh
+    result=await connectors.respond(connectors.service().invoke(actor,body,actor_validator=validate))
     await lease_actor(lease)
     return JSONResponse(result,headers=HEADERS)
 

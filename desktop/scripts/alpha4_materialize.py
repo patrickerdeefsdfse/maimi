@@ -1,0 +1,118 @@
+"""Assemble the enterprise desktop from two independently pinned Windows installers.
+
+Use configure-site.py on a fresh desktop source copy first. Keep release inputs,
+the per-site installer assets and the resulting application outside the source tree.
+"""
+import argparse
+import base64
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import tarfile
+
+from asar_extract import extract
+
+
+def load(path):
+    return json.loads(path.read_bytes())
+
+
+def copy(source, destination):
+    if source.is_dir():
+        shutil.copytree(source, destination, dirs_exist_ok=True)
+    else:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, destination)
+
+
+def open_installer(setup, expected, directory, seven):
+    with setup.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
+            raise ValueError(f"Unexpected installer content: {setup.name}")
+    directory.mkdir(parents=True, exist_ok=False)
+    subprocess.run([seven, "e", setup, "$PLUGINSDIR/app-64.7z", "-o"+str(directory), "-bso0"], check=True)
+    result=directory/"unpacked"
+    subprocess.run([seven,"x",directory/"app-64.7z","-o"+str(result),"-bso0"],check=True)
+    return result
+
+
+def retained_modules(source, target):
+    seen=set()
+    def visit(name,parent):
+        if name in seen or (target/name/"package.json").is_file():
+            return
+        if name.startswith("@deepseek-ai/dsh"):
+            return
+        bases=(parent/"node_modules",source)
+        found=next((base/name for base in bases if (base/name/"package.json").is_file()),None)
+        if found is None:
+            return
+        seen.add(name)
+        copy(found,target/name)
+        pkg=load(found/"package.json")
+        for dep in sorted(set(pkg.get("dependencies",{}))|set(pkg.get("optionalDependencies",{}))):
+            visit(dep,found)
+    for name in ("dsh-better-sidebar","@changfenhuang/dsh-genui","@wxg-prc-cpg/browser-skill-dsh-plugin","yauzl"):
+        visit(name,source)
+
+
+def stage(args):
+    repo=Path(__file__).resolve().parents[1]
+    cfg=load(repo/"deps/alpha4-windows.json")
+    work=args.work.resolve()
+    if work.exists():
+        raise ValueError("Choose a new build directory")
+    binaries=work/"inputs"
+    upstream=open_installer(args.official_setup,cfg["officialInstaller"]["sha256"],binaries/"upstream",args.seven)
+    previous=open_installer(args.company_setup,cfg["previousInstaller"]["sha256"],binaries/"previous",args.seven)
+    old=previous/"resources/app"
+    if load(old/"package.json")["version"]!=cfg["previousInstaller"]["version"]:
+        raise ValueError("Company baseline differs")
+    target=work/"windows/win-unpacked"
+    resources=target/"resources"
+    app=resources/"app"
+    for item in upstream.iterdir():
+        if item.name not in ("resources","DeepSeek Harness.exe"):
+            copy(item,target/item.name)
+    copy(upstream/"resources/runtime",resources/"runtime")
+    for name in ("app-update.yml","tray.ico","icon.png","elevate.exe"):
+        copy(previous/"resources"/name,resources/name)
+    copy(previous/"Maimi.exe",work/"prepared/windows/electron/electron.exe")
+    extract(upstream/"resources/app.asar",app,cfg["release"])
+    packaged=load(app/"package.json")
+    if packaged.get("dshBuildCommit")!=cfg["binaryCommit"]:
+        raise ValueError("Official desktop build commit differs")
+    copy(repo/"shell/package.json",app/"package.json")
+    copy(repo/"shell/maimi",app/"maimi")
+    for item in (repo/"shell/renderer").iterdir():
+        if item.name!="update-dialog.rc2.css":
+            copy(item,app/"renderer"/item.name)
+    copy(repo/"shell/renderer/update-dialog.rc2.css",app/"renderer/update-dialog.css")
+    copy(old/"renderer/maimi-icon.png",app/"renderer/maimi-icon.png")
+    managed=Path("dsh/plugins/managed/runtime")
+    for name in ("index.mjs","client.js","policy.mjs","package.json","genui","browser","sidebar"):
+        copy(old/managed/name,app/managed/name)
+        if (repo/"runtime/plugins/managed/runtime"/name).exists():
+            copy(repo/"runtime/plugins/managed/runtime"/name,app/managed/name)
+    retained_modules(old/"dsh/node_modules",app/"dsh/node_modules")
+    pin=load(repo/"deps/pins.json")["mime"]["sha512"]
+    with args.mime_archive.open("rb") as stream:
+        if base64.b64encode(hashlib.file_digest(stream,"sha512").digest()).decode()!=pin:
+            raise ValueError("MIME dependency differs")
+    with tarfile.open(args.mime_archive) as archive:
+        archive.extractall(work/"source-assets/mime",filter="data")
+    with (work/"inputs.json").open("w",encoding="utf8") as report:
+        json.dump({"upstream":cfg["officialInstaller"]["sha256"],"baseline":cfg["previousInstaller"]["sha256"]},report)
+    return target,previous
+
+if __name__=="__main__":
+    ap=argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--work",required=True,type=Path)
+    ap.add_argument("--official-setup",required=True,type=Path)
+    ap.add_argument("--company-setup",required=True,type=Path)
+    ap.add_argument("--mime-archive",required=True,type=Path)
+    ap.add_argument("--seven",default="7z")
+    target,previous=stage(ap.parse_args())
+    print(target,previous,sep="\n")

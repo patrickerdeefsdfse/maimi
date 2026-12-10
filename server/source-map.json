@@ -1,14 +1,18 @@
 {
-  "snapshot_date": "2026-12-09",
+  "snapshot_date": "2026-12-10",
   "hash_algorithm": "sha256",
   "files": [
     {
       "path": "CHANGELOG.md",
-      "sha256": "9cbefd15d935c61157e32e3699b4601cf31a4e555eee39b66c30d7a5005fbd74"
+      "sha256": "d7a2b64fdd65920738c9baa9ee8f9a896246131c9461f7a31570871b1963131d"
+    },
+    {
+      "path": "README.md",
+      "sha256": "6c16821c9a9dbe73c514f0c13ace95efd54d47ee50814ab7f02fe9edf9b53281"
     },
     {
       "path": "deploy/README.md",
-      "sha256": "9498ec675b739c43e5b04915b8eaced3f1c54daeda71fc395fc7822382402d69"
+      "sha256": "aa136299c4808da52abad2c549a153ccb4cb0d23402ae4fb7639111a7f61ab20"
     },
     {
       "path": "deploy/entry/haproxy.cfg.in",
@@ -41,6 +45,162 @@
     {
       "path": "deploy/kubernetes/unmounted_configmap_volumes.py",
       "sha256": "c313e7aa21f29ec99f6c967c17f34e4c7469d48a1e1f2c39e76df0528cdd4606"
+    },
+    {
+      "path": "deploy/kustomize/README.md",
+      "sha256": "c856dee5fd0c1eac32de53b1ae674d77b6fa484f8fb6975e3794b3b79fce2f6b"
+    },
+    {
+      "path": "deploy/kustomize/base/kustomization.yaml",
+      "sha256": "1cf6228b3807348822d49b870047524ec8e66820124ca15e7eb93c12d028ce46"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production-execution/ConfigMap/maimi-native-execution-5372bd788d05a63e.json",
+      "sha256": "a65658cd215c7462e644ab2d078bde3478eeb2e6975d23f5c759911ca05b2114"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production-execution/ConfigMap/maimi-native-execution-cbeb3f5d24c77313.json",
+      "sha256": "12c4c78421d7326befa2cc6751c09fd90c7b2e25c1fb58211f825b3f49a024b6"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production-execution/ConfigMap/maimi-production-db-ca.json",
+      "sha256": "aa6cc429a6aa176bb38f059d78add8b438fc896e9171d4f9a4c2dfa2f5e8d719"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production-execution/Deployment/execution-manager.json",
+      "sha256": "a37a3bbf9052aea604e9012e2764efc71b54aaf12d97588fdccb7a6f55a9a3ce"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production-execution/NetworkPolicy/manager-r96.json",
+      "sha256": "a2009e319df32359690e92f03117656f575e8da6b7e0476ba9c4dcdfd032f328"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production-execution/NetworkPolicy/ordinary-worker-services.json",
+      "sha256": "d76a8525ab4c8d3f6099e1adc6edd84bd5ea70f01b2218aefcd80dc3cb4cfe5a"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production-execution/NetworkPolicy/public-worker-web-egress.json",
+      "sha256": "2fd319a7ef8a97470e2f3cade3393196739b10bfb2a39d673c7f386d7fd6e8d6"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production-execution/NetworkPolicy/workers-r96.json",
+      "sha256": "20eff5f20068b1d10c59b6c138571bb2c104f3efba7582c9a61b6336c79af5f8"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production-execution/PodDisruptionBudget/execution-manager.json",
+      "sha256": "bf2a1e661db391e28b5773f0e6414bbd752389bde42d793e3c2d4aa4cc172f70"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production-execution/Service/execution-manager.json",
+      "sha256": "35ac40c8d9683cb09d80e3df62db77ff09a32c724f5d74e1c78bf433b819f28e"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production-execution/Service/gateway.json",
+      "sha256": "3166242eb9cae05148dfcb59dfcd65172ef711d39586e3451d8ed98f743a92e2"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production/ConfigMap/maimi-ebstest-validation-09b607ff5f1a.json",
+      "sha256": "134d6dcc31dbacd1fb92a3a37fcd4be7c4a29b7c9e42ebee41ebc58be374a6a7"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production/ConfigMap/maimi-native-chat-1d6caf2ee9e5f89f.json",
+      "sha256": "caf7cd41590e0230c84c3ec03daa848f036b278b9c9d238e80e83f60dac1ac98"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production/ConfigMap/maimi-native-chat-5600b3aaa42abeb8.json",
+      "sha256": "96b42c6be19e1e0c8b35063d0a89416bce305b7ad822bb3c193530de590c3871"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production/ConfigMap/maimi-office-maintenance.json",
+      "sha256": "231561a9551328aef057eaba3bbc641f66a962f30ab37525c5a1c94ffa289861"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production/ConfigMap/maimi-production-db-ca.json",
+      "sha256": "1a7c562b49baa278faa5e7d4c337949dc13d1c1a59a9837dd6b4b1b04e0ec5cc"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production/Deployment/gateway.json",
+      "sha256": "5ce4c891e895465915c458e28c3b2ab3228b91424cdf1698e575322abc0b6c98"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production/Deployment/personal-cloud-manager.json",
+      "sha256": "3af63197424060e3ddec5f1b6de6cb10bea6f751e41655aacc39a0027d1605f9"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production/Deployment/sales-orders.json",
+      "sha256": "3e376c525f4edab73b2ecfca0b3f002d5d2d542e499ce4bafc177f9ffd9f142b"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production/NetworkPolicy/gateway-to-sales-orders.json",
+      "sha256": "f4fc66927e02fd307d3cdafacbdf3eaedaed0ae0f9896aef51c6b97cd2f7793e"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production/NetworkPolicy/gateway.json",
+      "sha256": "03f90319b71b10b6fbd94c3b832c814ba438b0e1d3633856397f412c89f5bf30"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production/NetworkPolicy/manager-r96.json",
+      "sha256": "69423b019a70243f231aec7c485e98b98356c267bf27c6d405be2c11fa66b6ea"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production/NetworkPolicy/sales-order-to-postgres.json",
+      "sha256": "fa3270a6324aaabcd9680f5ad13d11912faca9740f91c3797c1e9b0cc6c66fae"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production/NetworkPolicy/sales-orders-private.json",
+      "sha256": "4531cf123733e4ed1f83895b7b272f12f318fb63cb8877efd2c6c6f27da5b2cc"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production/NetworkPolicy/sales-orders-to-oracle-test.json",
+      "sha256": "de0c207fcc898092092aa62acd41185409c065e26803b8c60d4bfea2af061548"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production/NetworkPolicy/workers-r96.json",
+      "sha256": "60214bbe0cf7ac65516a1bbaeb19990a69d2e6df323a462eff3d2985082396d1"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production/PodDisruptionBudget/gateway.json",
+      "sha256": "f8a6dd9640210532b85ba9d4a961933ac7252502627fbcfcc4b7d2ed0cdc683b"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production/PodDisruptionBudget/personal-cloud-manager.json",
+      "sha256": "81c83ba20930edac7071b6ad5ba7fbcd45bc84afedb14da3ec05ad2ef8510f18"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production/PodDisruptionBudget/sales-orders.json",
+      "sha256": "0b481f6bedb1ed249ec3625342bfca5c043f74ac667a0d53d411224d57641ccd"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production/Service/gateway-entry.json",
+      "sha256": "eb65c6faf3252c09c345eeb16d84a2223de118a743830a5251fba8a5025c3628"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production/Service/gateway.json",
+      "sha256": "d8f3025ddd1a19c4ad8f920893205b04f2e3a960bafc75c12937cee86c3c0116"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production/Service/personal-cloud-manager.json",
+      "sha256": "348b4b515ba2c92012472c016f6b5855d5bbff05d0742a648aacc0732ba83e64"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production/Service/sales-orders.json",
+      "sha256": "12f9436e9dc4c859242a795a0b2ea04f0946ac5d0a322f29d276baadf9549f65"
+    },
+    {
+      "path": "deploy/kustomize/bindings.json",
+      "sha256": "a3a6ab326c6d5c8c122b4e99d5b102364359a6845ecdcffe15d32c5262d1b85e"
+    },
+    {
+      "path": "deploy/kustomize/controllers.json",
+      "sha256": "7d6fc6bdc73a650606ab23bf4138ec968fda9f1c472f69b38bca4cb3f3412e06"
+    },
+    {
+      "path": "deploy/kustomize/overlays/fixture/kustomization.yaml",
+      "sha256": "c7e4758a47748f4011e8411c428ea8bb18ecc22264cccacb1bf89f35d63cd579"
+    },
+    {
+      "path": "deploy/kustomize/site.py",
+      "sha256": "369091e3250d9a6cbbc831cc7b3e965f15cf10bd64e5537670e60064be175473"
     },
     {
       "path": "deploy/maintenance/90-maimi-db.conf",
@@ -100,7 +260,7 @@
     },
     {
       "path": "deploy/postgres/maintenance-and-recovery.md",
-      "sha256": "f6d1740eea26b723aeddf6e0b660bca6fb62944ccd8ef576302494c4842ddece"
+      "sha256": "881d169faf479ac4cd80c4acedb7e2c92888d44f2bdb35d39a8dd2d11d6bac83"
     },
     {
       "path": "deploy/postgres/slow_query_observer.py",
@@ -123,12 +283,156 @@
       "comparison_date": "2026-12-09"
     },
     {
+      "path": "desktop/README.md",
+      "sha256": "501ed1073f43e185aadbcf5536afe72ba10f75d871fce454e335fd079bca0c58"
+    },
+    {
+      "path": "desktop/deps/alpha4-windows.json",
+      "sha256": "ebf238173517c6da2fd2ff1305e95e2cc4106e21f6f03c67cb71b123346b09f0"
+    },
+    {
+      "path": "desktop/runtime/plugins/managed/runtime/browser/package.json",
+      "sha256": "9829579ed5c15f31048fe5b4369d6c1e726fc138cc69ce23518d6f853837aacb"
+    },
+    {
+      "path": "desktop/runtime/plugins/managed/runtime/context/package.json",
+      "sha256": "560aa7f54d57083b239ed5fc6e0042067517d44f31b58f36ec1466f8b5037d7f"
+    },
+    {
+      "path": "desktop/runtime/plugins/managed/runtime/genui/package.json",
+      "sha256": "264bb5f44b3ae3ba522e9c2acbf2fadf5ebc7e0958d5a310a1ffb6c261784fcc"
+    },
+    {
+      "path": "desktop/runtime/plugins/managed/runtime/package.json",
+      "sha256": "6de3e4cd28c81a4e3970c1d95ca749d0acc3c15b7264dd763bafc8b84ad78d26"
+    },
+    {
+      "path": "desktop/runtime/plugins/managed/runtime/policy.mjs",
+      "sha256": "6739f6a4a719735010a8713f6cf76b2b6e55b105a8d83b83baf6f2605d68cd7d"
+    },
+    {
+      "path": "desktop/runtime/plugins/managed/runtime/sidebar/package.json",
+      "sha256": "c92fc12655b04397b98ea1a49048878f22a3ed1b84955bd4d4791320c66f9e68"
+    },
+    {
+      "path": "desktop/scripts/alpha4-components.py",
+      "sha256": "ffd6d6019f1e318d561f37ae23eaa3c6f619f9af9ba725fd64c4a608b16d476b"
+    },
+    {
+      "path": "desktop/scripts/alpha4_materialize.py",
+      "sha256": "9dc70d914d1564e88560a764c6f85e74e21db2b54c650cf8a06a6bbfcc44665a"
+    },
+    {
+      "path": "desktop/scripts/asar_extract.py",
+      "sha256": "6cf81684922eeb68639079caa64b941cfb713d1144c0fdd0fa8ab7bf77de0768"
+    },
+    {
+      "path": "desktop/scripts/build_installer.mjs",
+      "sha256": "ec23d5dce582d9056708afa2eb881cdfb958edf237e3f303cc17c5e3790a52a1"
+    },
+    {
+      "path": "desktop/scripts/build_shell.mjs",
+      "sha256": "6aa6aaa6509a3daf7853e9d98378397a6e8b0af6712c02fdc7ce7637f74a422d"
+    },
+    {
+      "path": "desktop/scripts/rc2_materialize.py",
+      "sha256": "9a655603c6f4f51d6348d76c732bc4312702aa287a7c7accb1ed6d1bd249afb8"
+    },
+    {
+      "path": "desktop/scripts/rc2_shell.mjs",
+      "sha256": "108c02ac46a095a518c0983694e362a1a8ebd38c0eea02dbd4c40c7d4b3fd7e8"
+    },
+    {
+      "path": "desktop/shell/maimi/company-desktop-session.mjs",
+      "sha256": "8e52eb7a96a315406bf0347d246ce9422e9a1d6baa6852e8c3ab2738261c953a"
+    },
+    {
+      "path": "desktop/shell/maimi/company-host-child.mjs",
+      "sha256": "8abf52f8293d2eeece30141534743a78bfbc51eb1f42a79985f1f970fbdfec04"
+    },
+    {
+      "path": "desktop/shell/maimi/company-model-bridge.mjs",
+      "sha256": "af355db9131574a6383119c45476a3842a691e5c97f8b9382fd4c570744339de"
+    },
+    {
+      "path": "desktop/shell/maimi/company-model-description.mjs",
+      "sha256": "dd0be8349d62263ab00e0fbcf00cd72e15917b2314df3610098157968e2222c8"
+    },
+    {
+      "path": "desktop/shell/maimi/company-search.mjs",
+      "sha256": "ad6d226766d50655cc6b08441d737fd9fc8aed936e3a2179bbeff9083f608702"
+    },
+    {
+      "path": "desktop/shell/maimi/managed-plugin-source/policy.mjs",
+      "sha256": "6739f6a4a719735010a8713f6cf76b2b6e55b105a8d83b83baf6f2605d68cd7d"
+    },
+    {
+      "path": "desktop/shell/maimi/managed-plugin-source/profile.mjs",
+      "sha256": "d8e336a257799f975460dd907637f433610cff4d63620541eb7095837f38be80"
+    },
+    {
+      "path": "desktop/shell/maimi/native-build.mjs",
+      "sha256": "f2c287103acb4e2bc1a1bd23273449c689385bdeadaf7cdfa6929a1d23330d93"
+    },
+    {
+      "path": "desktop/shell/maimi/native-company-host.mjs",
+      "sha256": "837c2df4f7758aff1f4eba0bfa3483ca98eb9bb36c1940f101045bb628baa1a0"
+    },
+    {
+      "path": "desktop/shell/maimi/profile-state.mjs",
+      "sha256": "544ccce65b2e498f25e6ff4da091b7b0d24fcc09e702dcb14b8e1931adec39e4"
+    },
+    {
+      "path": "desktop/shell/maimi/trusted-native-digests.json",
+      "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
+    },
+    {
+      "path": "desktop/shell/maimi/wps-read/skill.mjs",
+      "sha256": "156e364bde881914fc7eb34d415c2282906db0bd16e3db59fa038e55f7e9eff3"
+    },
+    {
+      "path": "desktop/shell/package.json",
+      "sha256": "61974103c851537b6913394465bb48a4212b9fddbb6e69c3aae47580f167f616"
+    },
+    {
+      "path": "desktop/shell/src/host-protocol.ts",
+      "sha256": "215d8f4e5dcc962e2c85e24e82efae599db728bf103cd5e075b539e3011d8674"
+    },
+    {
+      "path": "desktop/tests/company-model-description.test.mjs",
+      "sha256": "c1ae5c5cb9fa2eb7aebbc7e0f83e40ad89a55e9ed04a51b75af582ae08a3b676"
+    },
+    {
+      "path": "desktop/tests/company-search.test.mjs",
+      "sha256": "dd363a4e141d8a20b021a0519edbe4ea464700e9d49537a7896edc32300ace52"
+    },
+    {
+      "path": "desktop/tests/profile-state.test.mjs",
+      "sha256": "4bab3a35d92b7da25aa2dc473ce7c0f1f543c626d163342329b46a635fbe1722"
+    },
+    {
       "path": "docs/2026-12-09-runtime-verification.md",
       "sha256": "747a4bfed286d72de27c8d33fd6ae64653752e7b656ddaec6117a529d177bfdd"
     },
     {
+      "path": "docs/2026-12-10-order-office-verification.md",
+      "sha256": "0b1b9f591d8618757795b98525365b4cab2bb1cbe5a50c5113f047d4aa9cca84"
+    },
+    {
+      "path": "docs/2026-12-10-workspaces.md",
+      "sha256": "6f9f50ecd9d5aa593c97fca84360acfbb38bdc324ea5a674deee2d7bbe0163e0"
+    },
+    {
+      "path": "docs/enterprise-skills.md",
+      "sha256": "ef0c8973bc52cf99ff7c60fb0a0f6d765f3dd0ef51649741b873e4b07c69d2d2"
+    },
+    {
+      "path": "integrations/sales-order-mcp/Dockerfile.state",
+      "sha256": "3921c80ad9ef3401fd638f99b964e982633d55ad36b052216185777d45c0298e"
+    },
+    {
       "path": "integrations/sales-order-mcp/README.md",
-      "sha256": "78e1067745384a34f587f0288b4872ce0de7ba735220fd97b297a79fde366418"
+      "sha256": "1261390c1c869e31246f9027fe2ec3b598815d3eae0fc4962b7fda76d2b344dc"
     },
     {
       "path": "integrations/sales-order-mcp/config/integrations.example.json",
@@ -152,11 +456,11 @@
     },
     {
       "path": "integrations/sales-order-mcp/order_mcp/cloud.py",
-      "sha256": "b8585a68d81248a348d3655963ba3b1fac7dc6e823aaaefa15ee99a324530fde"
+      "sha256": "7bbd179fd3a87f9fadd0405cf0c3a573c0dda38aab607b7423fcb1517ca91412"
     },
     {
       "path": "integrations/sales-order-mcp/order_mcp/cloud_store.py",
-      "sha256": "213ff3097f8fc1ace10b499a0afc3cac7a6702d4871c2ef7acbf70db02e2d04f"
+      "sha256": "3b94c004262200cac798b4f9a991a8e15eaf88d5d594c0a47067bc878a6bdd93"
     },
     {
       "path": "integrations/sales-order-mcp/order_mcp/config.py",
@@ -244,11 +548,7 @@
     },
     {
       "path": "integrations/sales-order-mcp/order_mcp/order_batch.py",
-      "sha256": "0b96bb1697fadf12cd4d248525ed2d88c9d6a473fee3a92d0a320ebd535837a8",
-      "compared_with": [
-        "orders"
-      ],
-      "matches_reference_bytes": true
+      "sha256": "b8f604627e71a98992b2466ccc615e9b0bb275864db414fc834bb502b691ae98"
     },
     {
       "path": "integrations/sales-order-mcp/order_mcp/order_suggestions.py",
@@ -257,6 +557,10 @@
         "orders"
       ],
       "matches_reference_bytes": false
+    },
+    {
+      "path": "integrations/sales-order-mcp/order_mcp/postgres_store.py",
+      "sha256": "67975554bf0d5f798a8673bd8b0b9e916184ab87cf5138987042ee0183d09b1b"
     },
     {
       "path": "integrations/sales-order-mcp/order_mcp/rules.py",
@@ -300,19 +604,23 @@
     },
     {
       "path": "integrations/sales-order-mcp/order_mcp/store.py",
-      "sha256": "fc3a50b731616ae2fdbd21cba934646e74108462253f1d9c4d891ea5dbc9e977",
-      "compared_with": [
-        "orders"
-      ],
-      "matches_reference_bytes": true
+      "sha256": "dbe6a2f6a879299b084ea51036537e0dbea0121187c954f99d5b8909921f8d68"
     },
     {
       "path": "integrations/sales-order-mcp/pyproject.toml",
-      "sha256": "d66a5c54be0f554e3d761b0da06125f5c91c7dfd77609bf90c876be7551af0ac"
+      "sha256": "c5785b86fd82a230274bbb1bf1b8c0227c99810da2e4a50dae4ff2814aeee729"
     },
     {
       "path": "integrations/sales-order-mcp/requirements.lock.txt",
-      "sha256": "67af4a4cd55c761865aadc1a8949d06c80b484e50f8821ee6e7fd90ad8e107fc"
+      "sha256": "f864ba07251c3dcb47397850a008af2c50c9b62d20d6525875eb502709d2c294"
+    },
+    {
+      "path": "integrations/sales-order-mcp/sql/postgresql.sql",
+      "sha256": "64bb4b1741e8c3c9edc3e00bf1ec98ec9f028265b396bee04042a26e17d8000f"
+    },
+    {
+      "path": "integrations/sales-order-mcp/sql/runtime_privileges.sql",
+      "sha256": "113bae912729adda587284d572e2650222ed9f2ffbc39237182da9be1b0fbaa4"
     },
     {
       "path": "integrations/sales-order-mcp/tests/test_adapters.py",
@@ -431,6 +739,18 @@
       "sha256": "651bf22b786ec12313be26d0bc79b7fb0d78fd3fd43f33795cb544ac3b26fb2e"
     },
     {
+      "path": "integrations/sales-order-mcp/tools/copy_originals.py",
+      "sha256": "2800510c9dbc06daa6734cd2b154c67cf1a6001238c81e0885d39bbbf6a9d502"
+    },
+    {
+      "path": "integrations/sales-order-mcp/tools/health.py",
+      "sha256": "aee452816133033df97adb6ae4f8a69abe9096cd29f4d213456fda552f848279"
+    },
+    {
+      "path": "integrations/sales-order-mcp/tools/migrate_state.py",
+      "sha256": "0fc3b6b32039346fd57a6b69e5439a59580bf9982ca267f43c38bb7c96b72491"
+    },
+    {
       "path": "integrations/sales-order-mcp/tools/oracle_network_policy.py",
       "sha256": "04aad89dbbf20ef5008d109c325fa245ccf349f82318b51a1e36d62780170066"
     },
@@ -440,11 +760,15 @@
     },
     {
       "path": "server/README.md",
-      "sha256": "4c72e7d61aecf2600dcca1a93cd21133edb0674475c35e17797f7f57c4949657"
+      "sha256": "a87d9b08686ff89ede2169333ab11a406036b8b0fd85f02422954fc146406a67"
+    },
+    {
+      "path": "server/gateway/.dockerignore",
+      "sha256": "43ecfe0c74fdf88273744d1f6b78fe20ab35e4f6ae934910987ffdf507864246"
     },
     {
       "path": "server/gateway/Dockerfile",
-      "sha256": "cdc26048d740da22880752b6d5e4bed75828d24a7ce37d0971b473ded6bd968e"
+      "sha256": "c221420796c64c27ffc12a6bedf22ded3638eccb674537552354231b660110e6"
     },
     {
       "path": "server/gateway/app/access_control.py",
@@ -464,11 +788,7 @@
     },
     {
       "path": "server/gateway/app/auth_middleware.py",
-      "sha256": "69dcb4108c8ec93e81f0abae6b6181de459e9d786c0a79c07e167985461e6def",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true
+      "sha256": "1c0323fdfc5c347f4085897a23d696817fcabb69030b835f30ac0eaba3a4c249"
     },
     {
       "path": "server/gateway/app/badge_grants.py",
@@ -480,7 +800,7 @@
     },
     {
       "path": "server/gateway/app/browser_editor_timing.js",
-      "sha256": "ea51426b5252fe8feb26c4982ab33ed14dc998070d57a67b8ae3b5e35637d48b"
+      "sha256": "6280b0b2d4da2489ab34a43f6a1418cee92a1e778181f5626cf01519a7038d24"
     },
     {
       "path": "server/gateway/app/browser_entry_timing.js",
@@ -492,12 +812,7 @@
     },
     {
       "path": "server/gateway/app/builtin_skill_grants.py",
-      "sha256": "b9915a679d913dd481f7573f3e0de7a6e7a950fff767ebedf1a0f94392cce3d2",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true,
-      "comparison_date": "2026-12-08"
+      "sha256": "db9338b7bedab74996c125335fefc4c6515bfa4115df625e2324189010300890"
     },
     {
       "path": "server/gateway/app/cloud_history.py",
@@ -519,36 +834,7 @@
     },
     {
       "path": "server/gateway/app/cloud_session.js",
-      "sha256": "25f8a35c0158de82005de1b46f4e890dd3f4b0eaaa4137e30bbb33ef0fdbfb93",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": false,
-      "comparison_date": "2026-12-08"
-    },
-    {
-      "path": "server/gateway/app/connector_desktop_handoff.py",
-      "sha256": "123663d18732498ba46629e3f368271ab533be4a4a22646e13d21993ac227586",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
-      "path": "server/gateway/app/connector_dingtalk_cli.py",
-      "sha256": "0d0bfbc414bc75ce16bfa4abd4e8121df8041694f5c2cfae2a5795e326961da9",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
-      "path": "server/gateway/app/connector_dingtalk_mcp.py",
-      "sha256": "f8381a0d209266ae69c8a422fcc6d363ab488375a045f34ac93825cb53d07f11",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true
+      "sha256": "fd86c8d2e0c45e44462a2bec43ace0ba503f02818663403b580821b15acab9c1"
     },
     {
       "path": "server/gateway/app/connector_official_search.py",
@@ -641,24 +927,8 @@
       "matches_reference_bytes": true
     },
     {
-      "path": "server/gateway/app/dingtalk-cli-catalog.json",
-      "sha256": "15446243c7d428e9ba55a559084d5566e2dc9f00a210e1c91f9477fc4b697971",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
       "path": "server/gateway/app/distribution.py",
       "sha256": "f16935fb3883480a183b7518d928daed8485c88ecb03451dd8647bc2bc4d283e",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
-      "path": "server/gateway/app/drawing_office.py",
-      "sha256": "d500689e4bc531c429e38957ad0542f3c4eed4ffeae1a02cd74bb3ea17463b0a",
       "compared_with": [
         "gateway"
       ],
@@ -674,11 +944,7 @@
     },
     {
       "path": "server/gateway/app/enterprise_connectors.py",
-      "sha256": "5d269344ca71588a4a7ca8c2a9eee7233f2b2d4f9bd5d4980ca09cd5cf169cf1",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": false
+      "sha256": "f51818f2e2fc44b9c6ad541e8a36ec5c07e91d16f081491e0762a7e366c5a406"
     },
     {
       "path": "server/gateway/app/enterprise_plugins.py",
@@ -748,11 +1014,7 @@
     },
     {
       "path": "server/gateway/app/host_catalog.py",
-      "sha256": "dd5006c0d8cf9f60fbe7967542cb93f7e4908ad3939e3d1edad976051b2e9d50",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true
+      "sha256": "20f9e34fe1551974b83c7a5ce4db383a324ac42ce52e7f8ed2cc904a9cb9738b"
     },
     {
       "path": "server/gateway/app/iam_directory.py",
@@ -764,30 +1026,11 @@
     },
     {
       "path": "server/gateway/app/iam_oauth.py",
-      "sha256": "440c2b7e33db92d4aa221546b629dea45e7c33c4eebe43c743ad9a29c9ea3da7",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": false,
-      "comparison_date": "2026-12-08"
-    },
-    {
-      "path": "server/gateway/app/local_service.py",
-      "sha256": "2b70dd5ef7a8eef0da748d33c54b807dee793d1d91bd46cccb747060f008a245",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true,
-      "comparison_date": "2026-12-08"
+      "sha256": "596b93241354131c39707e636fbaae39c6d22628302bcd971796701470c96600"
     },
     {
       "path": "server/gateway/app/main.py",
-      "sha256": "77bfda724045167f6ec286f8116f13dca1ab049aa4dd034d87d640f4051caeeb",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true,
-      "comparison_date": "2026-12-08"
+      "sha256": "691002c2d03ccef2e90df9e21c02e69588865273f474a8a418eee2c4c2f886e7"
     },
     {
       "path": "server/gateway/app/maintenance_metrics.py",
@@ -805,6 +1048,10 @@
         "gateway"
       ],
       "matches_reference_bytes": true
+    },
+    {
+      "path": "server/gateway/app/model_capabilities.py",
+      "sha256": "c9c4b7394d6e8ad85e4c1a441f2bc7a0f0d2127ba083f12c1a91c64cc7f3d40f"
     },
     {
       "path": "server/gateway/app/model_policy.py",
@@ -833,12 +1080,7 @@
     },
     {
       "path": "server/gateway/app/native_program_assets.py",
-      "sha256": "54e58d1cb5468c3fc18346ea1564c2691ced71b9bed86564db601af5ac80b3d5",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true,
-      "comparison_date": "2026-12-08"
+      "sha256": "6550c64bcb6ffb37c775739a34570f4715e681149860e052ac5467bccc65f1ab"
     },
     {
       "path": "server/gateway/app/native_workspace_state.py",
@@ -907,19 +1149,11 @@
     },
     {
       "path": "server/gateway/app/observability/cluster-assets/index.html",
-      "sha256": "8b46fddb4f24e1e37182672a58e77d06d1dd797fd758c4da23c4dae9d7539934",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true
+      "sha256": "3b58e367bdb244bb3b892cabefb20dd83547d099feb0ff89d4e4e73c1822a719"
     },
     {
       "path": "server/gateway/app/observability/cluster_monitor.py",
-      "sha256": "d016c764dcf9089fb82fafefa629fbd1a23b17bc7b3018b0781caf71d9b4cf46",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true
+      "sha256": "350bda17af87c4d5b9d77caa63a796a18c4c92079aff020c0e48016d3a06307d"
     },
     {
       "path": "server/gateway/app/observability/collector.schema.json",
@@ -978,25 +1212,16 @@
       "matches_reference_bytes": false
     },
     {
-      "path": "server/gateway/app/office_remote.py",
-      "sha256": "6b7c23fd5bfbbf5eecf462a1e78a9b7641c4a0950e9043827b3a9a9e53a91be1",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true,
-      "comparison_date": "2026-12-08"
+      "path": "server/gateway/app/path_check.py",
+      "sha256": "9eec37d0e0dd6b30fae6189177e17400253f2cda694ada2579f03fbb8b949f1d"
     },
     {
       "path": "server/gateway/app/persistent_login.py",
-      "sha256": "04b28638fa75b044b9cb6782ebbf1785c2fa92e6ef74098d49f1e925062fe14c",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true
+      "sha256": "e9c7bf9acd445878bf14b58b9297b2d04e27f6a84407df601407718ad3e65c72"
     },
     {
       "path": "server/gateway/app/personal_cloud.py",
-      "sha256": "45ccd18fd4a8d75e82cb92717ddb1fc5110ec6ff649f2376b66a24b7b1367c2f"
+      "sha256": "6ef4d44424009808378b692b0bd29c3c735d5eb68d5cf3be80351315bd4c87be"
     },
     {
       "path": "server/gateway/app/personal_cloud_files.py",
@@ -1020,20 +1245,11 @@
     },
     {
       "path": "server/gateway/app/personal_cloud_preview.py",
-      "sha256": "9469d104ab5b621c24a4a7d4e40b1b6f09a319d893e2094bd00298fb59271823",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true
+      "sha256": "ed9b64233053064886f4406843f18f8b8dd3da85ad69df5c026334622f2f72ab"
     },
     {
       "path": "server/gateway/app/personal_cloud_queue.py",
-      "sha256": "85d18b2166fde71b1500f26954b86880df900923a4f545e4ce1ec42dd388fbcf",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true,
-      "comparison_date": "2026-12-08"
+      "sha256": "bf1260b2d9caf8f514b32c4927935bb175de507cb21984445644d80c2902d338"
     },
     {
       "path": "server/gateway/app/personal_cloud_static.py",
@@ -1055,21 +1271,11 @@
     },
     {
       "path": "server/gateway/app/personal_cloud_web.py",
-      "sha256": "7eccbb945ea30bc3289f6c80c49f9f29a0ea37c7e29a99fce5c1670cd9450a4a",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": false,
-      "comparison_date": "2026-12-08"
+      "sha256": "09d7f97ba371b2eef18e046d3ee5990e5c6b2dacbf95c09b3abca696de510809"
     },
     {
       "path": "server/gateway/app/personal_model_proxy.py",
-      "sha256": "78f2db2afe2ca21c3ae07774075b65d66ead013c967b941140ff5a514eba96b4",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": false,
-      "comparison_date": "2026-12-08"
+      "sha256": "78dc54bd7483dce588ad136c63724889ff9fdfd318f5e4bdcd9d5885c5b84675"
     },
     {
       "path": "server/gateway/app/personal_search.py",
@@ -1081,12 +1287,7 @@
     },
     {
       "path": "server/gateway/app/plugin_admin.py",
-      "sha256": "160b3224eda2860d3ca5454c5753799707932d977f8971f8ed2ce86dd9e50f27",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": false,
-      "comparison_date": "2026-12-08"
+      "sha256": "86978323356b1e32641446b19ed0281fe85181cfba082d00690f981b4a712382"
     },
     {
       "path": "server/gateway/app/plugin_admin_assets/app.css",
@@ -1107,20 +1308,19 @@
     },
     {
       "path": "server/gateway/app/plugin_admin_assets/entry.css",
-      "sha256": "2000a3737827968198f20c4af6b583a7f2200bb1cbe7f48d9ca3670e18388c7b",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true
+      "sha256": "7eed917d211e56f306385c4c99aa0726ea96d876c45fa5043420fbdb49c9f5f0"
     },
     {
       "path": "server/gateway/app/plugin_admin_assets/index.html",
-      "sha256": "4cf0b7f7f69786418c42714c780d1d053cc665a44cb676fe17787fcc6f8de913",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true,
-      "comparison_date": "2026-12-08"
+      "sha256": "8318aa8477196eefeebb320110c8abd13aa34fd3dd50a20deaaa959982c4f67a"
+    },
+    {
+      "path": "server/gateway/app/plugin_admin_assets/workbench-nav.js",
+      "sha256": "97d1814521eb2296517b775209b6f67c0d34504560267fdfb81721c8fd3e570e"
+    },
+    {
+      "path": "server/gateway/app/plugin_admin_assets/workbench.css",
+      "sha256": "79a7de1022a943d4e06f837565e27cfb64c0527be1c4246acbb4592d80d77805"
     },
     {
       "path": "server/gateway/app/plugin_batches.py",
@@ -1133,12 +1333,7 @@
     },
     {
       "path": "server/gateway/app/plugin_distribution.py",
-      "sha256": "f2cbd0b6a2a5faa8677e71df3f710a1adfabda44c73001e4059a4af753d37c7e",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true,
-      "comparison_date": "2026-12-08"
+      "sha256": "78aa1862b5bd54070eab34580df8d6119a10e45a515fb009de59ac36f92f9c01"
     },
     {
       "path": "server/gateway/app/plugin_packages.py",
@@ -1159,11 +1354,7 @@
     },
     {
       "path": "server/gateway/app/portal_assets.py",
-      "sha256": "1074ee47dcca9d5148524bad95c6ee5d4ba4b85231db3ae7d133e034c0e247d7",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true
+      "sha256": "a7e251d7e3a21336ef7ba9d1e2a70c636ef315d82a45c7a199bebcb294bd0bf1"
     },
     {
       "path": "server/gateway/app/portal_theme/135c51a9bb2b6b3db615.js",
@@ -1199,15 +1390,11 @@
     },
     {
       "path": "server/gateway/app/portal_theme/waiting_html.html",
-      "sha256": "3f29ca9c25f6842e61983c78cb900ae4dcae4101d09ac98611fc015da5099f38"
+      "sha256": "874b9db87534ded04e0a855bbc03ca0994c09fb6834a949355c43dbb1e9818e2"
     },
     {
       "path": "server/gateway/app/production_landing.py",
-      "sha256": "adaef5552ed7a9bec877ae9edfd839790b5f81db4f81cf31daa44b88089d1e99",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true
+      "sha256": "a8641aba364402ea44665ab10b2b5904c5f65bf468827018fd0b0fa84ed870b1"
     },
     {
       "path": "server/gateway/app/project_card_lifecycle.py",
@@ -1227,12 +1414,7 @@
     },
     {
       "path": "server/gateway/app/project_platform.py",
-      "sha256": "fbdadce7d77b9f04c02ef4a66ef4e294b97f46cc582e7c15d5dc863f02abaf2a",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": false,
-      "comparison_date": "2026-12-08"
+      "sha256": "20a3a7fdc895140edf3d78d19557cb4232ce7e79880e461d3ffffe038e635d43"
     },
     {
       "path": "server/gateway/app/r78_database_bootstrap.py",
@@ -1277,11 +1459,7 @@
     },
     {
       "path": "server/gateway/app/sales_order_transport.py",
-      "sha256": "7e38dabad1dd84804e558ac64f2798cfab86c576fe99d6a0f707a2e215985cc0",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true
+      "sha256": "a99575c26c1fbf2947b0ea1bc6f6facf368b99133c9b2245b54719e44dd14739"
     },
     {
       "path": "server/gateway/app/shared_redis.py",
@@ -1382,11 +1560,7 @@
     },
     {
       "path": "server/gateway/app/web_login_entry.py",
-      "sha256": "b657cc873eb2c2dbbaee5795664a09565e39ca04eb7e13e122f5093e592c73da",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true
+      "sha256": "33b34c1a3bef4beba83c8ea502fb57cb0d5db3d548144f75e345190ae1ba904e"
     },
     {
       "path": "server/gateway/app/web_plugin_delivery.py",
@@ -1405,6 +1579,10 @@
       ],
       "matches_reference_bytes": true,
       "comparison_date": "2026-12-08"
+    },
+    {
+      "path": "server/gateway/app/web_timing_r4.json.gz",
+      "sha256": "805e113d72622990a692fd2c9d8470fb1879d8c95c19dbd8446ab48556946860"
     },
     {
       "path": "server/gateway/app/web_timing_v1.json.gz",
@@ -1441,11 +1619,7 @@
     },
     {
       "path": "server/gateway/app/workspace_office_preview.py",
-      "sha256": "1d5fd513293d34982d442ec0d988ee2640259a76479fc060b2a1edd5f3a3f880",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true
+      "sha256": "7685b4ba3279eac3209df3bc412049e2da61c1b603b583a928bcaebfcd40cedd"
     },
     {
       "path": "server/gateway/app/workspace_resources.py",
@@ -1473,6 +1647,10 @@
       "matches_reference_bytes": true
     },
     {
+      "path": "server/gateway/build.sh",
+      "sha256": "f434cb1966a01aad783a62e6db7bee600762dae29e413cd5d117bb841d7d6209"
+    },
+    {
       "path": "server/gateway/build_frontend_manifest.py",
       "sha256": "90fd34018d97090fa0be3771156d1e316552136cab7aa64be71dabb2780b0dca"
     },
@@ -1485,28 +1663,8 @@
       "matches_reference_bytes": true
     },
     {
-      "path": "server/gateway/maimi_projects/badge_flow.py",
-      "sha256": "31fcefda4b7106420cb16871da1b6e4e304ccacd3f4273968cb54a1804962542",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
-      "path": "server/gateway/maimi_projects/badge_photos.py",
-      "sha256": "dd3bcbe49b9fbad2941afa84f3798c57813788caa712f56a236aed8ab112bd98",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
       "path": "server/gateway/maimi_projects/contracts.py",
-      "sha256": "504269b60bda3d62402e842c8f47a50989c2874a32856295371a8a1581b519ae",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true
+      "sha256": "81edec09569b790232b51f0636a961a25b25627cc2704c445a55a967c017b665"
     },
     {
       "path": "server/gateway/maimi_projects/disk_alerts.py",
@@ -1519,90 +1677,6 @@
     {
       "path": "server/gateway/maimi_projects/disk_semantics.py",
       "sha256": "d98ad04493d4e7affe0c93780f446be6cc70c3ee7b9ed59109566be48435c13a",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
-      "path": "server/gateway/maimi_projects/employee_badges/UNICODE-LICENSE.txt",
-      "sha256": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96"
-    },
-    {
-      "path": "server/gateway/maimi_projects/employee_badges/__init__.py",
-      "sha256": "9032fe46abdbf8d95e4fd5b8c82bec8e04b9d21425727c3023315fc944695c35",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
-      "path": "server/gateway/maimi_projects/employee_badges/artwork.py",
-      "sha256": "5752c8701c40ee05e9669a303b5bf6680f74c5cd54f4cc014486a51f8db4334e",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": false
-    },
-    {
-      "path": "server/gateway/maimi_projects/employee_badges/assets/card-background.bmp",
-      "sha256": "674af34f643a4b91df54aa28a94158c65f4ba12fabe165cb577a02dad6c6e6d1"
-    },
-    {
-      "path": "server/gateway/maimi_projects/employee_badges/assets/fonts/LICENSE.txt",
-      "sha256": "fcac737e761ec63dbfbdce11030a1780161920d80315edba9c8beff1c2bac5a2"
-    },
-    {
-      "path": "server/gateway/maimi_projects/employee_badges/assets/fonts/SourceHanSansSC-Regular.otf",
-      "sha256": "f1d8611151880c6c336aabeac4640ef434fa13cbfbf1ffe82d0a71b2a5637256"
-    },
-    {
-      "path": "server/gateway/maimi_projects/employee_badges/build_pinyin_data.py",
-      "sha256": "2bc748ee270b0c675941e3d0d6de6979d9440416533c769aa2ad44400643246b"
-    },
-    {
-      "path": "server/gateway/maimi_projects/employee_badges/name_pinyin.py",
-      "sha256": "92ddb7cad73e4ea8777d750ee84ffff8c852f9606f258a6de734809e04218240",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
-      "path": "server/gateway/maimi_projects/employee_badges/name_pinyin_data.py",
-      "sha256": "82b959b8c6d70848bf1284b80decfc1065fc75a86e6cea07ce3b8779e1516204",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
-      "path": "server/gateway/maimi_projects/employee_badges/workbook.py",
-      "sha256": "42e06b792c84b66ea40f002931cb00414ae317ef492ebf7e87691dc7098e81e5",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
-      "path": "server/gateway/maimi_projects/heatcost.py",
-      "sha256": "9c75492ca545efcb45b9ea2dc5c3785039c54f5cd0d0d4d5bef555a250c54ebf",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
-      "path": "server/gateway/maimi_projects/heatcost_actions.py",
-      "sha256": "4dae4404a0fc65239764a049d3bd3cd93dbc56ed867b5f6f9c7e2f267331a042",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
-      "path": "server/gateway/maimi_projects/heatcost_flow.py",
-      "sha256": "c758dced7c7c6bdac31fee095a77c60bf3d0012e25ef410259e4f50dec2ff48f",
       "compared_with": [
         "gateway"
       ],
@@ -1674,27 +1748,11 @@
     },
     {
       "path": "server/gateway/maimi_projects/sales_orders.py",
-      "sha256": "73711fd1ca8ad90d03396576e385bf7d6531e6cdfaa1493ccc794bda6616a31e",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
-      "path": "server/gateway/maimi_projects/server_operations.py",
-      "sha256": "11d7666fc43ff743362a3f1d8151efbccc583e273a4849ecc30b4ff3fb2320ba",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": false
+      "sha256": "604e11f4607f26d55cc602274a4e7525374435170ca6fef8b7a2aa611dc0fa07"
     },
     {
       "path": "server/gateway/maimi_projects/service.py",
-      "sha256": "1544722adcee0ea5c712f095843db6f90ee67107bb126bac9801b82f912226c5",
-      "compared_with": [
-        "gateway"
-      ],
-      "matches_reference_bytes": false
+      "sha256": "1d76dd94e94bab0568498e2a57979b80c587b8745100817731beafc16b38c3f0"
     },
     {
       "path": "server/gateway/migrations/001_initial.sql",
@@ -1861,6 +1919,10 @@
       "sha256": "c4cd57f72789da0aa0d38e931eca93004e64def5082a43ea8f4e40cd2dad3a6b"
     },
     {
+      "path": "server/gateway/migrations/040_retire_legacy_skills.sql",
+      "sha256": "9be1fad76eec972e9ed19741aae0bcea7a917aac96f2620778b7576ef2c70cb4"
+    },
+    {
       "path": "server/gateway/requirements-linux.lock.txt",
       "sha256": "f813e669020a2461ea048fd3c5c42935679f1918d25b45cc50d88d85b2cd7e29"
     },
@@ -1870,15 +1932,19 @@
     },
     {
       "path": "server/manager/Dockerfile",
-      "sha256": "58c5f38082d04b64e6ae6c0bf84c4719c28c392859a39081e179019e82b38e38"
+      "sha256": "f0620bb6d61a6d280f130f5eca31d532349636533065197055100e61f281df07"
+    },
+    {
+      "path": "server/manager/Dockerfile.clean",
+      "sha256": "f0a54c662b1ed75ce8b1782526a88113405609d78084d3160bf3bfa097c3604a"
     },
     {
       "path": "server/manager/execution-overrides/k8s_worker_provider.py",
-      "sha256": "723f0ef25b0c31c119f7e18b7cf54fb57a518981d97f3d9e368d67c5d9575f8a"
+      "sha256": "b64e9638ef52b5e279b263662eaaa5effa81006d0bde43dde94974585ab7be33"
     },
     {
       "path": "server/manager/execution-overrides/manager_kubernetes.py",
-      "sha256": "2fa77a83d5a4b69da6f7ab206b9ede40e6222586ae8800371cbec4d32950dc5f"
+      "sha256": "9682e11a5cc973de6d1218724b970bc14978966be04b13fa8a77b4b016989bf9"
     },
     {
       "path": "server/manager/execution-overrides/source_retention_kubernetes.py",
@@ -1894,34 +1960,11 @@
     },
     {
       "path": "server/manager/execution-overrides/worker_reservations.py",
-      "sha256": "f72f58bc3a1b51e0702b120134fd32aa45afa0959114edcd6a56d37cb651b5a7",
-      "compared_with": [
-        "execution"
-      ],
-      "matches_reference_bytes": true,
-      "comparison_date": "2026-12-08"
+      "sha256": "fd4a924c03d1f7608016a6db3ecb5065720a8b2849ff00c5b632acac7929bd8a"
     },
     {
       "path": "server/manager/personal-cloud/attachment_cache_retention.py",
       "sha256": "776efd33de6fed110af25ffd0e3278b150ce6d26af5df85943ff726b8fb6a25f",
-      "compared_with": [
-        "chat",
-        "execution"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
-      "path": "server/manager/personal-cloud/card_retention_kubernetes.py",
-      "sha256": "0745077fe2b96bb54314bd7402fc576bdf86ce150768542a31f5cac7ed03b3f6",
-      "compared_with": [
-        "chat",
-        "execution"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
-      "path": "server/manager/personal-cloud/card_retention_manager.py",
-      "sha256": "693224656e909008ebadbb7d81807b7e9f35ec9a9752f5a5b485ac60bae53f27",
       "compared_with": [
         "chat",
         "execution"
@@ -1957,21 +2000,11 @@
     },
     {
       "path": "server/manager/personal-cloud/k8s_worker_proofs.py",
-      "sha256": "b3c06eddfaaae8778131b2fcdacec044a5ea7ce467b01e3cb5fb2cf77ce19d31",
-      "compared_with": [
-        "chat",
-        "execution"
-      ],
-      "matches_reference_bytes": true
+      "sha256": "7a3443fde1b37fe08bd6f971dfba691971d48d2dd15fd1fdf058611d670379f5"
     },
     {
       "path": "server/manager/personal-cloud/k8s_worker_provider.py",
-      "sha256": "d1596c165e47778440bb78462dc85b4277df8af4e09b531a49fb37e3456a20e4",
-      "compared_with": [
-        "chat"
-      ],
-      "matches_reference_bytes": true,
-      "comparison_date": "2026-12-08"
+      "sha256": "a0ff9d8ef5ca71485bf3303c9b0358b42f9b23bc9e04ff9d27b61d1a35784ae0"
     },
     {
       "path": "server/manager/personal-cloud/local_files_contract.py",
@@ -1993,12 +2026,7 @@
     },
     {
       "path": "server/manager/personal-cloud/manager.py",
-      "sha256": "f6897f9fba671995ae0fe12c6d44edac9782e4b9083b31d314c6de4d55539249",
-      "compared_with": [
-        "chat",
-        "execution"
-      ],
-      "matches_reference_bytes": true
+      "sha256": "8cb327c6a481746e8cd1c17f201c20e5c23d4fa5495ff36fdf6e8cdc34fa7242"
     },
     {
       "path": "server/manager/personal-cloud/manager_db_pool.py",
@@ -2015,12 +2043,7 @@
     },
     {
       "path": "server/manager/personal-cloud/manager_kubernetes.py",
-      "sha256": "529b2677e33346f3e6560ec647124cb816ea7b9fd2585aa45a0e19fb00a2cb64",
-      "compared_with": [
-        "chat"
-      ],
-      "matches_reference_bytes": true,
-      "comparison_date": "2026-12-08"
+      "sha256": "91d49c82c65d4b00deec6a8719cf232a0f81f29cef4b0f7fabdc753b68bb5c84"
     },
     {
       "path": "server/manager/personal-cloud/node_execution_observer.py",
@@ -2128,100 +2151,15 @@
     },
     {
       "path": "server/manager/personal-cloud/worker_reservations.py",
-      "sha256": "4b4a8c194435afb4ecf10a2b6aac063b1c20805c1c785cb1f03429f00607e4dd",
-      "compared_with": [
-        "chat"
-      ],
-      "matches_reference_bytes": true,
-      "comparison_date": "2026-12-08"
+      "sha256": "2f7021f28df29b7b84f7541f724fca4cc3248b4f78f0118b5d037b9317b6081e"
     },
     {
       "path": "server/manager/wheels/psycopg_pool-3.3.3-py3-none-any.whl",
       "sha256": "9b9cd6a4fcec47a410f7e82d408540e7f77b478509e91b44c1a5457a13e5ff37"
     },
     {
-      "path": "server/office/office-engine/Dockerfile",
-      "sha256": "b4b456e3bc6dd872aba902d89677a85c694d0df220b8662c362331d085b75c1b"
-    },
-    {
-      "path": "server/office/office-engine/build_linux.sh",
-      "sha256": "2035dfc8ec096dff09dd07d5b5ff16a40de058157fff287e9cd11c6fcc20fd94"
-    },
-    {
-      "path": "server/office/office-engine/engine.py",
-      "sha256": "5c65bb5dcab002c8b2f9d0751463678ebeeb12f40f024f4c5d68a0fb9bdd55b6",
-      "compared_with": [
-        "office-engine"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
-      "path": "server/office/office-engine/libreoffice-source.json",
-      "sha256": "8d616ff0ea39be837ae7276ce0df1b62da76aaefb4abaa66f2a59d4c28e63662"
-    },
-    {
-      "path": "server/office/office-engine/ocr-config.json",
-      "sha256": "8aa5096f183940aa95da719cd9d4cb744b33ce17aa097438ffcbdb222a25d2b6"
-    },
-    {
-      "path": "server/office/office-engine/ocr-models.json",
-      "sha256": "443b46639f4be8b623287d5f52ec0e3b900335cf3a3108804b6e8918895384e2"
-    },
-    {
-      "path": "server/office/office-engine/prepare_libreoffice.py",
-      "sha256": "7b7e3810ccc68023d08bc01ccbe0e5a71803b497b8e7266217a4c930ded44dbe"
-    },
-    {
-      "path": "server/office/office-engine/prepare_ocr.py",
-      "sha256": "c9f484c9b43e072deab67fd2ab895eb54a30c47d73cf72d244fade5c194ef6c7"
-    },
-    {
-      "path": "server/office/office-engine/python-source.json",
-      "sha256": "032f0d1edb559383623ed1c0dc7fa0daf066d6784c30d5caed59167c1e18a7f7"
-    },
-    {
-      "path": "server/office/office-engine/requirements-linux.lock.txt",
-      "sha256": "923eee97697ab8feb35e41d6032dbce7505dbef408f197feae5afb83ef3a0410"
-    },
-    {
-      "path": "server/office/office-engine/requirements.in",
-      "sha256": "6b9eb5f91034bf1553d4102389a9ac7467ddd0b41a172b2056a2606c9b9b027b"
-    },
-    {
-      "path": "server/office/office-engine/requirements.lock.txt",
-      "sha256": "74c7eba3badf55f46268afda2f3514638c2a453e85aa195417d9498eeb2551dc"
-    },
-    {
-      "path": "server/office/services/office-service/Dockerfile",
-      "sha256": "69608a507d0cca577b74347735dbd316faef48e3c8f25de9a0ddde44d741ed31"
-    },
-    {
-      "path": "server/office/services/office-service/app.py",
-      "sha256": "e33505e7251092ad5e4cf3ba14961c0526ea0cc82fb8f8507ace614e0c68c265",
-      "compared_with": [
-        "office-api"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
-      "path": "server/office/services/office-service/requirements.txt",
-      "sha256": "2fe0e8fb5413ed8ec9ab79a5ac94ceaffa08bd4a540cdb9f7d171d7c7087162d"
-    },
-    {
-      "path": "server/office/services/office-service/runner.py",
-      "sha256": "25bc1982acd96ec0fa967f14530ca55bf72517e710df73e40c6c5366694676bb",
-      "compared_with": [
-        "office-api"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
-      "path": "server/office/services/office-service/runtime_smoke.py",
-      "sha256": "35e9961d60bc6ef1cd1b4aa781958ea0df84f050f44c6363d0badc520b9d2e16"
-    },
-    {
       "path": "server/release.json",
-      "sha256": "74c4d6a11f4db6480903820348f3e7fe3d0fd09a092a10c4c970a15c022b8544"
+      "sha256": "c29ab2a08cb27ed843a07aac3ee8f1d5d0d8fbf8746adf9a48e7b5284030a7f7"
     },
     {
       "path": "server/storage/nfs_owner_provisioner.py",
@@ -2240,16 +2178,12 @@
       "sha256": "d198ec3b109f52c1bdd89b1da70820165828517ec3db899c5dd949943d4d2bec"
     },
     {
-      "path": "server/tests/office-preview-scope.test.mjs",
-      "sha256": "a471df4fba070aae32ae63e58d7dd0758fe5cd39377f6d749da3639290b99ad1"
-    },
-    {
       "path": "server/tests/test_browser_entry_timing.cjs",
       "sha256": "238497c21982bbb41fb0b3fc4e04d25ce42689051e9239c41b9e0391eb520664"
     },
     {
       "path": "server/tests/test_chat_retention.py",
-      "sha256": "fc3bc220b701e3abffeaf4c11f4dc71b06fc787d2da91771ec6ada0a76484d70"
+      "sha256": "8f0e5625ccb7b5da081012d16d646ba8cd0fbcd7bb6170d64e4948f69d032fef"
     },
     {
       "path": "server/tests/test_chat_start_profile.py",
@@ -2273,19 +2207,23 @@
     },
     {
       "path": "server/tests/test_landing_share.py",
-      "sha256": "1829683f1c40d14872547c1d3a6ec7072a7fb91c4bef66203a0e925b49bb6afc"
+      "sha256": "818c6d281493d4389573a56c06396669e3f4382db9e81396c5662c797b8e046c"
     },
     {
       "path": "server/tests/test_manager_readiness_pg.py",
       "sha256": "82eb3c47a4d7cb564a861a8be85d4bf59c687165f71f95f65ddc95016bc767ad"
     },
     {
-      "path": "server/tests/test_native_program_assets.py",
-      "sha256": "dee69dfad604c21252af0051d78a521d54d5133b1c9ce929dcdd9ee577e8be87"
+      "path": "server/tests/test_model_catalog_metadata.py",
+      "sha256": "99ffdbfe694c5bbf34a890638cb5dd6e727bdc0c6ea1ae7696a69de36c8e2837"
     },
     {
-      "path": "server/tests/test_office_output_retention.py",
-      "sha256": "0363ec0c789c41aaa0764783a03750760a116850dc3b194f9913417e37294159"
+      "path": "server/tests/test_native_office_preview.py",
+      "sha256": "1469e0c6a6ab7b1ff3a7a849a83cf7d1bb33758f9fd1408fb571194b5bdb4510"
+    },
+    {
+      "path": "server/tests/test_native_program_assets.py",
+      "sha256": "dee69dfad604c21252af0051d78a521d54d5133b1c9ce929dcdd9ee577e8be87"
     },
     {
       "path": "server/tests/test_returning_termination.py",
@@ -2309,7 +2247,7 @@
     },
     {
       "path": "server/tests/test_sales_stage_pipeline.py",
-      "sha256": "b11883320a6d90119f44a26d64b71a58514c736d100c3196333ba91f5cdea762"
+      "sha256": "4efa854e21b37ab5c404f1dc5f4c888705efcb306f9d34b82024eafc12d957a9"
     },
     {
       "path": "server/tests/test_search_stdlib_child.py",
@@ -2345,7 +2283,7 @@
     },
     {
       "path": "server/tests/test_workspace_program_rollover.py",
-      "sha256": "d043e6138c6818fa6f83a59bd60baed5c21a0fca4db981b95d24f9c4070210fc"
+      "sha256": "169449e0c93c4834121756bfeb38f9fa50f522f46b6d2a5f15342574a578f56f"
     },
     {
       "path": "server/worker/.dockerignore",
@@ -2353,11 +2291,15 @@
     },
     {
       "path": "server/worker/Dockerfile",
-      "sha256": "ae3e84fb365d9fbecea6b06e8e910416654d5339be9d1dbd757be9dcd783cdab"
+      "sha256": "ab987adcc3b5b46af3ae7ddec0e0d97d393145f2458b475d186b21a34ebb1e95"
     },
     {
       "path": "server/worker/alpha4/configure-web-presets.mjs",
       "sha256": "8e06dfd2f159863bb16284ca01c8d69eb34a4ea1f718cc4daabfc816ff17081a"
+    },
+    {
+      "path": "server/worker/alpha4/enterprise-discovery-check.mjs",
+      "sha256": "cc95a4783553b35aa008a2324daf7ae13ab3b3232dd43ed0947442f0e7ef0aae"
     },
     {
       "path": "server/worker/alpha4/execution-fixture.mjs",
@@ -2381,11 +2323,11 @@
     },
     {
       "path": "server/worker/alpha4/stage.py",
-      "sha256": "2ed798eb5f922b4f774b156097ea9c20761b87467c362796c8aafef30bb464d5"
+      "sha256": "6014be99bf89bb4cd77142a31baefacd12b2594e6154fec59aa091811528a244"
     },
     {
       "path": "server/worker/alpha4/verify-role-files.py",
-      "sha256": "ca782faebd84594a0a3365a013ee6a199121900bae8242d73ee1a30be2347720"
+      "sha256": "113d94b36cbac1dc268160de1cad8ea4fd613b2e242cc5e673e333b2a4bae366"
     },
     {
       "path": "server/worker/alpha4/web-preset-check.mjs",
@@ -2406,30 +2348,15 @@
     },
     {
       "path": "server/worker/dsh/company-ppt-template/index.mjs",
-      "sha256": "eb6f22367de289c128adc1a04850026f550cc5b50130f06c50e75c263c4e044c",
-      "compared_with": [
-        "chat-worker",
-        "execution-worker"
-      ],
-      "matches_reference_bytes": true
+      "sha256": "9563b1e1aeeab30d9b967b8ead5699b06c356f9e259bc49da7926138e18e2ebe"
     },
     {
       "path": "server/worker/dsh/company-ppt-template/skills/company-ppt-template/SKILL.md",
-      "sha256": "aafacb6b24debf98e311c67f47666e3bee6b3ad6b40858dd800ddaa4f0bcf867",
-      "compared_with": [
-        "chat-worker",
-        "execution-worker"
-      ],
-      "matches_reference_bytes": true
+      "sha256": "e10b6f9b8e316b7b1d266eaadbacb6250bcab0733e3a7542e8a587092fccf36f"
     },
     {
       "path": "server/worker/dsh/company-ppt-template/skills/company-ppt-template/references/template-guide.md",
-      "sha256": "f993f7aa0eaf28bb19ce8a1060045977806919e9d153b1cc3ff8d45cda668b4a",
-      "compared_with": [
-        "chat-worker",
-        "execution-worker"
-      ],
-      "matches_reference_bytes": true
+      "sha256": "e88b0fae00e44e579e59d9a60f8a6618489a4e0b027dcc67d2249b23d7d5cb97"
     },
     {
       "path": "server/worker/dsh/company-ppt-template/skills/company-ppt-template/scripts/company_ppt.py",
@@ -2459,74 +2386,8 @@
       "matches_reference_bytes": false
     },
     {
-      "path": "server/worker/dsh/employee-badges/SKILL.md",
-      "sha256": "95bd2800dbfa0ea43b9cebb4a44af6e0322d3cc27642c5d4693607e1eec9c427"
-    },
-    {
-      "path": "server/worker/dsh/employee-badges/build_skill.py",
-      "sha256": "65b3afef1d04a3952d26a91547e8e7a6055d8f3791517d32f092c55f635d057e"
-    },
-    {
-      "path": "server/worker/dsh/employee-badges/manifest.json",
-      "sha256": "6f0a73f17330037b7f315b19b639ce82550b8c228256bfdc2e7f5dbc39d808e9"
-    },
-    {
       "path": "server/worker/dsh/enterprise-native.mjs",
       "sha256": "7d94b9b2eba0f34743075ea20eb1a737cd740a4175138614a430152cb9060e54",
-      "compared_with": [
-        "chat-worker",
-        "execution-worker"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
-      "path": "server/worker/dsh/office-adapter/adapter.mjs",
-      "sha256": "bb4ee256325a6805c82300ef448967b9e9c214c64bb71581109eeb915ed10a7e",
-      "compared_with": [
-        "chat-worker",
-        "execution-worker"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
-      "path": "server/worker/dsh/office-adapter/index.mjs",
-      "sha256": "9cf2e5edcf44a5f6270bb7fab51b935d344c97b2ffce350b25eeaab49a1112eb",
-      "compared_with": [
-        "chat-worker",
-        "execution-worker"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
-      "path": "server/worker/dsh/office-adapter/preview-converter.mjs",
-      "sha256": "6e4d9ee372e3182abe914bcbaeecc10be29066e2d37e64a92f4f98405d82734d",
-      "compared_with": [
-        "chat-worker"
-      ],
-      "matches_reference_bytes": true,
-      "comparison_date": "2026-12-08"
-    },
-    {
-      "path": "server/worker/dsh/office-adapter/probe-native-host.mjs",
-      "sha256": "d4a4a3f7a9e8a2ba1cc1be89093c91836767516324b684b00c40178e74810721",
-      "compared_with": [
-        "chat-worker",
-        "execution-worker"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
-      "path": "server/worker/dsh/office-adapter/publish-output.py",
-      "sha256": "d49a653ac390a9075588bcf2f51cfeaad3ffb6fdc94a647462215925e4770615",
-      "compared_with": [
-        "chat-worker",
-        "execution-worker"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
-      "path": "server/worker/dsh/office-adapter/transport.mjs",
-      "sha256": "5a73156323e92360afc7e53573f0a69bae09fed4b8023cadc10804481caae3a0",
       "compared_with": [
         "chat-worker",
         "execution-worker"
@@ -2556,11 +2417,11 @@
     },
     {
       "path": "server/worker/dsh/plugins/company-ui/client-assets.json",
-      "sha256": "ece53655e9c97135837561debea9648eb4bb4c032326efce89f7a27f580186d3"
+      "sha256": "d8331fc98df7c93a7e43fddc09e4557127509f96478d029241ed2304abb69d78"
     },
     {
       "path": "server/worker/dsh/plugins/company-ui/client.template.js",
-      "sha256": "e9de65b5c77faa385039e2a0f5b5905d905fda2d684733c5517e1f5d056b5b03"
+      "sha256": "a7bd451483d4987836cc29a05b36bf5c5c2c06626313826a8aaea2f2f46ef9be"
     },
     {
       "path": "server/worker/dsh/plugins/company-ui/index.mjs",
@@ -2810,94 +2671,8 @@
       "matches_reference_bytes": true
     },
     {
-      "path": "server/worker/dsh/review-skills/index.mjs",
-      "sha256": "9735d045a0eea88464439db1eceea80c93e1cfb19a561aa3ab3791ce6c8f37c2",
-      "compared_with": [
-        "chat-worker",
-        "execution-worker"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
-      "path": "server/worker/dsh/review-skills/package.json",
-      "sha256": "0d88e3db349965c45c9dbb514e32ad0bdc359a2092ad3d96d68f42f05f69ce64",
-      "compared_with": [
-        "chat-worker",
-        "execution-worker"
-      ],
-      "matches_reference_bytes": false
-    },
-    {
-      "path": "server/worker/dsh/review-skills/skills/onboarding-health-review/SKILL.md",
-      "sha256": "1a8e7d263c39f06637e620e3d43565489e82ec99fa0d99e0e0072fa9e9f854e5",
-      "compared_with": [
-        "chat-worker",
-        "execution-worker"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
-      "path": "server/worker/dsh/review-skills/skills/onboarding-health-review/references/official-sources.json",
-      "sha256": "319dd221985f168f7dc81b1e26cab9ae15bb21c517476c3a6aca75e477b9f261",
-      "compared_with": [
-        "chat-worker",
-        "execution-worker"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
-      "path": "server/worker/dsh/review-skills/skills/onboarding-health-review/references/review-contract.md",
-      "sha256": "b014733ec280ec22633463f3216970ba074edd66201a2e1530b5baf95beaee35",
-      "compared_with": [
-        "chat-worker",
-        "execution-worker"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
-      "path": "server/worker/dsh/review-skills/skills/patent-review/SKILL.md",
-      "sha256": "0b5ed0229de62a69bc792e4424ffd8df9d6e653c6f714916c79cf7e01cd049fc",
-      "compared_with": [
-        "chat-worker",
-        "execution-worker"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
-      "path": "server/worker/dsh/review-skills/skills/patent-review/references/report-contract.md",
-      "sha256": "f7ed7391f2c77e099abc2133d01210858ca97618b5867097b6381594d32d0cc9",
-      "compared_with": [
-        "chat-worker",
-        "execution-worker"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
-      "path": "server/worker/dsh/review-skills/skills/patent-review/references/review-workflows.md",
-      "sha256": "9fd482de46c03db004df69979347814c66f1fab44240837e0b984e3426cbd325",
-      "compared_with": [
-        "chat-worker",
-        "execution-worker"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
-      "path": "server/worker/dsh/review-skills/skills/patent-review/references/rule-catalog.json",
-      "sha256": "7aceaa53752c3431869f381411627ed2b6a93345dba57a0dcd31b1adeabdcb72",
-      "compared_with": [
-        "chat-worker",
-        "execution-worker"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
       "path": "server/worker/dsh/toolkit/adapter/index.mjs",
-      "sha256": "f4e2f9d782c20349af6076075fe7044be4d4ed7c78eb3a3160b698698cb67f16",
-      "compared_with": [
-        "release-artifact",
-        "chat-worker"
-      ],
-      "matches_reference_bytes": true
+      "sha256": "3d858949692dc93be52d436e7baf4fa26446b5d8da4e1e6e79bf3967f84b2bb5"
     },
     {
       "path": "server/worker/dsh/toolkit/adapter/project-tool-request.mjs",
@@ -2905,15 +2680,6 @@
       "compared_with": [
         "chat-worker",
         "execution-worker"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
-      "path": "server/worker/dsh/toolkit/badge-task.mjs",
-      "sha256": "9895763c3fa59b616aa0f1f40dd30962ce3744da0287c8b1a6caf50276d61ded",
-      "compared_with": [
-        "release-artifact",
-        "chat-worker"
       ],
       "matches_reference_bytes": true
     },
@@ -2927,22 +2693,8 @@
       "matches_reference_bytes": true
     },
     {
-      "path": "server/worker/dsh/toolkit/drawing-extraction.mjs",
-      "sha256": "e4c45ebb12db4b6dde0ae177fbd0ce5dcf2ea69495770f9385067677b76f8008",
-      "compared_with": [
-        "chat-worker",
-        "execution-worker"
-      ],
-      "matches_reference_bytes": true
-    },
-    {
       "path": "server/worker/dsh/toolkit/enterprise-task-skills.mjs",
-      "sha256": "cbd0312b1104a2345983fe0c8d91e71cf25538e0f6cb13f4fea1a881ffcecfbf",
-      "compared_with": [
-        "chat-worker",
-        "execution-worker"
-      ],
-      "matches_reference_bytes": true
+      "sha256": "8d2c70fbf45c85741b813becd9f0038981ab500870e1971f12d22a8d28561cbe"
     },
     {
       "path": "server/worker/dsh/toolkit/http.mjs",
@@ -2955,12 +2707,7 @@
     },
     {
       "path": "server/worker/dsh/toolkit/project-bridge.mjs",
-      "sha256": "3d2025d30ae5c9fc16b7ff8d76ec68d0c1ab4777b0b2e049214d0bd603c7fa18",
-      "compared_with": [
-        "release-artifact",
-        "chat-worker"
-      ],
-      "matches_reference_bytes": true
+      "sha256": "775176b906ce78f437c276c772c11d6e768d61cffb7cb9d67db5eea3553953ac"
     },
     {
       "path": "server/worker/dsh/toolkit/project-failure.mjs",
@@ -2973,20 +2720,27 @@
     },
     {
       "path": "server/worker/dsh/toolkit/project-routing.mjs",
-      "sha256": "aa0b1e0e40e6e872fa075e967d1ac655dd9f5a436d42e6343aaf9cbdfbec59c5",
-      "compared_with": [
-        "chat-worker",
-        "execution-worker"
-      ],
-      "matches_reference_bytes": true
+      "sha256": "2e6c2e39599a6d3a2c94982fd63cc40591d8314c1fa5bcb86d1055ab1966a854"
     },
     {
       "path": "server/worker/dsh/toolkit/session-tools.mjs",
-      "sha256": "51c3b1300697ad8b6e7d0f3e9baec3ebd2859e4ff9768ccd3cbd4585f3a3c70c",
-      "compared_with": [
-        "chat-worker"
-      ],
-      "matches_reference_bytes": true
+      "sha256": "a1ef79beda801a9b538fc89ca07c2c6b0e37bc9d9e5d07576f6402425d55f23a"
+    },
+    {
+      "path": "server/worker/dsh/toolkit/skills/infrastructure-monitor/SKILL.md",
+      "sha256": "6c15f74c12b8b790b024d5c74bb586bdacd0ffab546efd0dfe0fc46b1b88b0b1"
+    },
+    {
+      "path": "server/worker/dsh/toolkit/skills/meeting-documents/SKILL.md",
+      "sha256": "6b33a8ec016874a8b6d0506e27f080cea1377438c45ad8fcbac38c00e6c98ad0"
+    },
+    {
+      "path": "server/worker/dsh/toolkit/skills/sales-order-approval/SKILL.md",
+      "sha256": "399e01e4c21e923ffd0eb7153ab6e1e5b833741ec8698048c40b059681b407df"
+    },
+    {
+      "path": "server/worker/dsh/toolkit/skills/sales-orders/SKILL.md",
+      "sha256": "cf329ad549d5c67dd68d85894e8016fc79acb1af86c4939dd644d150ec41972b"
     },
     {
       "path": "server/worker/dsh/workspace-pinned-overlay.mjs",
@@ -2999,21 +2753,11 @@
     },
     {
       "path": "server/worker/execution-overrides/dsh/toolkit/adapter/index.mjs",
-      "sha256": "0163ebfd6de6c3a3933a025e3071b58122611527f9bba8f7915d40ee23e14ff7",
-      "compared_with": [
-        "release-artifact",
-        "execution-worker"
-      ],
-      "matches_reference_bytes": true
+      "sha256": "3d858949692dc93be52d436e7baf4fa26446b5d8da4e1e6e79bf3967f84b2bb5"
     },
     {
       "path": "server/worker/execution-overrides/dsh/toolkit/project-bridge.mjs",
-      "sha256": "0583eca8f2cea34bc416045c326a36b322eccaf4c42be19871fdc8f5a6a41916",
-      "compared_with": [
-        "release-artifact",
-        "execution-worker"
-      ],
-      "matches_reference_bytes": true
+      "sha256": "775176b906ce78f437c276c772c11d6e768d61cffb7cb9d67db5eea3553953ac"
     },
     {
       "path": "server/worker/execution-overrides/dsh/toolkit/session-tools.mjs",
@@ -3025,11 +2769,7 @@
     },
     {
       "path": "server/worker/execution-overrides/personal-cloud/worker.mjs",
-      "sha256": "aae4ef803e3358e5202eccbe5d76a9f74192d0ebcfea7ce9cc81ed7634dc1fec",
-      "compared_with": [
-        "execution-worker"
-      ],
-      "matches_reference_bytes": true
+      "sha256": "827fa6e59128ad8a2902b67ed527cb2ebbb22a0d52ff92b2431bb0af9002adad"
     },
     {
       "path": "server/worker/harden-runtime.py",
@@ -3125,12 +2865,7 @@
     },
     {
       "path": "server/worker/personal-cloud/distributed-skills.mjs",
-      "sha256": "feff9a3f34121639e9f829ce1242cde8195bfc7da30fbd6d12b12d2ef982673c",
-      "compared_with": [
-        "chat-worker",
-        "execution-worker"
-      ],
-      "matches_reference_bytes": true
+      "sha256": "9aae697dd6e3428c227288b36284bd1da834dd60c8f2b2d31112cbea96f2260d"
     },
     {
       "path": "server/worker/personal-cloud/enterprise-model-policy.mjs",
@@ -3331,15 +3066,6 @@
     {
       "path": "server/worker/personal-cloud/native-workspace-state.mjs",
       "sha256": "8fdc1aaf571c2e28e611c971b5774053c43056f76d5469e8254ec10938a42f5e"
-    },
-    {
-      "path": "server/worker/personal-cloud/office-bridge.mjs",
-      "sha256": "6c6756ee5595f10cb6a69979a3ab35b07e9860c06a00fbf0a48c628db559a37c",
-      "compared_with": [
-        "chat-worker",
-        "execution-worker"
-      ],
-      "matches_reference_bytes": false
     },
     {
       "path": "server/worker/personal-cloud/office-kit-bridge.mjs",
@@ -3593,12 +3319,7 @@
     },
     {
       "path": "server/worker/personal-cloud/worker.mjs",
-      "sha256": "607eec9e88a9ebc7930f01fe472ea611fc3aad3e6be42843cfdefa135cfc8742",
-      "compared_with": [
-        "chat-worker"
-      ],
-      "matches_reference_bytes": true,
-      "comparison_date": "2026-12-08"
+      "sha256": "26f1da1a40270e7c10fbd1f822d7813c8d8346788ccd3e9c1575ded3f86879e7"
     },
     {
       "path": "server/worker/personal-cloud/workspace-backend.mjs",

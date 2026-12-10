@@ -151,7 +151,7 @@ class Preview:
             await self.manager('queue/cancel', {'request_id': self.queue})
 
 
-async def convert(request, args):
+async def convert(request, args, *, generation_method='officeKit/generation'):
     session = args['workspaceFileScopeId']
     actor = await cloud.actor_for(request)
     active = args.get('priority', 'foreground') == 'foreground'
@@ -162,7 +162,7 @@ async def convert(request, args):
         reader = NativeFileReader(request, actor, upstream, lease, client, path, session, LIMIT, active)
         listing = await reader.rpc('session/list', {'_request': {}})
         check(any(r.get('sessionId') == session and r.get('cwd') == '/workspace' for r in listing.get('items', []) if isinstance(r, dict)), 403)
-        generation = await reader.rpc('officeKit/generation', {})
+        generation = await reader.rpc(generation_method, {})
         source = None
         if path.startswith('/state/'):
             source = await NativeFileReader.open(request, path, session_id=session, max_bytes=LIMIT, activity=active)

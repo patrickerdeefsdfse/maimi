@@ -387,8 +387,9 @@
     if(snapshot.status==='idle_released'){void recovery.recover('user_activity');return;}
     try{await statusResponse(await original(activityURL,{credentials:'same-origin',cache:'no-store'}),true);}catch{}
   });
+  window.addEventListener('maimi:editor-sample-ready',()=>{if(mounted&&!terminal())recovery.visibility();},{once:true});
   window.addEventListener('pagehide',()=>{recovery.pause();if(pollTimer!==null)clearInterval(pollTimer);pollTimer=null;});
-  window.addEventListener('pageshow',()=>{if(mounted&&!terminal()){recovery.start();if(pollTimer===null)pollTimer=setInterval(checkStatus,30000);}});
+  window.addEventListener('pageshow',event=>{if(event.persisted&&mounted&&!terminal()){recovery.start();if(pollTimer===null)pollTimer=setInterval(checkStatus,30000);}});
   window.addEventListener('online',()=>{if(!terminal())void recovery.recover('online');});
   document.readyState==='loading'?document.addEventListener('DOMContentLoaded',mount,{once:true}):mount();
 })();

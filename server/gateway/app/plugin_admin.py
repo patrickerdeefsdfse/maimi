@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from .portal_assets import PLUGIN, asset_response, version_links
 from .badge_grants import BADGE_GRANT_QUERY, BADGE_KEY, default_badge_grant
 from .history_store import _connect
-from .builtin_skill_grants import BUNDLED, BUNDLED_GRANTS
+from .builtin_skill_grants import BUNDLED, BUNDLED_GRANTS, RETIRED_KEYS
 
 router = APIRouter()
 ASSETS = Path(__file__).with_name('plugin_admin_assets')
@@ -21,8 +21,8 @@ USER = re.compile(r'M[0-9]{8}')
 _owner = os.environ.get("MAIMI_PLUGIN_OWNER", "").strip()
 OWNER = _owner if re.fullmatch(r"M[0-9]{8}", _owner) else None
 INITIAL_MANAGERS = frozenset(configured_staff_group('MAIMI_INITIAL_PLUGIN_MANAGERS'))
-PROJECTS = {'meeting':'会议文档','heatcost':'图纸成本分析',
-            'infrastructure-monitor':'基础设施监控','service':'服务器运维','sales-orders':'销售订单识别与归档',
+PROJECTS = {'meeting':'会议文档',
+            'infrastructure-monitor':'基础设施监控','sales-orders':'销售订单识别与归档',
             'sales-order-approval':'销售订单审核'}
 VERSION = '1.0.1'
 DEFAULT_GRANTS = {**PROJECTS, **{key: BUNDLED[skill] for key, skill in BUNDLED_GRANTS.items()}}
@@ -153,7 +153,7 @@ LEFT JOIN LATERAL (
 ) history ON g.changed_at IS NULL
 WHERE (p.enabled OR (g.enabled AND r.state='withdrawn'))
   AND p.plugin_key <> 'employee-cards' AND p.runner NOT LIKE 'synthetic-%%' ORDER BY p.name,p.version""",(employee,employee))
-        rows={(r['plugin_key'],r['version']):dict(r) for r in cur.fetchall()}
+        rows={(r['plugin_key'],r['version']):dict(r) for r in cur.fetchall() if r['plugin_key'] not in RETIRED_KEYS}
         if employee:
             cur.execute("""SELECT * FROM (
                 SELECT plugin_key,version,client,status,created_at,NULL::boolean AS usable,0 AS priority
@@ -258,7 +258,7 @@ def change(body, admin=None):
         return change_in_transaction(cur,body,admin)
 
 def change_in_transaction(cur,body,admin=None,decision_at=None):
-    if body.plugin == 'employee-cards':
+    if body.plugin in RETIRED_KEYS:
         raise HTTPException(404, 'plugin_release_not_found')
     if not USER.fullmatch(body.employee) or not (1<=len(body.plugin)<=160 and 1<=len(body.version)<=80):
         raise HTTPException(422,'invalid_assignment')
@@ -305,7 +305,7 @@ def change_in_transaction(cur,body,admin=None,decision_at=None):
 @router.get('/maimi/plugins/',include_in_schema=False)
 @router.get('/maimi/plugins/assets/{name}',include_in_schema=False)
 def page(request:Request, name='index.html'):
-    types={'index.html':'text/html','app.js':'text/javascript','app.css':'text/css','entry.css':'text/css'}
+    types={'index.html':'text/html','app.js':'text/javascript','app.css':'text/css','entry.css':'text/css','workbench.css':'text/css','workbench-nav.js':'text/javascript'}
     if name not in types: raise HTTPException(404)
     if name == 'index.html':
         return Response(version_links((ASSETS / name).read_text('utf8')), media_type=types[name], headers=HEADERS)

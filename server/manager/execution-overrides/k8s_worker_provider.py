@@ -183,7 +183,7 @@ class WorkerSpec:
         require(type(self.generation) is int and 1 <= self.generation <= 2147483647, "INVALID_WORKER_SPEC")
         require(type(self.catalog_chunks) is int and 1 <= self.catalog_chunks <= 9, "INVALID_WORKER_SPEC")
         require(self.network_mode in (None, 'public', 'confidential') and (self.mode == 'worker' or self.network_mode is None), 'INVALID_NETWORK_MODE')
-        require(self.mode in ("worker", "card", "files") and type(self.empty_storage) is bool, "INVALID_WORKER_SPEC")
+        require(self.mode in ("worker", "files") and type(self.empty_storage) is bool, "INVALID_WORKER_SPEC")
         require(self.mode == "worker" or not self.empty_storage, "MAINTENANCE_REQUIRES_ADMITTED_STORAGE")
         require(self.resource_class in ('legacy',*PROFILES),'INVALID_RESOURCE_CLASS')
         require(not self.node_name or re.fullmatch(r'[a-z0-9][a-z0-9.-]{0,252}',self.node_name),'INVALID_NODE_NAME')
@@ -390,7 +390,7 @@ class KubernetesWorkerProvider:
     def admitted_image(self, spec):
         require(isinstance(spec, WorkerSpec), "INVALID_WORKER_SPEC")
         cfg = self.config
-        image = cfg.image if spec.mode == "worker" else cfg.image_admission.card_image if spec.mode == "card" else cfg.image_admission.files_image
+        image = cfg.image if spec.mode == "worker" else cfg.image_admission.files_image
         require(isinstance(image, str) and re.fullmatch(IMAGE_PATTERN, image), "IMAGE_ADMISSION_REFUSED")
         return image
 
@@ -436,9 +436,9 @@ class KubernetesWorkerProvider:
             names += ["CLOUD_MODEL_LEASE", "CLOUD_MODEL_CATALOG_COUNT"]
             names += ["CLOUD_MODEL_CATALOG_" + str(i) for i in range(spec.catalog_chunks)]
         else:
-            env.append({"name": "CLOUD_MAINTENANCE", "value": "card-retention-v1" if spec.mode=='card' else 'source-retention-v1'})
+            env.append({"name": "CLOUD_MAINTENANCE", "value": 'source-retention-v1'})
         env += [{"name": name, "valueFrom": {"secretKeyRef": {"name": spec.secret_name, "key": name, "optional": False}}} for name in names]
-        volume_names = ("state", "files") if spec.mode == "worker" else ("state",) if spec.mode=='card' else ('files',)
+        volume_names = ("state", "files") if spec.mode == "worker" else ('files',)
         mounts = [{"name": x, "mountPath": "/state" if x == "state" else "/workspace"} for x in volume_names]
         mounts.append({"name": "tmp", "mountPath": "/tmp"})
         volumes = [{"name": x, "persistentVolumeClaim": {"claimName": self.state_claim_name(spec) if x=="state" else "mmw-" + spec.owner + "-files"}} for x in volume_names]
@@ -464,8 +464,8 @@ class KubernetesWorkerProvider:
                 {"matchFields": [{"key": "metadata.name", "operator": "In", "values": [cfg.worker_node]}]}]}}},
             "securityContext": {"runAsNonRoot": True, "runAsUser": 1000, "runAsGroup": 1000, "fsGroup": 1000, "fsGroupChangePolicy": "OnRootMismatch",
                                 "seccompProfile": {"type": "RuntimeDefault"}},
-            "containers": [{"name": "worker", "image": image, "imagePullPolicy": "IfNotPresent", "workingDir": "/state" if spec.mode == "card" else "/workspace",
-                "command": ["node", "/opt/personal-cloud/"+('execution-agent.mjs' if cfg.execution_pool and cfg.pool_role=='execution' else 'worker.mjs')] if spec.mode == "worker" else ["python3", "-I", "-B", "/opt/personal-cloud/"+('card_retention_server.py' if spec.mode=='card' else 'source_retention_server.py')],
+            "containers": [{"name": "worker", "image": image, "imagePullPolicy": "IfNotPresent", "workingDir": "/workspace",
+                "command": ["node", "/opt/personal-cloud/"+('execution-agent.mjs' if cfg.execution_pool and cfg.pool_role=='execution' else 'worker.mjs')] if spec.mode == "worker" else ["python3", "-I", "-B", "/opt/personal-cloud/source_retention_server.py"],
                 "ports": [{"name": "worker", "containerPort": 3084}], "env": env, "volumeMounts": mounts,
                 "resources": {"requests": resources, "limits": resources},
                 "securityContext": {"readOnlyRootFilesystem": True, "allowPrivilegeEscalation": False,

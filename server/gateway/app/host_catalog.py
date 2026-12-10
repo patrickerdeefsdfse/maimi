@@ -6,6 +6,8 @@ it does not fetch a catalog, authorize models, or create a Host.
 import json
 import re
 
+from .model_capabilities import model_metadata
+
 
 MAX_MODELS = 1000
 MAX_CATALOG_BYTES = 524288
@@ -40,7 +42,9 @@ fields are rejected instead of silently being discarded or sent to a worker.
         _need(type(item) is dict)
         allowed = {'id', 'name', 'inputModalities'}
         if public:
-            allowed |= {'object', 'owned_by'}
+            # The worker bootstrap accepts its existing bounded schema. Verify
+            # desktop-only metadata before removing it at this boundary.
+            allowed |= {'object', 'owned_by', *model_metadata(item)}
             _need(item.get('object') == 'model' and item.get('owned_by') == 'megmeet')
         _need(set(item) <= allowed)
         ident = item.get('id')

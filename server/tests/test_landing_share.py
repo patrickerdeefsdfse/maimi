@@ -7,6 +7,7 @@ import sys
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'gateway'))
+from starlette.requests import Request
 from app import cosmos_assets
 
 with patch.object(cosmos_assets, 'load_assets', return_value={}):
@@ -20,7 +21,7 @@ class DownloadLinks(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         link = dict(attrs)
-        if tag == 'a' and link.get('class') == 'mm-choice':
+        if tag == 'a' and link.get('class') == 'primary':
             self.links.append(link)
 
 
@@ -29,12 +30,12 @@ class WindowsDownload(unittest.TestCase):
     share = 'https://alidocs.dingtalk.com/share/test-only?x=one&y=two'
 
     def render(self, version, url):
-        config = dict(MAIMI_WINDOWS_DOWNLOAD_SHARE_VERSION=version, MAIMI_WINDOWS_DOWNLOAD_SHARE_URL=url)
+        config = dict(MAIMI_DEPLOYMENT_MODE='production-ha', MAIMI_WINDOWS_INSTALLER_SHARE_URL='', MAIMI_WINDOWS_DOWNLOAD_SHARE_VERSION=version, MAIMI_WINDOWS_DOWNLOAD_SHARE_URL=url)
         with patch.dict(os.environ, config), patch.object(landing, 'current_release', return_value=(self.version, 'Maimi.exe', 128)):
-            html = landing.render_home()
+            html = landing.download(Request({'type':'http','method':'GET'})).body.decode()
         links = DownloadLinks()
         links.feed(html)
-        return links.links[1], html
+        return links.links[0], html
 
     def test_internal_fallback(self):
         for version, url in [
@@ -60,13 +61,13 @@ class WindowsDownload(unittest.TestCase):
         self.assertNotIn('download', link)
 
     def test_standing_company_file_is_independent_of_update_feed(self):
-        with patch.dict(os.environ, {'MAIMI_WINDOWS_INSTALLER_SHARE_URL': self.share}), patch.object(landing, 'current_release') as feed:
-            html = landing.render_home()
+        with patch.dict(os.environ, {'MAIMI_DEPLOYMENT_MODE':'production-ha','MAIMI_WINDOWS_INSTALLER_SHARE_URL': self.share,'MAIMI_WINDOWS_DOWNLOAD_SHARE_VERSION':''}), patch.object(landing, 'current_release') as feed:
+            html = landing.download(Request({'type':'http','method':'GET'})).body.decode()
         feed.assert_not_called()
         links = DownloadLinks()
         links.feed(html)
-        self.assertEqual(links.links[1]['href'], self.share)
-        self.assertIn('钉钉网盘 · Windows x64', html)
+        self.assertEqual(links.links[0]['href'], self.share)
+        self.assertIn('Windows x64 · 钉钉网盘', html)
 
 
 if __name__ == '__main__':

@@ -1,0 +1,39 @@
+{
+  "apiVersion": "v1",
+  "kind": "Service",
+  "metadata": {
+    "labels": {
+      "app.kubernetes.io/part-of": "maimi",
+      "maimi.megmeet.com/environment": "production"
+    },
+    "name": "gateway-entry",
+    "namespace": "maimi-production"
+  },
+  "spec": {
+    "clusterIP": "10.0.0.10",
+    "clusterIPs": [
+      "10.0.0.10"
+    ],
+    "externalTrafficPolicy": "Local",
+    "internalTrafficPolicy": "Local",
+    "ipFamilies": [
+      "IPv4"
+    ],
+    "ipFamilyPolicy": "SingleStack",
+    "ports": [
+      {
+        "name": "http",
+        "nodePort": 30080,
+        "port": 8080,
+        "protocol": "TCP",
+        "targetPort": 8080
+      }
+    ],
+    "selector": {
+      "maimi.megmeet.com/component": "gateway",
+      "maimi.megmeet.com/environment": "production"
+    },
+    "sessionAffinity": "None",
+    "type": "NodePort"
+  }
+}

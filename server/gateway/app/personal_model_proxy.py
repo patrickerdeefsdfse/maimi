@@ -25,6 +25,7 @@ import zlib
 
 import httpx
 from . import personal_cloud_transport
+from .model_capabilities import model_metadata
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
@@ -45,6 +46,11 @@ class PersonalModel:
     code: str
     name: str
     input_modalities: tuple[str, ...] | None = None
+    metadata: tuple = ()
+
+    def stored(self):
+        return {"model_code": self.code, "model_name": self.name, **dict(self.metadata),
+                **({"inputModalities": list(self.input_modalities)} if self.input_modalities is not None else {})}
 
 
 @dataclass(frozen=True)
@@ -162,7 +168,7 @@ def _catalog(value: object) -> tuple[PersonalModel, ...]:
                     or len(set(raw)) != len(raw) or "text" not in raw):
                 raise ValueError("invalid model modalities")
             modalities = tuple(v for v in ("text", "image") if v in raw)
-        result.append(PersonalModel(item["model_code"], item["model_name"], modalities))
+        result.append(PersonalModel(item["model_code"], item["model_name"], modalities, tuple(model_metadata(item).items())))
     return tuple(result)
 
 
@@ -198,7 +204,9 @@ def _tokenkey_catalog(rows: object) -> tuple[PersonalModel, ...]:
                             and (capabilities is None or m in capabilities))
             capabilities = allowed
         if code not in blocked_codes:
-            models[code] = PersonalModel(code, previous.name if previous else name, capabilities)
+            metadata = dict(previous.metadata) if previous else {}
+            metadata.update(model_metadata(row))
+            models[code] = PersonalModel(code, previous.name if previous else name, capabilities, tuple(metadata.items()))
     if skipped or blocked_codes:
         log.warning("TOKENKEY_CATALOG_FILTERED invalid_rows=%d unusable_codes=%d",
                     skipped, len(blocked_codes))
@@ -540,7 +548,7 @@ class PersonalModelBroker:
         models = self.catalog(credential)
         data = []
         for model in models:
-            item = {"id": model.code, "name": model.name, "object": "model", "owned_by": "megmeet"}
+            item = {"id": model.code, "name": model.name, "object": "model", "owned_by": "megmeet", **dict(model.metadata)}
             modalities = model.input_modalities
             if (modalities != ("text",)
                     and self.vision_state.result(self._vision_key(actor, credential, model.code)) is True):
@@ -664,7 +672,7 @@ class PersonalModelBroker:
         image_input = web and _includes_image(body["messages"])
         if image_input and selected.input_modalities == ("text",):
             raise IAMFailure(422, "personal_model_image_not_supported")
-        timeout = httpx.Timeout(120, connect=10)
+        timeout = httpx.Timeout(120, connect=10, read=300)
         if self.transport is None:
             client = personal_cloud_transport.client("model", timeout)
         else:

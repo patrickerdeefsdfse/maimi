@@ -1,0 +1,4 @@
+{
+  "maimi-production-execution/ConfigMap/kube-root-ca.crt": "Kubernetes root CA publisher",
+  "maimi-production/ConfigMap/kube-root-ca.crt": "Kubernetes root CA publisher"
+}

@@ -97,9 +97,7 @@ async def save_credential(store, account, credential, epoch, *, only_if_absent=F
     validate_credential(credential, account)
     value = {'purpose':'tokenkey-account-cache-r41','account':account,
         'revocation_version':epoch,'api_key':credential.api_key,
-        'models':[{'model_code':m.code,'model_name':m.name,
-                   **({'inputModalities':list(m.input_modalities)} if m.input_modalities is not None else {})}
-                  for m in credential.models]}
+        'models':[m.stored() for m in credential.models]}
     encrypted = iam._token_cipher().encrypt(json.dumps(value,separators=(',',':')).encode()).decode('ascii')
     if len(encrypted) > iam.MAX_PERSONAL_CIPHERTEXT:
         raise iam.IAMFailure(503, 'personal_key_cache_invalid')

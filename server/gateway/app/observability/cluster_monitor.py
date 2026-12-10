@@ -166,16 +166,22 @@ async def report():
     return view
 
 
-def install(app, environ=None):
-    env = os.environ if environ is None else environ
+def monitor_readers(env):
     if env.get('MAIMI_CLUSTER_MONITOR_ENABLED') != 'true':
-        return
+        return frozenset()
     allowed = DEVELOPERS
     if 'MAIMI_MONITOR_READ_USERS' in env:
         requested = frozenset(x.strip() for x in env['MAIMI_MONITOR_READ_USERS'].split(',') if x.strip())
         if not requested <= allowed:
             raise ValueError('monitor_authorization_invalid')
         allowed = requested
+    return allowed
+
+def install(app, environ=None):
+    env = os.environ if environ is None else environ
+    if env.get('MAIMI_CLUSTER_MONITOR_ENABLED') != 'true':
+        return
+    allowed = monitor_readers(env)
     router = APIRouter()
     requests = defaultdict(deque)
     snapshot_lock = asyncio.Lock()

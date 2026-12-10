@@ -1,0 +1,77 @@
+{
+  "apiVersion": "networking.k8s.io/v1",
+  "kind": "NetworkPolicy",
+  "metadata": {
+    "name": "ordinary-worker-services",
+    "namespace": "maimi-production-execution"
+  },
+  "spec": {
+    "egress": [
+      {
+        "ports": [
+          {
+            "port": 53,
+            "protocol": "UDP"
+          },
+          {
+            "port": 53,
+            "protocol": "TCP"
+          }
+        ],
+        "to": [
+          {
+            "namespaceSelector": {
+              "matchLabels": {
+                "kubernetes.io/metadata.name": "kube-system"
+              }
+            },
+            "podSelector": {
+              "matchLabels": {
+                "k8s-app": "kube-dns"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "ports": [
+          {
+            "port": 8080,
+            "protocol": "TCP"
+          }
+        ],
+        "to": [
+          {
+            "namespaceSelector": {
+              "matchLabels": {
+                "kubernetes.io/metadata.name": "maimi-production"
+              }
+            },
+            "podSelector": {
+              "matchLabels": {
+                "maimi.megmeet.com/component": "gateway"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "podSelector": {
+      "matchExpressions": [
+        {
+          "key": "site-value",
+          "operator": "NotIn",
+          "values": [
+            "confidential"
+          ]
+        }
+      ],
+      "matchLabels": {
+        "maimi.megmeet.com/instance": "maimi-prod-execution-v1"
+      }
+    },
+    "policyTypes": [
+      "Egress"
+    ]
+  }
+}

@@ -22,7 +22,6 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
-import card_retention_manager
 
 OWNER=re.compile(r'^[a-f0-9]{32}$')
 LABEL='com.megmeet.personal-cloud.manager'
@@ -48,9 +47,6 @@ CANARY_OVERLAY_DIR=os.getenv('PERSONAL_CLOUD_CANARY_OVERLAY_DIR','')
 CANARY_RUNTIME='0.1.7-rc.2'
 REVIEWED_RUNTIME='0.2.0-rc.2'
 NATIVE021_RUNTIME='0.2.1-rc.2'
-CARD_LIFECYCLE_IMAGE=os.getenv('PERSONAL_CLOUD_CARD_LIFECYCLE_IMAGE','')
-if CARD_LIFECYCLE_IMAGE and not re.fullmatch(r'sha256:[a-f0-9]{64}',CARD_LIFECYCLE_IMAGE):
-    raise RuntimeError('invalid card lifecycle image pin')
 NATIVE021_ACTIVATION_PATH='/opt/personal-cloud/runtime-r65/activation.json'
 NATIVE021_RECEIPTS_PATH='/opt/personal-cloud/runtime-r65/owners'
 NATIVE021_RECEIPTS_DIR=os.getenv('PERSONAL_CLOUD_RUNTIME_OWNER_RECEIPTS_DIR','')
@@ -95,7 +91,6 @@ WORKFLOW_OVERLAY_MOUNTS=(
     ('native-scoped-credentials.mjs', '/opt/personal-cloud/native-scoped-credentials.mjs'),
     ('native-task-context.mjs', '/opt/personal-cloud/native-task-context.mjs'),
     ('task-tickets.mjs', '/opt/personal-cloud/task-tickets.mjs'),
-    ('office-bridge.mjs', '/opt/personal-cloud/office-bridge.mjs'),
     ('web-bridge.mjs', '/opt/personal-cloud/web-bridge.mjs'),
     ('web-control-plugin.mjs', '/opt/personal-cloud/web-control-plugin.mjs'),
     ('native-search-connection.mjs', '/opt/personal-cloud/native-search-connection.mjs'),
@@ -105,13 +100,9 @@ WORKFLOW_OVERLAY_MOUNTS=(
     ('search-host.mjs', '/opt/personal-cloud/search-host.mjs'),
     ('search-loopback.mjs', '/opt/personal-cloud/search-loopback.mjs'),
     ('search-permits.mjs', '/opt/personal-cloud/search-permits.mjs'),
-    ('office-adapter-adapter.mjs', '/opt/dsh/office-adapter/adapter.mjs'),
-    ('office-adapter-index.mjs', '/opt/dsh/office-adapter/index.mjs'),
-    ('office-adapter-transport.mjs', '/opt/dsh/office-adapter/transport.mjs'),
     ('toolkit-adapter-index.mjs', '/opt/dsh/toolkit/adapter/index.mjs'),
     ('project-bridge.mjs', '/opt/dsh/toolkit/project-bridge.mjs'),
     ('project-routing.mjs', '/opt/dsh/toolkit/project-routing.mjs'),
-    ('drawing-extraction.mjs', '/opt/dsh/toolkit/drawing-extraction.mjs'),
     ('cloud-brand-client.js', '/opt/dsh/node_modules/@deepseek-ai/dsh-client-ui-brand-official/lib/client.js'),
 )
 HOST_MEMORY_BYTES=1536*1024*1024
@@ -1035,7 +1026,7 @@ async def heartbeat(owner:str,body:HeartbeatBody,request:Request):
 
 class StorageBody(BaseModel):
     model_config=ConfigDict(extra='forbid')
-    action:Literal['inventory','trash','quarantine','restore','purge','wipe-workspace','delete-session','archived-sessions','migration-check','migration-apply','migration-rollback','expire-card-files']
+    action:Literal['inventory','trash','quarantine','restore','purge','wipe-workspace','delete-session','archived-sessions','migration-check','migration-apply','migration-rollback']
     refs:list[dict]|None=Field(default=None,max_length=64)
     sessionId:str|None=Field(default=None,max_length=200)
     digest:str|None=Field(default=None,pattern=r'^[a-f0-9]{64}$')
@@ -1081,10 +1072,6 @@ async def storage(owner:str,body:StorageBody,request:Request):
     auth(request);name=owner_key(owner);volume_name=name+'-state'
     require_runtime_activation()
     if RESTORE_BINDINGS_FILE:raise HTTPException(503,'personal_cloud_restore_maintenance_pending')
-    if body.action=='expire-card-files':
-        if any(value is not None for key,value in body.model_dump().items() if key not in ('action','refs')):
-            raise HTTPException(400,'card_cleanup_arguments')
-        return await card_retention_manager.expire(sys.modules[__name__],owner,body.refs)
     if body.refs is not None:raise HTTPException(400,'personal_cloud_storage_arguments')
     if WORKER_RUNTIME==NATIVE021_RUNTIME:raise HTTPException(503,'personal_cloud_native021_maintenance_unreviewed')
     if body.action=='delete-session' and (not re.fullmatch(r'[A-Za-z0-9_-]{1,200}',body.sessionId or '')
