@@ -72,6 +72,10 @@
   "desktop_build_target": {
     "version": "0.15.14",
     "dsh": "0.2.3-alpha.4",
-    "distribution": "independent of this source snapshot"
+    "distribution": "independent of this source snapshot",
+    "windows_x64_bytes": 323060377,
+    "windows_x64_sha256": "cee386aeff1601e2714bfc6204479183a0bceeab88a828279d295feb0b16bc49",
+    "authenticode": "unsigned",
+    "stable_feed_observed_version": "0.15.10"
   }
 }

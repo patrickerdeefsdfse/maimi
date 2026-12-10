@@ -31,7 +31,10 @@ export async function startNativeCompanyHost({ runtimeRoot, profileRoot, modelBa
     {id:'session-log-deepseek',config:{enabled:false,maxBytes:8*1024*1024}},
     {id:'session-telemetry-otel',config:{mode:'DISABLED'}},
     {id:'desktop-product-telemetry',disabled:true},{id:'product-analytics',disabled:true},
-    {id:'llm-pi-ai',config:{providers:{'maimi-company':{displayName:'麦米公司模型',api:'openai-completions',baseURL:modelBase,apiKeyEnv:'MAIMI_LOCAL_MODEL_TOKEN',retryPolicy:{mode:'normal',maxRetries:0},models:models.map(nativeModelDescription)}}}},
+    {insert:[{id:'maimi-company-llm',name:'@deepseek-ai/dsh-llm-pi-ai/provider',config:{
+      provider:'maimi-company',displayName:'麦米公司模型',api:'openai-completions',baseURL:modelBase,
+      apiKeyEnv:'MAIMI_LOCAL_MODEL_TOKEN',retryPolicy:{mode:'normal',maxRetries:0},models:models.map(nativeModelDescription),
+    }}]},
     {id:'agent-default-model',config:{provider:'maimi-company',model:modelId}},
     ...(managedPlugins?managedPluginProfile({surface:'desktop',runtimeRoot,pluginRoot:managedPluginRoot,workspaceRoot:profileRoot}):[]),
   ];

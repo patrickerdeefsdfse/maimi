@@ -284,7 +284,7 @@
     },
     {
       "path": "desktop/README.md",
-      "sha256": "501ed1073f43e185aadbcf5536afe72ba10f75d871fce454e335fd079bca0c58"
+      "sha256": "d2f1fba4f264fd7890959740975b75abd59fbdffa30ed7fc356bf23fc243ac5b"
     },
     {
       "path": "desktop/deps/alpha4-windows.json",
@@ -343,6 +343,10 @@
       "sha256": "108c02ac46a095a518c0983694e362a1a8ebd38c0eea02dbd4c40c7d4b3fd7e8"
     },
     {
+      "path": "desktop/scripts/verify-native-profile.mjs",
+      "sha256": "e378527d789b45b73923a8cb9c4f5bef1855a9da80f67b1921559695c7a5acf9"
+    },
+    {
       "path": "desktop/shell/maimi/company-desktop-session.mjs",
       "sha256": "8e52eb7a96a315406bf0347d246ce9422e9a1d6baa6852e8c3ab2738261c953a"
     },
@@ -376,7 +380,7 @@
     },
     {
       "path": "desktop/shell/maimi/native-company-host.mjs",
-      "sha256": "29c19c0a46bc9f343bbd812fd10642418e70c65a8ba1ac67415ef87575582270"
+      "sha256": "69dfff9e86fc0814e03c6f2e0ab7a0fdf283158c97f7b76cf1ce3aa648641f78"
     },
     {
       "path": "desktop/shell/maimi/profile-state.mjs",
@@ -413,6 +417,10 @@
     {
       "path": "docs/2026-12-09-runtime-verification.md",
       "sha256": "747a4bfed286d72de27c8d33fd6ae64653752e7b656ddaec6117a529d177bfdd"
+    },
+    {
+      "path": "docs/2026-12-10-desktop-verification.md",
+      "sha256": "359fc98851b0b98651c1a985b63139eb081aa6b6dce53dcadc495fa131c92af3"
     },
     {
       "path": "docs/2026-12-10-order-office-verification.md",
@@ -2159,7 +2167,7 @@
     },
     {
       "path": "server/release.json",
-      "sha256": "c29ab2a08cb27ed843a07aac3ee8f1d5d0d8fbf8746adf9a48e7b5284030a7f7"
+      "sha256": "6ceb7a69b97f12cdf2ed52082aac0d22392bc3db39d327aa0b50059937a9e377"
     },
     {
       "path": "server/storage/nfs_owner_provisioner.py",

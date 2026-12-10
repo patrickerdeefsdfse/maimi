@@ -16,3 +16,5 @@
 6. 运行 `node scripts/build_installer.mjs`。安装包与 blockmap 写入 `MAIMI_WORK/windows/release`。运行 `node --test tests/*.test.mjs` 检查公司更新源、模型目录和用户配置保留。发布前应对最终安装包实际校验，使用新 Windows 用户目录检查安装路径、首次登录及插件授权。
 
 安装器允许用户选择安装目录。员工已有插件和账户配置保存在独立用户目录。桌面更新受企业网关的 `/maimi/updates/windows/` 约束，门户手动下载使用管理员发布的分享链接。安装包构建、企业代码签名、更新源切换和钉盘发布各有独立回执。
+
+安装后，可用随包的 Node 运行 `scripts/verify-native-profile.mjs`，唯一参数为安装目录下的 `resources` 目录。脚本在当前 Windows 用户的临时目录启动独立配置，检查个人模型与公司模型是否同时可见、会话是否写入 SQLite，以及原生全文检索能否命中刚写入的消息。
