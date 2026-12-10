@@ -52,6 +52,8 @@ function accessError(response) {
   ++listRevision;
   authorized = false;
   canManageRoles = false;
+  ++roleListRequest;
+  el('role-list').replaceChildren();
   resetRole();
   resetJobs();
   targetEmployees = [];
@@ -338,7 +340,7 @@ function openLocation(initial = false) {
   ++viewRevision;
   ++generation;
   ++listRevision;
-  if (panel === 'roles') resetRole();
+  if (panel === 'roles') { resetRole(); ++roleListRequest; el('role-list').replaceChildren(); }
   panel = name;
   el('sections').hidden = !authorized;
   for (const item of panelLinks) {
@@ -346,7 +348,7 @@ function openLocation(initial = false) {
     if (item === link) item.setAttribute('aria-current','page');
     else item.removeAttribute('aria-current');
   }
-  el('page-title').textContent = authorized ? '企业插件管理' : '企业插件目录';
+  el('page-title').textContent = authorized ? (document.body.dataset.tab === 'skills' ? '技能与权限' : '企业插件管理') : '企业插件目录';
   document.title = el('page-title').textContent + ' · 麦米办公助手';
   el('retry-load').hidden = true;
   if (el('confirm-change').open) el('confirm-change').close('cancel');
@@ -357,6 +359,7 @@ function openLocation(initial = false) {
     return;
   }
   statusText.textContent = '';
+  if (name === 'roles') void loadRoleList(true);
   if (name === 'releases') loadVersions();
   if (name === 'activity') loadEvents();
 }
@@ -369,6 +372,47 @@ function resetRole() {
   el('role-status').textContent = '';
 }
 const roleNames = {owner:'最高管理员', manager:'插件管理员', reader:'普通员工'};
+let roleListRequest = 0, rolePages = [''], roleNext = null;
+async function loadRoleList(first = false) {
+  if (!canManageRoles || panel !== 'roles') return;
+  if (first) rolePages = [''];
+  const serial = ++roleListRequest;
+  const cursor = rolePages.at(-1);
+  roleNext = null;
+  el('role-list-prev').disabled = el('role-list-next').disabled = true;
+  el('role-list-note').textContent = '正在读取…';
+  el('role-list').replaceChildren();
+  try {
+    const data = await request(API + '/roles?limit=25&after=' + encodeURIComponent(cursor));
+    if (serial !== roleListRequest || !canManageRoles || panel !== 'roles') return;
+    const fragment = document.createDocumentFragment();
+    for (const item of data.items) {
+      const tr = node('tr');
+      tr.append(node('td',item.employee),node('td',roleNames[item.role]),
+        node('td',({owner:'系统指定',initial:'初始授权',assigned:'管理员授予'})[item.source]));
+      const action = node('td');
+      if (item.role === 'owner') action.textContent = '固定角色';
+      else action.append(actionButton('管理', () => {
+        el('role-number').value = item.employee;
+        el('role-search').requestSubmit();
+        el('role-search').scrollIntoView({block:'nearest'});
+      }));
+      tr.append(action); fragment.append(tr);
+    }
+    el('role-list').replaceChildren(fragment); roleNext = data.next_after;
+    el('role-list-note').textContent = '第 ' + rolePages.length + ' 页 · ' + data.items.length + ' 位管理员';
+  } catch {
+    if (serial === roleListRequest) el('role-list-note').textContent = '暂时无法读取名单，请刷新。';
+  } finally {
+    if (serial === roleListRequest) {
+      el('role-list-prev').disabled = rolePages.length === 1; el('role-list-next').disabled = !roleNext;
+    }
+  }
+}
+el('role-list-refresh').addEventListener('click',()=>loadRoleList(true));
+el('role-list-next').addEventListener('click',()=>{if (roleNext) {rolePages.push(roleNext); void loadRoleList();}});
+el('role-list-prev').addEventListener('click',()=>{if (rolePages.length>1) {rolePages.pop(); void loadRoleList();}});
+
 function displayRole(data) {
   if (!Object.hasOwn(roleNames,data.role) || !Number.isSafeInteger(data.revision)) throw Error();
   roleResult = data;
@@ -412,6 +456,7 @@ el('role-save').addEventListener('click', async () => {
   el('role-confirm').hidden = true;
   try {
     const row = await request(API + '/roles', {employee:target.employee, enabled:target.role==='reader', expected_revision:target.revision});
+    if (canManageRoles && panel === 'roles') void loadRoleList(true);
     if (serial !== roleRequest || !canManageRoles) return;
     if (row.employee !== target.employee) throw Error();
     displayRole(row);

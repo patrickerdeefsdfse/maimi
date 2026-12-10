@@ -342,6 +342,7 @@ async def managed_download(request, reader):
         await reader.close()
 
 
+@router.head('/maimi/web/files.js', include_in_schema=False)
 @router.get('/maimi/web/files.js')
 async def files_script(request: Request):
     from .web_login_entry import program_response

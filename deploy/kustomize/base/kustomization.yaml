@@ -3,7 +3,7 @@
   "kind": "Kustomization",
   "resources": [
     "maimi-production-execution/ConfigMap/maimi-native-execution-5372bd788d05a63e.json",
-    "maimi-production-execution/ConfigMap/maimi-native-execution-cbeb3f5d24c77313.json",
+    "maimi-production-execution/ConfigMap/maimi-native-execution-756d700b746064be.json",
     "maimi-production-execution/ConfigMap/maimi-production-db-ca.json",
     "maimi-production-execution/Deployment/execution-manager.json",
     "maimi-production-execution/NetworkPolicy/manager-r96.json",
@@ -15,7 +15,7 @@
     "maimi-production-execution/Service/gateway.json",
     "maimi-production/ConfigMap/maimi-ebstest-validation-09b607ff5f1a.json",
     "maimi-production/ConfigMap/maimi-native-chat-1d6caf2ee9e5f89f.json",
-    "maimi-production/ConfigMap/maimi-native-chat-5600b3aaa42abeb8.json",
+    "maimi-production/ConfigMap/maimi-native-chat-9a0f56b47010013f.json",
     "maimi-production/ConfigMap/maimi-office-maintenance.json",
     "maimi-production/ConfigMap/maimi-production-db-ca.json",
     "maimi-production/Deployment/gateway.json",

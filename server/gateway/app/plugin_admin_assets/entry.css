@@ -224,3 +224,14 @@ html[data-maimi-dragging] [data-composer-seat]{outline:3px dashed #376e9f;outlin
 .mm-history{width:100%;padding:4px 10px;color:var(--dsw-alias-label-secondary,#4b6275);font-size:13px}.mm-history summary{cursor:pointer;padding:4px 0}.mm-history input{width:100%;margin:6px 0;padding:7px 9px;border:1px solid var(--dsw-alias-border-l2,#cbd7e1);border-radius:5px;background:var(--dsw-alias-bg-base,#fff);color:inherit}
 .mm-history-rows{max-height:34vh;overflow:auto}.mm-history-rows strong,.mm-history-rows small{display:block;font-size:11px;margin-top:6px}.mm-history-rows button{display:block;background:transparent;border:0;padding:5px 2px;text-align:left;width:100%;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;color:inherit;cursor:pointer}
 @media(min-width:1200px){html[data-maimi-web] :has(> [data-megmeet-sales-editor]){--dsh-composer-card-max-width:min(94vw,1440px)}}
+
+html[data-maimi-web] .mm-footer-action { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 32px; padding: 5px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-alias-label-secondary,#52665a); text-decoration: none; font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer }
+html[data-maimi-web] .mm-footer-action > span { width: 16px; text-align: center; flex: 0 0 16px; font-size: 16px }
+html[data-maimi-web] .mm-footer-action:hover { background: var(--dsw-alias-bg-hover,rgba(118,140,122,.12)) }
+html[data-maimi-web] .mm-footer-action:focus-visible { outline: 2px solid #35718e; outline-offset: -2px }
+html[data-maimi-web] :is(.markdown-body,.ds-markdown) :is(p,li) { line-height: 1.68; overflow-wrap: anywhere }
+html[data-maimi-web] :is(.markdown-body,.ds-markdown) pre { overflow-x: auto; border: 1px solid var(--dsw-alias-border-l2,#d0ddd2); border-radius: 8px }
+html[data-maimi-web] :is(.markdown-body,.ds-markdown) td,
+html[data-maimi-web] [data-megmeet-sales-editor] :is(td,th,input) { font-variant-numeric: tabular-nums }
+html[data-maimi-web] [data-megmeet-sales-editor] [aria-label="订单明细表"] { max-width: 100%; overscroll-behavior-x: contain }
+html[data-maimi-web] [data-megmeet-sales-editor] th { white-space: nowrap }

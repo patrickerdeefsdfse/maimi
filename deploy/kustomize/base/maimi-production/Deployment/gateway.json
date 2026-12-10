@@ -405,6 +405,14 @@
               {
                 "name": "MAIMI_PORTAL_ASSETS",
                 "value": "site-value"
+              },
+              {
+                "name": "MAIMI_GATEWAY_BUILD",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_DSH_BASELINE",
+                "value": "site-value"
               }
             ],
             "envFrom": [
@@ -414,7 +422,7 @@
                 }
               }
             ],
-            "image": "docker.io/library/maimi-secured-gateway@sha256:9d63954a7797760f3bf2db023e7390a45be66276387c6472e4a1fb019367a20d",
+            "image": "docker.io/library/maimi-secured-gateway@sha256:301531a8d2d4ca0f6d5fd233c40d724143c3ce6e91ad8700ad19260234df17a3",
             "imagePullPolicy": "Never",
             "livenessProbe": {
               "failureThreshold": 6,
@@ -546,9 +554,9 @@
               },
               {
                 "mountPath": "/app/app/iam_oauth.py",
-                "name": "round5-gateway-site",
+                "name": "round6-gateway-site",
                 "readOnly": true,
-                "subPath": "site-002"
+                "subPath": "site-0"
               },
               {
                 "mountPath": "/app/app/maintenance_metrics.py",
@@ -582,9 +590,9 @@
               },
               {
                 "mountPath": "/app/app/personal_cloud_web.py",
-                "name": "round5-gateway-site",
+                "name": "round6-gateway-site",
                 "readOnly": true,
-                "subPath": "site-008"
+                "subPath": "site-1"
               },
               {
                 "mountPath": "/app/app/personal_model_proxy.py",
@@ -594,9 +602,9 @@
               },
               {
                 "mountPath": "/app/app/plugin_admin.py",
-                "name": "round5-gateway-site",
+                "name": "round6-gateway-site",
                 "readOnly": true,
-                "subPath": "site-010"
+                "subPath": "site-2"
               },
               {
                 "mountPath": "/app/app/project_platform.py",
@@ -878,6 +886,13 @@
             "secret": {
               "defaultMode": 292,
               "secretName": "maimi-gateway-site-8a56e3ccf5d814f8"
+            }
+          },
+          {
+            "name": "round6-gateway-site",
+            "secret": {
+              "defaultMode": 292,
+              "secretName": "maimi-gateway-code-e8cf28b91b91d4"
             }
           }
         ]

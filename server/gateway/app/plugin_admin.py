@@ -7,9 +7,10 @@ import os
 import re
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import Response
+from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from . import admin_role_directory
 from .portal_assets import PLUGIN, asset_response, version_links
 from .badge_grants import BADGE_GRANT_QUERY, BADGE_KEY, default_badge_grant
 from .history_store import _connect
@@ -66,16 +67,12 @@ def employee_identity(request):
     return user['user_no']
 
 def role_in_transaction(cur, employee):
-    if OWNER is not None and employee == OWNER:
-        return {'employee':employee,'role':'owner','revision':0}
-    cur.execute("""SELECT id,status FROM platform.plugin_release_events
-        WHERE employee=%s AND actor=%s AND action='plugin_admin_role' AND plugin_key='role:plugin-admin'
-          AND version='*' AND client IS NULL ORDER BY id DESC LIMIT 1""", (employee,OWNER))
-    event = cur.fetchone()
-    if event and event['status'] not in ('granted','revoked'):
-        raise HTTPException(503,'plugin_admin_role_unavailable')
-    granted = event['status'] == 'granted' if event else employee in INITIAL_MANAGERS
-    return {'employee':employee,'role':'manager' if granted else 'reader','revision':event['id'] if event else 0}
+    event = None
+    if employee != OWNER:
+        cur.execute("SELECT id,status FROM platform.plugin_release_events WHERE employee=%s AND "
+                    + admin_role_directory.EVENT_SCOPE + " ORDER BY id DESC LIMIT 1", (employee,OWNER))
+        event = cur.fetchone()
+    return admin_role_directory.effective(employee, event, OWNER, INITIAL_MANAGERS)
 
 def lookup_role(employee):
     with _connect() as conn, conn.cursor() as cur:
@@ -302,13 +299,18 @@ def change_in_transaction(cur,body,admin=None,decision_at=None):
     return current != body.enabled
 
 
-@router.get('/maimi/plugins/',include_in_schema=False)
-@router.get('/maimi/plugins/assets/{name}',include_in_schema=False)
+@router.api_route('/maimi/plugins/',methods=['GET','HEAD'],include_in_schema=False)
+def admin_bookmark():
+    return RedirectResponse('/maimi/admin/#skills', status_code=307, headers={'Cache-Control':'no-store'})
+
+@router.api_route('/maimi/plugins/assets/{name}',methods=['GET','HEAD'],include_in_schema=False)
 def page(request:Request, name='index.html'):
     types={'index.html':'text/html','app.js':'text/javascript','app.css':'text/css','entry.css':'text/css','workbench.css':'text/css','workbench-nav.js':'text/javascript'}
     if name not in types: raise HTTPException(404)
     if name == 'index.html':
-        return Response(version_links((ASSETS / name).read_text('utf8')), media_type=types[name], headers=HEADERS)
+        data = version_links((ASSETS / name).read_text('utf8')).encode('utf8')
+        return Response(b'' if request.method == 'HEAD' else data, media_type=types[name],
+                        headers={**HEADERS,'Content-Length':str(len(data))})
     return asset_response(request, PLUGIN + name, types[name], HEADERS)
 
 @router.get('/v1/plugin-admin/catalog')
@@ -324,6 +326,15 @@ async def catalog(request:Request,employee:str=''):
         items = [{key:item[key] for key in fields if key in item}
                  for item in items if item.get('state') in (None,'published')]
     return {'items':items,'employee':employee,'can_manage':manager,'can_manage_roles':owner}
+
+@router.get('/v1/plugin-admin/roles')
+def list_admin_roles(request:Request, after:str='', limit:int=Query(25,ge=1,le=100)):
+    require_owner(request)
+    if after and not USER.fullmatch(after):
+        raise HTTPException(422,'invalid_employee')
+    with _connect() as conn, conn.cursor() as cur:
+        data = admin_role_directory.page(cur, OWNER, INITIAL_MANAGERS, after, limit)
+    return JSONResponse(data, headers={'Cache-Control':'private, no-store','Vary':'Cookie'})
 
 @router.get('/v1/plugin-admin/roles/{employee}')
 def employee_role(employee:str,request:Request):

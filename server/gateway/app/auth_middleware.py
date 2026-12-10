@@ -16,6 +16,8 @@ _BROWSER_ENTRIES = {
     "/maimi/web": "/maimi/web/",
     "/maimi/web/chat": "/maimi/web/",
     "/maimi/web/chat/": "/maimi/web/",
+    "/maimi/admin": "/v1/iam/login?return_to=%2Fmaimi%2Fadmin%2F",
+    "/maimi/admin/": "/v1/iam/login?return_to=%2Fmaimi%2Fadmin%2F",
     "/maimi/plugins": "/maimi/plugins/",
     "/maimi/monitor": "/maimi/monitor/",
 }

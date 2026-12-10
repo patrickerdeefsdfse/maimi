@@ -4,7 +4,7 @@
   "immutable": true,
   "kind": "ConfigMap",
   "metadata": {
-    "name": "maimi-native-chat-5600b3aaa42abeb8",
+    "name": "maimi-native-chat-9a0f56b47010013f",
     "namespace": "maimi-production"
   }
 }

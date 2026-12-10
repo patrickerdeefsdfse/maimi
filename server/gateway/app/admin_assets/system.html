@@ -1,0 +1,12 @@
+<main><div class="heading"><h1>系统与版本</h1><button id="system-refresh" type="button">刷新</button></div>
+<section class="admin-sheet"><h2>Windows 发布</h2><div class="release-info"><strong id="release-version">正在读取…</strong><a class="button" href="/maimi/download">安装包下载</a></div><p id="release-status" role="status"></p></section>
+<section id="device-versions" class="admin-sheet" hidden><h2>桌面版本分布</h2><p id="device-note">正在读取最近一天的设备回执…</p><div class="table-scroll"><table><thead><tr><th>客户端版本</th><th>登记设备数</th><th>最近三分钟在线</th></tr></thead><tbody id="device-rows"></tbody></table></div></section>
+<section class="admin-sheet"><h2>运行组件</h2><dl class="version-list"><dt>网关发布标识</dt><dd>@@MAIMI_GATEWAY_BUILD@@</dd><dt>DSH 运行基线</dt><dd>@@MAIMI_DSH_BASELINE@@</dd></dl></section>
+<section class="admin-sheet"><h2>桌面插件</h2><dl class="version-list">
+<dt>GenUI 0.15.0</dt><dd>公司适配版已通过网页和桌面的交互图表、表格及明暗主题验证。</dd>
+<dt>高级侧栏</dt><dd>沿用公司版 0.28.2。上游 0.33.0 依赖当前宿主尚未导出的模块。</dd>
+<dt>Git 侧栏 0.0.1</dt><dd>可申请桌面试用。静态依赖检查通过，仓库读写行为待实测。</dd>
+<dt>浏览器技能 0.6.0</dt><dd>桌面已有公司适配入口。升级前需验证本机程序、Chrome 扩展配对及网页授权。</dd>
+<dt>插件发现</dt><dd>新资料可在原生「插件 → 发现」添加索引源。独立社区商店未预装。</dd>
+<dt>其他候选</dt><dd>插件聚合市场 0.16.1 和辅助工具 0.6.4 的宿主依赖仍待适配。</dd>
+</dl></section></main>

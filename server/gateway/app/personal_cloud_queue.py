@@ -16,9 +16,11 @@ const delayFor = ms => new Promise(resolve => setTimeout(resolve,ms));
 const steps=[...document.querySelectorAll('.steps li')];
 const elapsed=document.getElementById('elapsed');
 if(elapsed){
-  const started=performance.now();
-  setInterval(()=>{if(!document.hidden)elapsed.textContent='已等待 '+Math.floor((performance.now()-started)/1000)+' 秒';},1000);
+  setInterval(()=>{
+    if(active && !document.hidden)elapsed.textContent='已等待 '+Math.floor((performance.now()-attemptStarted)/1000)+' 秒';
+  },1000);
 }
+let attemptStarted=0;
 function showStage(step,message){
   steps.forEach((el,i)=>{
     el.classList.toggle('done',i<step);
@@ -41,7 +43,7 @@ function requireLogin(){
 login.onclick=forgetAttempt;
 async function cancelWaiting(){
   if(!queueRequest)return;
-  const request_id=queueRequest;epoch++;active=false;cancelQueue.hidden=true;retry.hidden=true;
+  const request_id=queueRequest;epoch++;active=false;delete document.body.dataset.loading;cancelQueue.hidden=true;retry.hidden=true;
   try{
     const response=await fetch('/v1/personal-cloud/queue/cancel',{method:'POST',
       headers:{'Content-Type':'application/json'},body:JSON.stringify({request_id}),
@@ -55,6 +57,9 @@ async function cancelWaiting(){
 cancelQueue.onclick=()=>void cancelWaiting();
 async function enter() {
   if(active)return;
+  attemptStarted=performance.now();
+  if(elapsed)elapsed.textContent='';
+  document.body.dataset.loading='true';
   showStage(0,'正在验证登录态…');
   active=true;const current=++epoch;queueRequest=null;deadline=Date.now()+300000;
   retry.hidden=true;login.hidden=true;cancelQueue.hidden=true;
@@ -129,7 +134,7 @@ async function enter() {
     }
     if(current===epoch){status.textContent='本次等待已结束。登录、聊天和文件仍保留，请点击重新连接。';retry.hidden=false;}
   }catch{if(current===epoch){status.textContent='暂时无法连接云端，请稍后重新连接。';retry.hidden=false;}}
-  finally{if(current===epoch){active=false;cancelQueue.hidden=true;}}
+  finally{if(current===epoch){active=false;delete document.body.dataset.loading;cancelQueue.hidden=true;}}
 }
 retry.onclick=()=>{handoff=false;void enter();};
 if(new URLSearchParams(location.search).get('idle')==='1'){

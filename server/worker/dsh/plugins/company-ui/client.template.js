@@ -1134,10 +1134,13 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
     }, [open]);
     if (!web) return null;
     const label = '个人云端',file=navigation?.windows;
-    const actions=[['plugin_admin','/maimi/plugins/','企业插件管理'],['cluster_monitor','/maimi/monitor/','运行监控']];
+    const capabilities=navigation?.capabilities;
+    const showAdmin=capabilities?.plugin_admin===true || capabilities?.cluster_monitor===true;
     const downloadLabel=['Windows x64',file?.version,Number.isFinite(file?.bytes)?(file.bytes/1048576).toFixed(1)+' MiB':''].filter(Boolean).join(' · ');
     return h('div', { ref: root, 'data-megmeet-web-account': '', style: { position: 'relative', width: '100%', minWidth: 0, padding: '2px 0' } },
-      button(wide?'下载 Windows 版':'↓',{className:'mm-client-download','aria-label':'下载 Windows 版',title:'下载 Windows 版',
+      showAdmin?h('a',{href:'/maimi/admin/',target:'_blank',rel:'noopener noreferrer',className:'mm-footer-action','aria-label':'管理后台',title:'管理后台'},
+        h('span',{'aria-hidden':'true'},'↗'),wide?'管理后台':null):null,
+      button(h(React.Fragment,null,h('span',{'aria-hidden':'true'},'↓'),wide?'下载 Windows 版':null),{className:'mm-footer-action mm-client-download','aria-label':'下载 Windows 版',title:'下载 Windows 版',
         onClick:()=>downloadDialog.current?.showModal()}),
       createPortal(h('dialog',{ref:downloadDialog,className:'mm-download-dialog','aria-label':'下载 Windows 客户端'},
         h('h2',null,'下载 Windows 客户端'),h('p',null,downloadLabel),h('p',null,'可通过本机已授权的 WPS 只读打开公司加密文档。'),
@@ -1149,8 +1152,6 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
       open ? createPortal(h('div', { ref: menu, role: 'menu', 'aria-label': '云端账号', className: 'mm-skill-popover', style: { ...floating, overflowY: 'auto', padding: 7, zIndex: 90 } },
         h('div', { className: 'mm-skill-muted', style: { padding: '7px 9px 10px', borderBottom: '1px solid var(--dsw-alias-border-l2,#e3e8e0)', marginBottom: 4 } }, state.busy ? '模型正在处理任务' : '网页版 · 个人云端'),
         ['idle_released','refresh_waiting','recovery_failed','transport_unavailable','queue_expired','queue_cancel_unconfirmed','queue_cancelled','released'].includes(state.status) ? h('button', { role: 'menuitem', className: 'mm-skill-row', onClick: () => globalThis.__MEGMEET_WEB_SESSION__?.resume() }, '重新连接工作区') : null,
-        ...actions.filter(([key])=>navigation?.capabilities?.[key]===true).map(([key,href,title])=>
-          h('a',{key,href,role:'menuitem',target:'_blank',rel:'noopener noreferrer',className:'mm-skill-row',style:{textDecoration:'none'}},title+' ↗')),
         h('button', { role: 'menuitem', className: 'mm-skill-row', disabled: state.status === 'signing_out', onClick: async () => {
           setError('');
           try { if (!globalThis.__MEGMEET_WEB_SESSION__) throw Error(); await globalThis.__MEGMEET_WEB_SESSION__.logout(); }

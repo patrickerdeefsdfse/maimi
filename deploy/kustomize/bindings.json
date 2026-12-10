@@ -2,7 +2,7 @@
   "maimi-production-execution/ConfigMap/maimi-native-execution-5372bd788d05a63e": [
     "/data"
   ],
-  "maimi-production-execution/ConfigMap/maimi-native-execution-cbeb3f5d24c77313": [
+  "maimi-production-execution/ConfigMap/maimi-native-execution-756d700b746064be": [
     "/data"
   ],
   "maimi-production-execution/ConfigMap/maimi-production-db-ca": [
@@ -82,7 +82,7 @@
   "maimi-production/ConfigMap/maimi-native-chat-1d6caf2ee9e5f89f": [
     "/data"
   ],
-  "maimi-production/ConfigMap/maimi-native-chat-5600b3aaa42abeb8": [
+  "maimi-production/ConfigMap/maimi-native-chat-9a0f56b47010013f": [
     "/data"
   ],
   "maimi-production/ConfigMap/maimi-office-maintenance": [
@@ -157,6 +157,8 @@
     "/spec/template/spec/containers/0/env/67/value",
     "/spec/template/spec/containers/0/env/7/value",
     "/spec/template/spec/containers/0/env/71/value",
+    "/spec/template/spec/containers/0/env/72/value",
+    "/spec/template/spec/containers/0/env/73/value",
     "/spec/template/spec/containers/0/env/8/value",
     "/spec/template/spec/containers/0/env/9/value",
     "/spec/template/spec/hostAliases/0/hostnames/0",

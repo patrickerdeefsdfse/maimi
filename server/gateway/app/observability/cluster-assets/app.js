@@ -111,6 +111,23 @@ function render(v){
  const db=v.database??{},disk=v.host?.disks?.data,mem=V.hostMemory(v.host),ready=(v.nodes??[]).filter(x=>x.ready).length;
  cards('cards',[['计算节点',(v.nodes??[]).length?ready+'/'+v.nodes.length:'尚未取得','就绪 / 已观察'],['主机实际可用内存'+(production?' · '+(v.host_role??'未知'):''),mem.available,'物理总量 '+mem.total+'；已用 '+mem.used],['数据盘可用',V.bytes(disk?.available_bytes),'总容量 '+V.bytes(disk?.total_bytes)],['应用自身就绪',V.entryStatus(v.local_app),production?'当前 AP → HTTP /ready':'本机 → 应用内部服务 /ready']]);
  const all=[...(v.alerts??[]),...(v.storage?.alerts??[])];
+ if (production) {
+   const rates = Object.values(v.hosts || {}).filter(h => h.status === 'observed' && h.nas?.status === 'observed')
+     .map(h => h.nas).filter(n => n.total_bytes > 0 && Number.isFinite(n.available_bytes))
+     .map(n => 1 - n.available_bytes/n.total_bytes);
+   const replay = Object.values(v.postgres_hosts || {}).filter(p => p.status === 'observed' && p.recovery === false)
+     .flatMap(p => p.replication || []).map(r => r.replay_lag_bytes).filter(Number.isFinite);
+   const summaries = v.application_pods?.component_summaries || [];
+   const gateway = summaries.find(s => s.component === 'gateway');
+   const healthy = fresh && v.local_app?.status === 'application_ready';
+   cards('service-cards', [
+     ['服务就绪',healthy ? '可用' : fresh ? V.entryStatus(v.local_app) : '未确认','采集节点 ' + (v.host_role || '未知')],
+     ['网关副本',gateway && Number.isInteger(gateway.ready_replicas) ? gateway.ready_replicas + ' / ' + gateway.expected_replicas : '未采集','就绪 / 预期'],
+     ['主备复制差',replay.length ? Math.max(...replay).toLocaleString() + ' B' : '未采集','主库到备库的重放字节差'],
+     ['NAS 使用率',rates.length ? V.percent(Math.max(...rates)) : '未采集','已观察挂载的最高水位'],
+     ['活动告警',fresh ? String(all.length) : '未确认','当前采集到的告警']
+   ]);
+ }
  $('alerts').replaceChildren(...(all.length?all.map(x=>{const m=V.message(x),p=node('div',null,'alert '+(m.severity==='critical'?'critical':m.severity==='info'?'notice':'warning'));p.append(node('strong',m.title+(m.scope?' · '+m.scope:'')),node('p',m.detail),node('p',m.action));return p;}):[node('p','当前已接入项目没有活动告警；仍需查看尚未覆盖的项目。','ok')]));
  const external=v.external_entry??{};
  cards('entry-cards',[['应用内部 /health',V.entryStatus(v.local_app?.checks?.['/health']),'进程健康，不代表员工能登录'],['应用内部 /ready',V.entryStatus(v.local_app?.checks?.['/ready']),'应用依赖与就绪检查'],['服务器访问 HTTPS 入口',V.entryStatus(external),'仅代表'+(v.host_role??'本机')+'视角，保留证书校验']]);
@@ -125,11 +142,22 @@ function render(v){
  $('production-details').hidden=!production;
  if(production){
   table('production-hosts',V.hostsRows(v));table('production-observers',V.observerRows(v));
+  table('production-network',Object.entries(v.hosts || {}).flatMap(([role,h])=>{
+    const mem=h.redis_memory || {}, probe=h.search_egress || {};
+    if (h.status!=='observed' || (!mem.status && !probe.status)) return [];
+    const pct=mem.status==='observed' && Number.isFinite(mem.used_percent) ? mem.used_percent : null;
+    const water=pct===null?'—':pct.toFixed(1)+'% · '+(pct>=90?'高水位':pct>=70?'预警':'正常');
+    const net=({reachable:'可达',available:'可达',unreachable:'不可达',unavailable:'未能确认'})[probe.status] || '—';
+    return [[role,mem.status==='observed'?V.bytes(mem.used_bytes)+' / '+V.bytes(mem.limit_bytes):'—',water,net,V.timestamp(probe.checked_at)]];
+  }));
   table('production-nas',['A1','A2','C'].map(role=>{const h=v.hosts?.[role]??{},n=h.status==='observed'?h.nas??{}:{};return [role,n.status==='observed'?'已挂载并采集':V.label(n.status??'unavailable'),n.source??'未知',V.bytes(n.available_bytes)+' / '+V.bytes(n.total_bytes),typeof n.inodes_available==='number'?n.inodes_available:'未知'];}));
-  table('production-entry',Object.entries(v.entry_observers??{}).flatMap(([role,entries])=>Object.entries(entries).map(([name,e])=>[role,name,({placeholder_ready:'仍为负载均衡测试页',unqualified:'应用健康契约待确认',available:'检查通过',application_ready:'应用依赖就绪',unavailable:'未完成检查',unhealthy:'检查未通过'})[e.status]??'未知',e.dns==='passed'?'解析通过':e.dns==='explicit_address_not_dns_test'?'指定地址，未测 DNS':e.dns==='failed'?'解析失败':'未检查',e.tls_verified?'证书校验通过':e.tls==='not_applicable_private_http'?'内部 HTTP':'未完成证书验证',V.reasons[e.reason]??e.reason??'—'])));
+  table('production-entry',Object.entries(v.entry_observers??{}).flatMap(([role,entries])=>Object.entries(entries).map(([name,e])=>[role,name,({placeholder_ready:'仍为负载均衡测试页',unqualified:'应用健康契约待确认',available:'检查通过',application_ready:'应用依赖就绪',unavailable:'未完成检查',unhealthy:'检查未通过'})[e.status]??'未知',e.dns==='passed'?'解析通过':e.dns==='explicit_address_not_dns_test'?'指定地址，未测 DNS':e.dns==='failed'?'解析失败':'未检查',e.tls_verified?'证书校验通过':e.tls==='not_applicable_private_http'?'内部 HTTP':'未完成证书验证',Number.isFinite(e.certificate_days_remaining)?e.certificate_days_remaining+' 天':'—',V.reasons[e.reason]??e.reason??'—'])));
   table('production-db',['B1','B2'].map(role=>{const p=v.postgres_hosts?.[role]??{};return [role,p.status==='observed'?(p.recovery?'备库':'主库'):'状态未知',p.connections??'未知',V.bytes(p.database_bytes),p.recovery?(p.receiver??[]).map(x=>x.status).join(' / ')||'未取得复制状态':(p.replication??[]).map(x=>x.name+' '+x.state+' / '+x.sync_state).join('；')||'未取得副本状态'];}));
   table('production-backups',['B1','B2'].map(role=>{const b=v.database_backup_hosts?.[role]??{};return [role,V.label(b.status??'unavailable'),V.timestamp(b.last_success_at),b.restore_status==='verified'?'验证通过':b.restore_status==='failed'?'验证失败':'未验证',V.timestamp(b.restore_verified_at),({local_same_host:'同机备份',shared_nas:'共享 NAS（共用存储故障范围）',independent_off_host:'独立异机位置'})[b.destination_scope]??'未确认'];}));
-  table('production-owners',V.ownerRows(v));
+  const hasOwners = Array.isArray(v.owners?.rows) && v.owners.rows.length > 0;
+  $('production-owners').closest('section').hidden = !hasOwners;
+  $('owner-ranking').closest('article').hidden = !hasOwners;
+  if (hasOwners) table('production-owners',V.ownerRows(v));
   $('owners-summary').textContent=!Array.isArray(v.owners?.rows)?'用户资源统计尚未取得；不显示为零。':(v.owners?.rows?.length??0)+' 个有实例或正在排队的用户；'+(v.owners?.page_complete?'当前列表完整。':'仅显示前 500 个用户，列表不完整。');
  }
  $('single-backup').hidden=production;
@@ -145,7 +173,9 @@ function render(v){
 }
 // Trend views use the same authenticated snapshots as the existing detail tables.
 const roles = ['A1', 'A2', 'B1', 'B2', 'C'];
-const colors = ['#85e0d0', '#a6bcff', '#f3c683', '#edace2', '#ff9fa6'];
+const lightPanel = document.body.classList.contains('admin-console');
+const colors = lightPanel ? ['#266ca3','#008266','#ba6f22','#8258a2','#ac4e67']
+  : ['#85e0d0', '#a6bcff', '#f3c683', '#edace2', '#ff9fa6'];
 const historyRanges = {day: 1, week: 7, month: 30};
 let snapshot = null, history = null, range = 'day', panel = 'work';
 let clusterRequest = null, historyRequest = null, signedOut = false;
@@ -172,10 +202,15 @@ function trend(id, series, unit, daily = false) {
   const ctx = canvas.getContext('2d');
   ctx.scale(scale, scale);
   ctx.font = '11px system-ui';
-  ctx.fillStyle = '#e0e5ea';
+  const axisColor = lightPanel ? '#586c80' : '#e0e5ea';
+  ctx.fillStyle = axisColor;
   const points = series.flatMap(g => g.points);
   const legendNode = $(id + '-legend');
   legendNode.replaceChildren();
+  const output = canvas.parentElement.querySelector('output') || document.createElement('output');
+  if (!output.isConnected) canvas.after(output);
+  output.hidden = true; output.textContent = '';
+  canvas.onpointermove = canvas.onpointerleave = canvas.onkeydown = canvas.onblur = null;
   if (!points.length) {
     const message = history?.status === 'available' ? '此时段暂无采样' : '等待可用的历史统计';
     ctx.textAlign = 'center';
@@ -197,7 +232,7 @@ function trend(id, series, unit, daily = false) {
     const v = high*i/3, row = y(v);
     ctx.beginPath();
     ctx.moveTo(left,row); ctx.lineTo(right,row);
-    ctx.strokeStyle = '#737e89'; ctx.stroke();
+    ctx.setLineDash([3,4]); ctx.strokeStyle = lightPanel ? '#d0dce7' : '#737e89'; ctx.stroke(); ctx.setLineDash([]);
     const axis = unit==='bytes' ? V.bytes(v) : unit==='%' ? Math.round(v*100)+'%' : Number(v.toFixed(1)).toString();
     ctx.fillText(axis, 1, row+3);
   }
@@ -208,14 +243,28 @@ function trend(id, series, unit, daily = false) {
     ctx.fillStyle = ctx.strokeStyle;
     ctx.lineWidth = 2;
     ctx.setLineDash(index % 2 ? [5, 2] : []);
-    let previous = null;
-    ctx.beginPath();
-    for (const p of pts) {
-      if (!previous || p[0]-previous[0] > step*1.5) ctx.moveTo(x(p[0]),y(p[1]));
-      else ctx.lineTo(x(p[0]),y(p[1]));
-      previous = p;
+    const segments = [];
+    for (const point of pts) {
+      const last = segments.at(-1);
+      if (!last || point[0] - last.at(-1)[0] > step * 1.5) segments.push([point]);
+      else last.push(point);
     }
-    ctx.stroke();
+    for (const run of segments) {
+      const path = new Path2D();
+      path.moveTo(x(run[0][0]), y(run[0][1]));
+      for (let j=1; j<run.length; j++) {
+        const before=run[j-1], current=run[j], middle=(x(before[0])+x(current[0]))/2;
+        path.bezierCurveTo(middle,y(before[1]),middle,y(current[1]),x(current[0]),y(current[1]));
+      }
+      ctx.stroke(path);
+      if (lightPanel && run.length > 1) {
+        const area = new Path2D(path);
+        area.lineTo(x(run.at(-1)[0]),bottom); area.lineTo(x(run[0][0]),bottom); area.closePath();
+        const fill = ctx.createLinearGradient(0,top,0,bottom);
+        fill.addColorStop(0, colors[index % colors.length]+'2b'); fill.addColorStop(1,colors[index % colors.length]+'03');
+        ctx.fillStyle=fill; ctx.fill(area); ctx.fillStyle=colors[index % colors.length];
+      }
+    }
     // Isolated samples remain visible, including the final point in each run.
     pts.forEach((p,i) => {
       if (i === pts.length-1 || pts[i+1][0]-p[0] > step*1.5 || i === 0) {
@@ -230,10 +279,33 @@ function trend(id, series, unit, daily = false) {
     legendNode.append(item);
   });
   ctx.restore();
-  ctx.fillStyle = '#e0e5ea'; ctx.textAlign = 'left';
+  ctx.fillStyle = axisColor; ctx.textAlign = 'left';
   ctx.fillText(labelAt(leftTime,!daily && range==='day'), left, height-6);
   ctx.textAlign = 'right'; ctx.fillText(labelAt(rightTime,!daily && range==='day'), right, height-6);
   canvas.setAttribute('aria-label', tooltipRows.join('；'));
+  const samples = Array.from(new Set(points.map(p=>p[0]))).sort((a,b)=>a-b);
+  let cursor = samples.length - 1;
+  function showAt(index) {
+    cursor=index;
+    const at=samples[index];
+    const values=series.flatMap(group=>{
+      const p=group.points.find(point=>point[0]===at);
+      return p ? [group.name+' '+valueLabel(p[1],unit)] : [];
+    });
+    output.textContent=labelAt(at,!daily)+' · '+values.join(' · '); output.hidden=false;
+  }
+  canvas.tabIndex=0;
+  canvas.onpointermove=event=>{
+    const fraction=Math.max(0,Math.min(1,(event.clientX-canvas.getBoundingClientRect().left-left)/(right-left)));
+    const at=leftTime+fraction*(rightTime-leftTime);
+    const nearest=samples.reduce((best,time,i)=>Math.abs(time-at)<Math.abs(samples[best]-at)?i:best,0);
+    showAt(nearest);
+  };
+  canvas.onpointerleave=canvas.onblur=()=>{output.hidden=true;};
+  canvas.onkeydown=event=>{
+    if (!['ArrowLeft','ArrowRight'].includes(event.key)) return;
+    event.preventDefault(); showAt(Math.max(0,Math.min(samples.length-1,cursor+(event.key==='ArrowLeft'?-1:1))));
+  };
 }
 
 function renderCharts() {

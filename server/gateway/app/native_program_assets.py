@@ -10,7 +10,7 @@ SETTINGS_FILE = '@deepseek-ai/dsh-client-ui-settings-general/client.js'
 MAX_BUNDLE_BYTES = 16 * 1024 * 1024
 COMBO = re.compile(r'\?(?P<files>(?:@[a-z0-9_.-]+/)?[a-z0-9_.-]+/client\.js'
                    r'(?:,(?:@[a-z0-9_.-]+/)?[a-z0-9_.-]+/client\.js)*)&rev=[a-f0-9]{12}\Z')
-BAKED_COMPANY = (323489, 'c71e8ec925953c9b5103cfd14ec02ea1f22859a336606e5748976b648114793e')
+BAKED_COMPANY = (323570, 'f44c39f25eb61af91dabe58a5214429dbb4f430470d0de1a8ea9edaa32985c58')
 BAKED_SETTINGS = (102140, '80a81e9d383c4c67f670123deb0c0d90a317e9b0e675958a3e5766a5d51c592a')
 PUBLIC_ASSETS = {COMPANY_FILE: BAKED_COMPANY, SETTINGS_FILE: BAKED_SETTINGS}
 

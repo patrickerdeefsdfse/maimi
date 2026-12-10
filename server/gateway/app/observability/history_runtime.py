@@ -27,6 +27,14 @@ def install(app,report):
                 value=await report()
                 await asyncio.to_thread(store.save_sample,value)
                 app.state.maimi_history_status='available'
+                try:
+                    from .diagnostic_store import collect
+                    from .diagnostic_webhook import deliver
+                    await asyncio.to_thread(collect,value)
+                    await asyncio.to_thread(deliver)
+                    app.state.maimi_diagnostics_status='available'
+                except Exception:
+                    app.state.maimi_diagnostics_status='unavailable'
             except Exception:app.state.maimi_history_status='unavailable'
             try:await asyncio.wait_for(stop.wait(),max(5,60-time.time()%60))
             except asyncio.TimeoutError:pass

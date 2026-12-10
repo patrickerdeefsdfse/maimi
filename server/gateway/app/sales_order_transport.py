@@ -28,6 +28,18 @@ class OrderCallFailed(Exception):
 
 
 async def rpc(action, arguments, *, source, employee="", conversation="", display_name="", authorize=None):
+    from .observability.diagnostic_events import record
+    try:
+        result = await _rpc(action, arguments, source=source, employee=employee,
+                            conversation=conversation, display_name=display_name, authorize=authorize)
+    except Exception:
+        record('sales-orders','SERVICE_ERROR')
+        raise
+    record('sales-orders','SERVICE_OK')
+    return result
+
+
+async def _rpc(action, arguments, *, source, employee="", conversation="", display_name="", authorize=None):
     config = configuration()
     if not config:
         raise OrderCallFailed("订单 MCP 尚未配置。")

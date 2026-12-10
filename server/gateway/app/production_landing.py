@@ -70,23 +70,25 @@ def navigation(request: Request):
 def download(request: Request):
     enabled()
     info = installer_info()
-    metadata = ['Windows x64']
-    if info['version']:
-        metadata.append(escape(info['version']))
-    if info['bytes']:
-        metadata.append(f"{info['bytes']/1024**2:.1f} MiB")
-    if info['shared']:
-        metadata.append('钉钉网盘')
+    source = '钉钉网盘' if info['shared'] else '公司更新服务'
+    fallback = '见网盘文件' if info['shared'] else '待发布'
+    version = escape(info['version']) if info['version'] else fallback
+    size = f"{info['bytes']/1024**2:.1f} MiB" if info['bytes'] else fallback
     action = (f'<a class="primary" href="{escape(info["url"], quote=True)}" '
               + ('target="_blank" rel="noopener noreferrer"' if info['shared'] else 'download')
               + '>下载安装包</a>') if info['url'] else '<p role="status">安装包暂未发布。</p>'
     body = version_links('<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1"><title>下载 Windows 版 · 麦米</title>'
         '<link rel="stylesheet" href="/maimi/plugins/assets/workbench.css"></head>'
-        '<body class="mm-entry"><main class="download-card"><span class="wordmark">MEGMEET</span>'
-        '<h1>麦米办公助手</h1><p>' + ' · '.join(metadata)
-        + '</p><p>桌面版支持通过本机已授权的 WPS 只读打开公司加密文档。</p>'
-        + action + '<a class="back" href="/maimi/web/">返回麦米对话</a></main></body></html>')
+        '<body class="mm-entry mm-download"><main class="download-card"><span class="wordmark">MEGMEET</span>'
+        '<h1>麦米办公助手</h1><p class="download-platform">Windows x64 · ' + source + '</p>'
+        '<dl class="download-specs"><div><dt>安装包版本</dt><dd>' + version + '</dd></div>'
+        '<div><dt>文件大小</dt><dd>' + size + '</dd></div></dl>'
+        '<ul class="download-features"><li><strong>本机文档</strong><span>通过已授权的 WPS 读取公司加密文档。</span></li>'
+        '<li><strong>终端与插件</strong><span>在本机工作区运行命令，按需启用桌面插件。</span></li></ul>'
+        + action + '<a class="back" href="/maimi/web/">返回麦米对话</a>'
+        + ('<p class="download-note">下载后可在安装包属性中查看产品版本，与公司发布记录核对。</p>' if info['url'] else '')
+        + '</main></body></html>')
     return HTMLResponse(body if request.method == 'GET' else '', headers={'Cache-Control':'no-store',
         'Content-Length':str(len(body.encode())), 'Referrer-Policy':'no-referrer',
         'Content-Security-Policy':"default-src 'none'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'"})

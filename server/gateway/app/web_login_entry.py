@@ -54,4 +54,5 @@ def program_response(request,text,headers):
     if not request.headers.get('range') and accepts_gzip(request.headers.get('accept-encoding','')):
         headers['Content-Encoding']='gzip'
         raw=zipped
-    return Response(raw,media_type='text/javascript',headers=headers)
+    headers['Content-Length'] = str(len(raw))
+    return Response(b'' if request.method == 'HEAD' else raw,media_type='text/javascript',headers=headers)

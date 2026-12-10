@@ -17,7 +17,7 @@
     const button = document.createElement('button');
     button.type = 'button'; button.autofocus = true; button.textContent = '重新加载';
     button.onclick = () => {
-      const dest = ['/maimi/monitor/', '/maimi/plugins/'].includes(location.pathname)
+      const dest = ['/maimi/monitor/', '/maimi/plugins/', '/maimi/admin/'].includes(location.pathname)
         ? location.pathname : '/maimi/web/';
       location.assign('/v1/iam/login?return_to=' + encodeURIComponent(dest));
     };

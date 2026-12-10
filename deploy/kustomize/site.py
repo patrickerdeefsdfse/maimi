@@ -73,6 +73,13 @@ def redact(value, parts, bindings):
     return value
 
 
+def workspace_resource(resource):
+    """Per-workspace services are reconciled by the manager and can outlive their Pod."""
+    metadata = resource.get('metadata', {})
+    return ('maimi.megmeet.com/owner' in metadata.get('labels', {}) or
+            bool(re.fullmatch(r'mmw-[0-9a-f]{32}-g[0-9]+', metadata.get('name', ''))))
+
+
 def capture(destination, site_values=None):
     """List only managed resource kinds. Secret objects are never selected."""
     resources = []
@@ -82,6 +89,8 @@ def capture(destination, site_values=None):
     for ns in NAMESPACES:
         data = json.loads(kubectl('-n',ns,'get',KINDS,'-o','json'))['items']
         for r in data:
+            if workspace_resource(r):
+                continue
             name,kind = r['metadata']['name'],r['kind']
             ident='/'.join((ns,kind,name))
             if kind=='ConfigMap' and name=='kube-root-ca.crt':

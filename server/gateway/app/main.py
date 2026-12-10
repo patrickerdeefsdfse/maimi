@@ -53,6 +53,8 @@ app.include_router(native_history_router)
 app.include_router(native_workspace_router)
 from .production_landing import router as production_landing_router
 app.include_router(production_landing_router)
+from .admin_console import router as admin_console_router
+app.include_router(admin_console_router)
 app.include_router(storage_router)
 app.include_router(native_history_ui_router)
 app.include_router(maintenance_metrics_router)

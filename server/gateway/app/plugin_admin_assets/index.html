@@ -104,6 +104,12 @@
       </section>
     </div>
     <div id="roles-panel" hidden>
+      <section class="card" aria-labelledby="role-list-title">
+        <div class="toolbar"><h2 id="role-list-title">生效管理员</h2><button type="button" id="role-list-refresh">刷新名单</button></div>
+        <div class="table-scroll"><table><thead><tr><th>工号</th><th>角色</th><th>授权来源</th><th>权限管理</th></tr></thead><tbody id="role-list"></tbody></table></div>
+        <div class="result-line"><p role="status" id="role-list-note"></p>
+          <div><button type="button" id="role-list-prev" disabled>上一页</button> <button type="button" id="role-list-next" disabled>下一页</button></div></div>
+      </section>
       <form id="role-search" class="card">
         <label for="role-number">查询员工管理权限</label>
         <div class="input-line"><input id="role-number" aria-label="员工工号" pattern="M[0-9]{8}" maxlength="9" placeholder="输入完整工号" required autocomplete="off">

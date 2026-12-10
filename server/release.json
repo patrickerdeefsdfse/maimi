@@ -7,14 +7,14 @@
   },
   "deployed_components": {
     "gateway": {
-      "image": "docker.io/library/maimi-secured-gateway@sha256:9d63954a7797760f3bf2db023e7390a45be66276387c6472e4a1fb019367a20d",
-      "generation": 122,
+      "image": "docker.io/library/maimi-secured-gateway@sha256:301531a8d2d4ca0f6d5fd233c40d724143c3ce6e91ad8700ad19260234df17a3",
+      "generation": 123,
       "ready": 2,
       "desired": 2
     },
     "chat": {
       "image": "docker.io/library/maimi-secured-personal-cloud-manager@sha256:f72169b5f8a454c613d333cc5096986dae31aaf3efeb9607dfc8ad7483f33526",
-      "generation": 82,
+      "generation": 83,
       "ready": 2,
       "desired": 2
     },
@@ -26,7 +26,7 @@
     },
     "execution": {
       "image": "docker.io/library/maimi-secured-personal-cloud-manager@sha256:1214e94413f28b8205f24867648e5e58acdb51cbba681687dc6cf2c3c1f67a7f",
-      "generation": 74,
+      "generation": 75,
       "ready": 2,
       "desired": 2
     },
@@ -46,21 +46,21 @@
     "version": "0.2.3-alpha.4",
     "node": "24.22.3",
     "worker_images": {
-      "chat": "docker.io/library/maimi-task-files@sha256:1d6caf2ee9e5f89fc0b5ef7c494b7af645589690dd3fc794b7f758ad0027b04a",
-      "execution": "docker.io/library/maimi-task-files@sha256:5372bd788d05a63eb3d90e2c19e97d46d72584f62e311fc9abd168378fa840d4"
+      "chat": "docker.io/library/maimi-task-files@sha256:9a0f56b47010013f97199323a6e7c51d3160fe66afd8c7288e93c1010dc7c6f0",
+      "execution": "docker.io/library/maimi-task-files@sha256:756d700b746064bea8007db81d9c45516df4ca30422982260ded409e29d7c8b0"
     },
     "admission": {
       "chat": {
-        "admission": "maimi-native-chat-1d6caf2ee9e5f89f",
-        "admission_sha256": "d3c15578ce12f67a3dcb902d482c0ac8a53c5920fddd724b66a4fdbfd477f30b"
+        "admission": "maimi-native-chat-9a0f56b47010013f",
+        "admission_sha256": "9a78e1b63ad1d081360a09175bb96e62bdaefa1f1cf5a0d5b9ea1611746bbaa3"
       },
       "execution": {
-        "admission": "maimi-native-execution-5372bd788d05a63e",
-        "admission_sha256": "c4f4f1da0cfa73bd4bc81ba43e5b45d02e566d0b952f238f4f2521c8a5e8e11f"
+        "admission": "maimi-native-execution-756d700b746064be",
+        "admission_sha256": "8d7f19e40227593ceecb1dbd81e47124b315c2a8eeeb6c0e597375da5adfed5c"
       }
     }
   },
-  "gateway_schema_migration": "040_retire_legacy_skills.sql",
+  "gateway_schema_migration": "042_monitor_notice_level.sql",
   "chat_idle_seconds": {
     "weekday_beijing": "08:30-19:00",
     "low_load": 7200,

@@ -8,7 +8,7 @@ import time
 from collections import defaultdict, deque
 from pathlib import Path
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from ..portal_assets import MONITOR, asset_response, version_links
 from .monitor import actual_iam, DEVELOPERS, Denied, HEADERS, USER
 
@@ -251,8 +251,11 @@ def install(app, environ=None):
         except Exception:
             return JSONResponse({'error': 'MONITOR_DATA_UNAVAILABLE'}, status_code=503, headers=HEADERS)
 
-    @router.get('/maimi/monitor/')
-    @router.get('/maimi/monitor/assets/{name}')
+    @router.api_route('/maimi/monitor/', methods=['GET','HEAD'], include_in_schema=False)
+    async def admin_bookmark():
+        return RedirectResponse('/maimi/admin/#monitor', status_code=307, headers={'Cache-Control':'no-store'})
+
+    @router.api_route('/maimi/monitor/assets/{name}', methods=['GET','HEAD'])
     async def asset(request: Request, name: str = 'index.html'):
         # The public shell contains no system data. Data API always checks IAM.
         types = {'index.html': 'text/html', 'app.js': 'text/javascript', 'app.css': 'text/css'}
@@ -260,7 +263,9 @@ def install(app, environ=None):
             return Response(status_code=404, headers=HEADERS)
         headers = {**HEADERS, 'Content-Security-Policy': "default-src 'none'; img-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"}
         if name == 'index.html':
-            return Response(version_links((ASSETS / name).read_text('utf8')), media_type=types[name], headers=headers)
+            data = version_links((ASSETS / name).read_text('utf8')).encode('utf8')
+            return Response(b'' if request.method == 'HEAD' else data, media_type=types[name],
+                            headers={**headers,'Content-Length':str(len(data))})
         return asset_response(request, MONITOR + name, types[name], headers)
     @router.get('/v1/developer-monitor/history/{window}')
     async def history(request: Request, window: str):
@@ -278,5 +283,7 @@ def install(app, environ=None):
         except Exception:
             return JSONResponse({'status':'unavailable'},status_code=503,headers=HEADERS)
     app.include_router(router)
+    from .diagnostics import install as install_diagnostics
+    install_diagnostics(app, allowed)
     from .history_runtime import install as install_history
     install_history(app, report)

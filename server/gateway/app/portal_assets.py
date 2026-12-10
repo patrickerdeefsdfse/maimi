@@ -10,7 +10,9 @@ from fastapi.responses import Response
 APP = Path(__file__).parent
 PLUGIN = "/maimi/plugins/assets/"
 MONITOR = "/maimi/monitor/assets/"
-FILES = {**{PLUGIN + name: APP / "plugin_admin_assets" / name
+ADMIN = "/maimi/admin/assets/"
+FILES = {**{ADMIN + name: APP / "admin_assets" / name for name in ("admin.css", "admin.js")},
+         **{PLUGIN + name: APP / "plugin_admin_assets" / name
             for name in ("app.css", "app.js", "entry.css", "workbench.css", "workbench-nav.js")},
          **{MONITOR + name: APP / "observability" / "cluster-assets" / name
             for name in ("app.css", "app.js")}}
@@ -58,5 +60,6 @@ def asset_response(request, url, media_type, headers):
         return Response(status_code=304, headers=headers)
     if accepts_gzip(request.headers.get("accept-encoding", "")):
         headers["Content-Encoding"] = "gzip"
-        return Response(compressed, media_type=media_type, headers=headers)
-    return Response(raw, media_type=media_type, headers=headers)
+        raw = compressed
+    headers['Content-Length'] = str(len(raw))
+    return Response(b'' if request.method == 'HEAD' else raw, media_type=media_type, headers=headers)

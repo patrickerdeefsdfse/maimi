@@ -358,6 +358,11 @@ NATIVE_ROOT_PREFIXES=('/api/','/plugins/','/assets/','/ext/')
 HEADERS={**cloud.HEADERS,'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY'}
 WEB_STATE={'mode':'cloud','client':'web','cloud':{'name':'云端工作区','pinned':True,'deletable':False,'manual':False}}
 
+@router.head('/maimi/web/', include_in_schema=False)
+async def entry_head(request: Request):
+    page = await entry(request)
+    return HTMLResponse(content=b'', status_code=page.status_code, headers=dict(page.headers))
+
 @router.get('/maimi/web/')
 async def entry(request:Request):
     auto_login=request.cookies.get('megmeet_web_signed_out') != '1'
@@ -378,6 +383,7 @@ async def entry(request:Request):
     html = version_links(html)
     return HTMLResponse(html,headers={**HEADERS,'Content-Security-Policy':"default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
 
+@router.head('/maimi/web/entry.js', include_in_schema=False)
 @router.get('/maimi/web/entry.js')
 async def entry_script(request:Request):
     return web_login_entry.program_response(request,WEB_SCRIPTS['entry_script'],HEADERS)
@@ -439,6 +445,7 @@ async def chat(request:Request):
     return HTMLResponse(html,headers={**HEADERS,**{
         key:value for key,value in upstream.headers.items() if key.lower()=='server-timing'}})
 
+@router.head('/maimi/web/upload.js', include_in_schema=False)
 @router.get('/maimi/web/upload.js')
 async def upload_script(request:Request):
     # DSH selects this supported transport hook before Cordis boots. The gateway
@@ -447,12 +454,14 @@ async def upload_script(request:Request):
     # native storage and the original DSH receipt remain unchanged.
     return web_login_entry.program_response(request,UPLOAD_SCRIPT,HEADERS)
 
+@router.head('/maimi/web/session.js', include_in_schema=False)
 @router.get('/maimi/web/session.js')
 async def session_script(request:Request):
     # Logout is local to this web session. Never follow IAM's global logout URL,
     # which could also invalidate the independently authorized desktop client.
     return web_login_entry.program_response(request,WEB_SCRIPTS['session_script'],HEADERS)
 
+@router.head('/maimi/web/image.js', include_in_schema=False)
 @router.get('/maimi/web/image.js')
 async def image_script(request:Request):
     # DSH alpha.2 images otherwise travel inside base64 prompt JSON, bypassing

@@ -748,7 +748,7 @@ async def login(request: Request):
         destination=request.query_params.get('return_to')
         if destination=='/maimi/confidential':
             destination='/maimi/web/'
-        allowed_destinations={'/maimi/web/','/maimi/plugins/'}
+        allowed_destinations={'/maimi/web/','/maimi/plugins/','/maimi/admin/'}
         if os.getenv('MAIMI_CLUSTER_MONITOR_ENABLED') == 'true':
             allowed_destinations.add('/maimi/monitor/')
         if destination is not None and (destination not in allowed_destinations or len(request.query_params.getlist('return_to'))!=1):
@@ -761,7 +761,7 @@ async def login(request: Request):
         # Only a fixed local product destination is supported. Binding the
         # marker to this OAuth flow prevents stale/cross-flow redirect changes.
         if destination:
-            marker=({'/maimi/monitor/':'monitor.','/maimi/plugins/':'plugins.'}.get(destination,''))+_digest(binding)
+            marker=({'/maimi/admin/':'admin.','/maimi/monitor/':'monitor.','/maimi/plugins/':'plugins.'}.get(destination,''))+_digest(binding)
             response.set_cookie(WEB_DESTINATION_COOKIE,marker,max_age=service.config.state_ttl,
                 httponly=True,secure=service.config.secure_cookie,samesite='lax',path='/v1/iam')
         else:
@@ -802,6 +802,8 @@ async def callback(request: Request):
             destination='/maimi/web/'
         elif binding and os.getenv('MAIMI_CLUSTER_MONITOR_ENABLED') == 'true' and hmac.compare_digest(web_marker,'monitor.'+_digest(binding)):
             destination='/maimi/monitor/'
+        elif binding and hmac.compare_digest(web_marker,'admin.'+_digest(binding)):
+            destination='/maimi/admin/'
         elif binding and hmac.compare_digest(web_marker,'plugins.'+_digest(binding)):
             destination='/maimi/plugins/'
         elif binding and hmac.compare_digest(web_marker,'confidential.'+_digest(binding)):
