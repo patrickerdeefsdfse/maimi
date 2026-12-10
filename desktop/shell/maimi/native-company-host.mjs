@@ -18,7 +18,8 @@ export async function startNativeCompanyHost({ runtimeRoot, profileRoot, modelBa
     if(JSON.parse(fs.readFileSync(file,'utf8')).version!==TARGET.version)throw Error('NATIVE_RUNTIME_VERSION_MISMATCH');
   }
   const patch=[
-    {id:'session-persistence-jsonl',name:'@deepseek-ai/dsh-session-persistence-sqlite',config:{root:path.join(process.env.DSH_HOME,'sessions'),recovery:'report'}},
+    {id:'session-persistence-jsonl',disabled:true},
+    {insert:[{id:'session-persistence-sqlite',name:'@deepseek-ai/dsh-session-persistence-sqlite',config:{root:path.join(process.env.DSH_HOME,'sessions'),recovery:'report'}}]},
     {id:'session-query-sqlite',config:{path:path.join(profileRoot,'session-search.sqlite'),openAt:'first-search'}},
     {id:'speech-to-text',config:{defaultProvider:'sensevoice-local',autoOrder:['sensevoice-local']}},
     {insert:[{id:'maimi-web-search',name:new URL('./company-search.mjs',import.meta.url).href,config:{endpoint:modelBase+'/web-search'}}]},

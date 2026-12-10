@@ -376,7 +376,7 @@
     },
     {
       "path": "desktop/shell/maimi/native-company-host.mjs",
-      "sha256": "837c2df4f7758aff1f4eba0bfa3483ca98eb9bb36c1940f101045bb628baa1a0"
+      "sha256": "29c19c0a46bc9f343bbd812fd10642418e70c65a8ba1ac67415ef87575582270"
     },
     {
       "path": "desktop/shell/maimi/profile-state.mjs",
