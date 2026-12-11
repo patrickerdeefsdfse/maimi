@@ -124,7 +124,7 @@
     },
     {
       "path": "deploy/kustomize/base/maimi-production/Deployment/gateway.json",
-      "sha256": "cbab5681da1418f254d86eac7394212249595c90ac1576b8b2e602d427421943"
+      "sha256": "ab5a8976f758e5a25155165feba8c526eb22d2ff19a0cb27ed28f7fa544ed002"
     },
     {
       "path": "deploy/kustomize/base/maimi-production/Deployment/personal-cloud-manager.json",
@@ -356,11 +356,11 @@
     },
     {
       "path": "desktop/shell/maimi/company-desktop-session.mjs",
-      "sha256": "7d83ca61b7358575662b435c940316a3976d47713f27d79ddd90fadd1370ab38"
+      "sha256": "bef8eb6ebf074e9f1765265181e1f532547346f271fdf4759cdf49e73724defd"
     },
     {
       "path": "desktop/shell/maimi/company-host-child.mjs",
-      "sha256": "d9057a1e1b44bc06414c7ddd559f8e91fab53b130c107550d3dd4396e950be24"
+      "sha256": "69e5c8b0d811c9888f9ef455055e4b9a92cfd367ebcefd3ce02ca55c13f3bba3"
     },
     {
       "path": "desktop/shell/maimi/company-model-bridge.mjs",
@@ -384,7 +384,7 @@
     },
     {
       "path": "desktop/shell/maimi/employee-self-check.mjs",
-      "sha256": "3bd9d167c40ef8d31587ab5d3928855f47d2a54b3c8a631b735589e7d3887f69"
+      "sha256": "8df2401aca9acedad863df914d2836ee8d7a2fef4056c0ac79329eb75864996c"
     },
     {
       "path": "desktop/shell/maimi/ew-bridge.mjs",
@@ -460,7 +460,7 @@
     },
     {
       "path": "desktop/tests/ew-readonly.test.mjs",
-      "sha256": "0903d37db688f472bdf65152b39fcae3a1041030be6dfb03cf7e00248cef9420"
+      "sha256": "74ff312338989ba94fe47a9166ed54fdf2dc96ff47e4db27f1acd10562d7b7c5"
     },
     {
       "path": "desktop/tests/profile-state.test.mjs",
@@ -468,7 +468,7 @@
     },
     {
       "path": "desktop/tests/self-check.test.mjs",
-      "sha256": "3f70d202cae2817a7d1129b0a03a622853fb7a69fdacc89f7a22a1eb1416b32a"
+      "sha256": "cc989199a5cd52df654f645ab47d5c974fb0589e7a95cfca88b455d60060e1ac"
     },
     {
       "path": "docs/2026-12-09-runtime-verification.md",
@@ -1112,7 +1112,7 @@
     },
     {
       "path": "server/gateway/app/ew_readonly.py",
-      "sha256": "705830397ac17ac7393e9efd9ca2e4015d31e8b1b8c97050cb26ae1683c5c730"
+      "sha256": "905541899c523f130151b6cf27c9f3fc8149ad7a22bf8d45616699709acf352d"
     },
     {
       "path": "server/gateway/app/execution_bridge.py",
@@ -2379,6 +2379,14 @@
       "sha256": "05122b19f8bedf12fa7898169ac443337a4ba2985361414f248564d770e85523"
     },
     {
+      "path": "server/tests/test_ew_response_encoding.py",
+      "sha256": "f0202e048a5e24a14db76dea6265500827896c41c6bb4fcb8fd80ca2964df1cd"
+    },
+    {
+      "path": "server/tests/test_ew_result_contract.py",
+      "sha256": "84f8e82c50f2944f499c6f75ee7b596ae1d7bf931e48a58953c50db5b8771fd2"
+    },
+    {
       "path": "server/tests/test_execution_start_recovery.py",
       "sha256": "50c29edcea72205dbab65567460939c3f312efe2122b4e15e903d2fbfa23ccf1"
     },
@@ -2485,6 +2493,10 @@
     {
       "path": "server/worker/alpha4/enterprise-discovery-check.mjs",
       "sha256": "304a3b4375b5946944afbde43753cc5d85b0c549ac098104d707e3e9452f739a"
+    },
+    {
+      "path": "server/worker/alpha4/ew-tool-contract.test.mjs",
+      "sha256": "8bf054bf92abd0874978bd7cd10454a0097ec3fa572d2a021d7d653cb933991c"
     },
     {
       "path": "server/worker/alpha4/execution-fixture.mjs",

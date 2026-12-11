@@ -51,11 +51,12 @@ test('installed DSH runtime discovers only granted slash commands, isolates agen
   const {SkillRegistry}=await load('dsh-skill');
   const ctx=new Context();
   const allowed=new Set(keys);
-  let calls=0;
+  const calls=[];
   const bridge=await createCompanyModelBridge({getAuthorization:()=>account,gatewayOrigin:'http://127.0.0.1:9',testOnly:true,
     fetchImpl:async(url,options)=>{
       if(url.endsWith('/catalog'))return Response.json({items:[...allowed].map(plugin_key=>({plugin_key}))});
-      const {connector}=JSON.parse(options.body);calls++;
+      const {connector,action,arguments:args}=JSON.parse(options.body);
+      calls.push({connector,action,arguments:args});
       return allowed.has(connector)?Response.json({status:'completed',result:{rows:[]}}):Response.json({detail:'未获权限'},{status:403});
     }});
   const previous=process.env.MAIMI_LOCAL_MODEL_TOKEN;
@@ -74,7 +75,11 @@ test('installed DSH runtime discovers only granted slash commands, isolates agen
     await assert.rejects(invoke(a,'enterprise_tool_call',arg));
     await invoke(a,'enterprise_skill_select',{plugins:[keys[0]]});
     await invoke(a,'enterprise_tool_call',arg);
-    assert.equal(calls,1);
+    const materialQuery={connector:keys[0],action:'search_materials',arguments:{q:'ABC',q_mode:'prefix',sort:'m8_grade'}};
+    const replacements={connector:keys[0],action:'search_replacements',arguments:{item_code:'X-1',direction:'out',page:2,page_size:10}};
+    await invoke(a,'enterprise_tool_call',materialQuery);
+    await invoke(a,'enterprise_tool_call',replacements);
+    assert.deepEqual(calls,[arg,materialQuery,replacements]);
     allowed.delete(keys[0]);
     assert.deepEqual((await ctx.skills.list()).map(x=>x.name),[keys[1]]);
     assert.equal(await ctx.skills.get(keys[0]),undefined);

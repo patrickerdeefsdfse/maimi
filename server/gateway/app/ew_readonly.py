@@ -5,6 +5,7 @@ import asyncio
 import json
 import os
 import re
+import zlib
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -58,6 +59,8 @@ class Parameter(Input):
 
 class Materials(Page):
     q: Query | None = None
+    q_mode: Literal["auto", "exact", "prefix", "fuzzy"] | None = None
+    sort: Literal["relevance", "m8_grade", "purchase_qty", "part_number"] | None = None
     category: ShortText | None = None
     manufacturers: list[ShortText] = Field(default_factory=list, max_length=12)
     m8_only_preferred: bool = False
@@ -77,6 +80,8 @@ class Component(Input):
 class Replacements(Input):
     item_code: ItemCode
     direction: Literal["out", "in"] = "out"
+    page: int | None = Field(default=None, ge=1, le=1000)
+    page_size: int | None = Field(default=None, ge=1, le=50)
 
 
 class Datasheets(Page):
@@ -183,6 +188,32 @@ def _raise_status(status):
     raise EwFailure(code or "ew_unavailable")
 
 
+async def _response_body(response):
+    encoding = response.headers.get("Content-Encoding", "identity").strip().lower()
+    if encoding not in ("identity", "gzip"):
+        raise EwFailure("ew_invalid_response")
+    inflater = zlib.decompressobj(16 + zlib.MAX_WBITS) if encoding == "gzip" else None
+    # Read gzip before httpx decoding so both transfer and decoded sizes are bounded.
+    stream = response.aiter_raw(32768) if inflater else response.aiter_bytes(32768)
+    wire_bytes = 0
+    body = bytearray()
+    try:
+        async for chunk in stream:
+            wire_bytes += len(chunk)
+            if wire_bytes > MAX_BODY:
+                raise EwFailure("ew_result_too_large")
+            if inflater:
+                chunk = inflater.decompress(chunk, MAX_BODY - len(body) + 1)
+            if len(chunk) > MAX_BODY - len(body):
+                raise EwFailure("ew_result_too_large")
+            body.extend(chunk)
+        if inflater and (not inflater.eof or inflater.unused_data):
+            raise EwFailure("ew_invalid_response")
+    except zlib.error:
+        raise EwFailure("ew_invalid_response") from None
+    return body
+
+
 class _Reader:
     def __init__(self, plugin, trace_id):
         self.origin, self.key = _configuration(plugin)
@@ -201,13 +232,7 @@ class _Reader:
             media_type = response.headers.get("content-type", "").partition(";")[0].strip().lower()
             if not (media_type == "application/json" or (media_type.startswith("application/") and media_type.endswith("+json"))):
                 raise EwFailure("ew_invalid_response")
-            if response.headers.get("Content-Encoding", "identity").lower() != "identity":
-                raise EwFailure("ew_invalid_response")
-            wire = bytearray()
-            async for chunk in response.aiter_bytes(chunk_size=32768):
-                if len(wire) + len(chunk) > MAX_BODY:
-                    raise EwFailure("ew_result_too_large")
-                wire.extend(chunk)
+            wire = await _response_body(response)
             try:
                 envelope = json.loads(wire)
             except (ValueError, RecursionError):
@@ -225,7 +250,7 @@ class _Reader:
 
 # Only response fields relevant to the declared operation cross the gateway.
 _MATERIAL_FIELDS = frozenset("""
-    id component_basics_id item_code part_number manufacturer_name category category_root root
+    id component_basics_id item_code part_number manufacturer_name manufacturer category category_root root
     name name_cn label field param parameters params params_cn value value2 unit samples distribution
     key count is_select approx_value has_datasheet replacement_count m8_optimum_grade m8_grade
     device_description description category_name subcategory children total total_approximate page
@@ -238,30 +263,86 @@ _MATERIAL_FIELDS = frozenset("""
     repl_item_code repl_part_number replacement_item_code replacement_part_number
 """.split())
 _DYNAMIC = {"params", "params_cn", "by_level", "highlight", "highlights"}
-_BLOCKED = frozenset({"token", "access_token", "refresh_token", "api_key", "apikey", "password", "secret",
-                      "authorization", "cookie", "set-cookie", "credentials", "debug", "raw_query"})
+_PRIVATE_FIELD = re.compile(
+    r"(?:token|apikey|accesskey|secret|passwd|password|credential|authorization|cookie|"
+    r"private|internal|debug|traceid|stacktrace|rawquery|queryplan|connectionstring|"
+    r"^acl|^accesscontrol|^permissions?|^hidden|^restricted|"
+    r"url|uri$|filepath|storagepath|localpath|storagekey|objectkey|blobkey|"
+    r"权限|令牌|口令|密码|密钥|凭据|私有|内部链接|访问地址|存储路径)"
+)
+_CONTROL_FIELDS = frozenset("""
+    acl auth role roles grants scope scopes permissions visibility ispublic published ispublished ishidden
+    isdraft publishstatus publicationstatus
+    owner ownerid ownername uploader createdby updatedby hidden hiddenfields restrictedfields
+    headers sql dsn authconfig config metadata env environment filesystem path href link links
+    fileobj images attachments mine shared shares
+""".split())
+_REFERENCE = re.compile(r"(?:\b(?:[\w+.-]{1,20}://|(?:javascript|data):)|\\\\)[^\s<>\"']+", re.IGNORECASE)
 _KB_FIELDS = frozenset("""
     id doc_id document_id file_id title doc_title document_title name source source_name file_name
     source_file page page_number page_no section location position chunk_id chunk_index
     content text chunk_text snippet excerpt summary body score relevance highlight
-    highlights passage content_text document_name doc_name source_title doc_code filename
+    highlights passage content_text document_name doc_name source_title doc_code filename chunks file_type remark
 """.split())
 
 
-def _project(value, fields, *, dynamic=False, depth=0):
+def _business_field(key):
+    if not key or len(key) > 100 or key.startswith("_") or not key.isprintable():
+        return False
+    compact = re.sub(r"[\W_]+", "", key.casefold())
+    return bool(compact) and compact not in _CONTROL_FIELDS and not _PRIVATE_FIELD.search(compact)
+
+
+def _check_public_row(value):
+    for key, flag in value.items():
+        name = re.sub(r"[\W_]+", "", key.casefold())
+        if ((name == "visibility" and flag != "public")
+                or (name in {"ishidden", "hidden", "isprivate", "private", "restricted"} and flag in (True, "true", "1"))
+                or (name in {"ispublic", "ispublished", "published"} and flag not in (True, "true", "1"))
+                or (name == "isdraft" and flag not in (False, "false", "0"))
+                or (name in {"publishstatus", "publicationstatus"} and flag != "published")
+                or (name in {"acl", "hiddenfields", "privatefields", "restrictedfields"} and flag)):
+            raise EwFailure("ew_repo_denied")
+
+
+def _project(value, fields, *, dynamic=False, depth=0, public_only=False):
     if depth > 7:
         return None
     if isinstance(value, list):
-        return [_project(v, fields, dynamic=dynamic, depth=depth+1) for v in value[:500]]
+        return [_project(v, fields, dynamic=dynamic, depth=depth+1, public_only=public_only) for v in value[:500]]
     if isinstance(value, dict):
+        if public_only:
+            _check_public_row(value)
         result = {}
         for key, v in value.items():
-            if len(result) < 96 and len(key) <= 100 and key.lower() not in _BLOCKED and (key in fields or dynamic):
-                result[key] = _project(v, fields, dynamic=key in _DYNAMIC, depth=depth+1)
+            if len(result) >= 96:
+                break
+            if (key in fields or dynamic) and _business_field(key):
+                child_dynamic = dynamic or (not public_only and key in _DYNAMIC)
+                result[key] = _project(v, fields, dynamic=child_dynamic, depth=depth+1, public_only=public_only)
         return result
     if isinstance(value, str):
-        return value[:2400]
+        return _REFERENCE.sub("[链接已省略]", value[:2400])
     return value
+
+
+def _published_row(row):
+    # Public search items can have business-defined columns. Only scalar columns and
+    # scalar arrays are dynamic; structures such as chunks use known citation/text fields.
+    if not isinstance(row, dict):
+        raise EwFailure("ew_invalid_response")
+    result = _project(row, _KB_FIELDS, public_only=True)
+    for key, value in row.items():
+        if len(result) >= 96:
+            break
+        if key in _KB_FIELDS or not _business_field(key) or isinstance(value, dict):
+            continue
+        if isinstance(value, list) and any(isinstance(item, (dict, list)) for item in value):
+            continue
+        result[key] = _project(value, frozenset())
+    if not result:
+        raise EwFailure("ew_invalid_response")
+    return result
 
 
 def _public_codes():
@@ -299,10 +380,11 @@ async def _knowledge(reader, action, args):
     # Recheck after an in-flight search so withdrawal of publication suppresses the result.
     if code not in await _public_repos(reader):
         raise EwFailure("ew_repo_denied")
-    rows = [_project(row, _KB_FIELDS) for row in data["items"][:args["page_size"]] if isinstance(row, dict)]
-    if any(not row for row in rows) or len(rows) != min(len(data["items"]), args["page_size"]):
-        raise EwFailure("ew_invalid_response")
-    return {"repository": repos[code], "items": rows, "page": args["page"]}
+    rows = [_published_row(row) for row in data["items"][:args["page_size"]]]
+    result = {"repository": repos[code], "items": rows, "page": args["page"]}
+    if type(data.get("total")) is int and data["total"] >= 0:
+        result["total"] = data["total"]
+    return result
 
 
 async def _material(reader, action, args):
@@ -316,8 +398,8 @@ async def _material(reader, action, args):
         for detail in details:
             if isinstance(detail, BaseException):
                 raise detail
-        data = {"component": details[0], "parameters": details[1]}
-        return _project(data, _MATERIAL_FIELDS | {"component"})
+        return {"component": _project(details[0], _MATERIAL_FIELDS),
+                "parameters": _project(details[1], _MATERIAL_FIELDS, dynamic=True)}
     elif action == "read_datasheet":
         data = await reader.fetch("GET", "datasheets/md-text/" + args["item_code"],
                                   params={"part_number": args["part_number"]} if args.get("part_number") else None)
@@ -335,7 +417,12 @@ async def _material(reader, action, args):
         path = {"search_materials": "search/materials", "search_replacements": "search/replacements",
                 "search_datasheets": "search/datasheets"}[action]
         data = await reader.fetch("POST", path, body=args)
-    projected = _project(data, _MATERIAL_FIELDS)
+    fields = _MATERIAL_FIELDS
+    if action == "search_replacements":
+        if not isinstance(data, dict) or not any(isinstance(data.get(k), list) for k in ("list", "items", "replacements")):
+            raise EwFailure("ew_invalid_response")
+        fields = fields | {"list"}
+    projected = _project(data, fields)
     if data and not projected:
         raise EwFailure("ew_invalid_response")
     # A schema mismatch must not appear as an empty search to the employee.
@@ -344,7 +431,7 @@ async def _material(reader, action, args):
     if action == "categories" and not (isinstance(data, dict) and any(isinstance(data.get(k), list) for k in ("categories", "parameters"))):
         raise EwFailure("ew_invalid_response")
     if isinstance(projected, dict):
-        for name in ("items", "hits", "replacements"):
+        for name in ("items", "hits", "replacements", "list"):
             rows = projected.get(name)
             if isinstance(rows, list) and any(not isinstance(row, dict) or not row for row in rows):
                 raise EwFailure("ew_invalid_response")

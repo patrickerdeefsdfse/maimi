@@ -12,6 +12,29 @@ async function canWrite(workspace) {
   }
 }
 
+// Deliver the result of a slow lookup on the next check, at most once and
+// only while fresh. Sessions never share pending or completed checks.
+export function createWpsCheck(inspect, waitMs = 1500) {
+  let probe;
+  return async () => {
+    if (!probe || (probe.finishedAt && Date.now() - probe.finishedAt > 30_000)) {
+      const entry = {finishedAt: 0};
+      entry.promise = Promise.resolve().then(inspect).finally(() => { entry.finishedAt = Date.now(); });
+      probe = entry;
+    }
+    const current = probe;
+    let timer;
+    try {
+      return await Promise.race([current.promise, new Promise(resolve => {
+        timer = setTimeout(() => resolve('loading'), waitMs);
+      })]);
+    } finally {
+      clearTimeout(timer);
+      if (current.finishedAt && probe === current) probe = undefined;
+    }
+  };
+}
+
 /** Called by the native application menu; all network destinations and result text are fixed. */
 export async function desktopSelfCheck({
   token, workspace, hasWps, gateway = deployment.GATEWAY, request = fetch,
@@ -44,7 +67,10 @@ export async function desktopSelfCheck({
     const [write, skill] = await Promise.allSettled([canWrite(workspace), hasWps()]);
     return [
       write.status === 'fulfilled' ? '本机工作目录 · 正常　已验证可创建、写入和删除临时文件。' : '本机工作目录 · 异常　请核对当前账号的工作区写入权限。',
-      skill.status === 'fulfilled' && skill.value === true ? 'WPS 读取技能 · 正常　当前工作区已发现 wps-read。' : 'WPS 读取技能 · 待确认　请检查桌面版本并重开工作区。',
+      skill.status === 'rejected' ? 'WPS 读取技能 · 待确认　技能目录查询失败，请稍后再次自检。'
+        : skill.value === 'loading' ? 'WPS 读取技能 · 检查中　正在加载技能目录，可稍后再次自检。'
+        : skill.value === true ? 'WPS 读取技能 · 正常　当前工作区已发现 wps-read。'
+        : 'WPS 读取技能 · 未发现　请检查当前工作区的技能和桌面版本。',
     ];
   }
   const [gatewayStatus, sessionStatus, modelStatus, local] = await Promise.all([

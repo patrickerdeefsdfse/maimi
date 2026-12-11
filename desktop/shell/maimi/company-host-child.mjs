@@ -48,7 +48,7 @@ process.on('message',async message=>{
  try{
   if(message.type==='inspect-wps'){
    if(stopping||!application)throw Error();
-   const skill=await application.ctx.skills.get('wps-read');
+   const skill=await application.ctx.skills.get('wps-read',{signal:AbortSignal.timeout(60_000)});
    await send({type:message.type,requestId:message.requestId,available:skill?.provider==='maimi-wps'});
   }
   if(message.type==='apply-distribution'){
