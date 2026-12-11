@@ -86,6 +86,10 @@ function node(tag, text, className) {
 function retainedGrant(plugin) {
   return plugin.state === 'withdrawn' && plugin.enabled === true;
 }
+function grantable(plugin) {
+  // Built-in entries have no release row. Packages must be published.
+  return plugin.state == null || plugin.state === 'published';
+}
 function focusRowAction(listId, key, label) {
   if (document.activeElement !== document.body) return;
   const row = Array.from(el(listId).children).find(item => item.dataset.key === key);
@@ -123,8 +127,8 @@ function render() {
       const checkbox = document.createElement('input');
       checkbox.type = 'checkbox';
       checkbox.checked = selectedPlugins.has(row.dataset.key);
-      checkbox.disabled = batchRunning;
-      checkbox.setAttribute('aria-label', '选择 ' + plugin.name + ' ' + plugin.version);
+      checkbox.disabled = batchRunning || (!grantable(plugin) && scope !== 'retained');
+      checkbox.setAttribute('aria-label', '选择 ' + plugin.name + ' ' + plugin.version + (grantable(plugin) ? '' : '，仅可收回授权'));
       checkbox.addEventListener('change', () => {
         if (checkbox.checked) selectedPlugins.set(row.dataset.key, plugin);
         else selectedPlugins.delete(row.dataset.key);
@@ -135,7 +139,8 @@ function render() {
     }
     pick.append(node('span',plugin.name));
     const kind = plugin.delivery === 'bundled_skill' ? '内置技能' : plugin.kind === 'native' ? '桌面插件' : plugin.kind === 'skill' ? '工作技能' : '';
-    info.append(pick, node('small',[kind,'版本 ' + plugin.version,plugin.restricted ? '受岗位权限限制' : ''].filter(Boolean).join(' · ')));
+    info.append(pick, node('small',[kind,'版本 ' + plugin.version,plugin.restricted ? '受岗位权限限制' : '',
+      grantable(plugin) ? '' : '在“停用后保留授权”筛选中可收回'].filter(Boolean).join(' · ')));
     row.append(info);
     if (employee) {
       row.append(clientStatusPanel(plugin));
@@ -215,14 +220,14 @@ function cancelBatch() {
   el('batch-confirmation').hidden = true;
 }
 function syncBatch() {
-  const boxes = Array.from(el('items').querySelectorAll('.pick-item input'));
+  const boxes = Array.from(el('items').querySelectorAll('.pick-item input:enabled'));
   const checked = boxes.filter(box => box.checked).length;
   el('select-visible').indeterminate = checked > 0 && checked < boxes.length;
   el('select-visible').checked = !!boxes.length && checked === boxes.length;
   el('select-visible').disabled = !boxes.length || batchRunning;
   el('batch-summary').textContent = targetEmployees.length + ' 位员工 · 已选 ' + selectedPlugins.size + ' 项';
   const disabled = batchRunning || !selectedPlugins.size || !targetEmployees.length;
-  el('bulk-grant').disabled = disabled;
+  el('bulk-grant').disabled = disabled || ![...selectedPlugins.values()].some(grantable);
   el('bulk-revoke').disabled = disabled;
   employeeInput.disabled = batchRunning;
   el('lookup').querySelector('button').disabled = batchRunning;
@@ -230,6 +235,7 @@ function syncBatch() {
 el('select-visible').addEventListener('change', () => {
   const checked = el('select-visible').checked;
   for (const item of el('items').children) {
+    if (!item.querySelector('.pick-item input:enabled')) continue;
     if (checked) selectedPlugins.set(item.dataset.key,plugins.find(p=>releaseKey(p)===item.dataset.key));
     else selectedPlugins.delete(item.dataset.key);
   }
@@ -238,17 +244,21 @@ el('select-visible').addEventListener('change', () => {
 });
 function prepareBatch(enabled) {
   if (!authorized || batchRunning || !targetEmployees.length || !selectedPlugins.size) return;
-  if (targetEmployees.length > 200 || selectedPlugins.size > 50 || targetEmployees.length * selectedPlugins.size > 5000) {
+  const selection = [...selectedPlugins.values()].filter(p => !enabled || grantable(p));
+  if (!selection.length) return;
+  if (targetEmployees.length > 200 || selection.length > 50 || targetEmployees.length * selection.length > 5000) {
     statusText.textContent = '请分批提交，每批最多 200 位员工、50 个版本，员工与版本的组合不超过 5,000 项。';
     return;
   }
-  const snapshot = {request_id:crypto.randomUUID(), enabled, employees:[...targetEmployees], plugins:[...selectedPlugins.values()]};
+  const snapshot = {request_id:crypto.randomUUID(), enabled, employees:[...targetEmployees], plugins:selection};
   pendingBatch = snapshot;
   const action = enabled ? '开通' : '收回';
   el('batch-confirm-title').textContent = enabled
     ? '为 ' + snapshot.employees.length + ' 位员工开通 ' + snapshot.plugins.length + ' 项权限？'
     : '收回 ' + snapshot.employees.length + ' 位员工的 ' + snapshot.plugins.length + ' 项权限？';
-  el('batch-confirm-targets').textContent = snapshot.employees.join('、');
+  const excluded = selectedPlugins.size - selection.length;
+  el('batch-confirm-targets').textContent = snapshot.employees.join('、') +
+    (excluded ? '；已跳过 ' + excluded + ' 项不可开通的版本。' : '');
   el('batch-confirm-items').replaceChildren(...snapshot.plugins.map(p=>node('li',p.name + ' · ' + p.version)));
   el('batch-accept').textContent = '确认' + action;
   el('batch-confirmation').hidden = false;

@@ -13,6 +13,7 @@ import time
 MULTIPART_TYPES = frozenset(('multipart/form-data', 'multipart/from-data'))
 
 MAX_BODY = 32 * 1024 * 1024
+TRANSFER_BLOCK = 256 * 1024
 MAX_HEADERS = 8192
 MAX_CONTENT_TYPE = 512
 TSD_HEADER = b'%TSD-Header-###%'
@@ -100,7 +101,8 @@ def filename_parameter(params):
         invalid()
 
 
-def single_file(content_type, body):
+def single_file_span(content_type, read, size):
+    """Validate the complete browser envelope with bounded reads and return its payload span."""
     if len(content_type) > MAX_CONTENT_TYPE:
         invalid()
     media, options = parameters(content_type)
@@ -108,12 +110,13 @@ def single_file(content_type, body):
         invalid()
     boundary = options['boundary'].encode('ascii')
     opening = b'--' + boundary + b'\r\n'
-    if not body.startswith(opening):
+    prefix = read(0, len(opening) + MAX_HEADERS + 4)
+    if not prefix.startswith(opening):
         invalid()
-    header_end = body.find(b'\r\n\r\n', len(opening), len(opening) + MAX_HEADERS + 4)
+    header_end = prefix.find(b'\r\n\r\n', len(opening))
     if header_end < 0 or header_end - len(opening) > MAX_HEADERS:
         invalid()
-    raw_headers = body[len(opening):header_end]
+    raw_headers = prefix[len(opening):header_end]
     try:
         text = raw_headers.decode('utf-8', 'strict')
     except UnicodeError:
@@ -139,18 +142,30 @@ def single_file(content_type, body):
             invalid()
     start = header_end + 4
     marker = b'\r\n--' + boundary
-    end = body.find(marker, start)
-    while end >= 0:
-        tail = end + len(marker)
-        if len(body) - tail in (2, 4) and body[tail:] in (b'--', b'--\r\n'):
-            # The gateway accumulates into a bytearray. Materialize the bytes
-            # HTTPX needs once, after locating the final boundary.
-            return bytes(memoryview(body)[start:end])
-        if body[tail:tail + 2] in (b'\r\n', b'--'):
-            # A second part, nested form or epilogue is not this protocol.
+    delimiter = re.compile(re.escape(marker) + rb'(?=\r\n|--)')
+    carry = b''
+    offset = start
+    while offset < size:
+        chunk = read(offset, min(TRANSFER_BLOCK, size - offset))
+        if not chunk:
             invalid()
-        end = body.find(marker, end + len(marker))
+        window = carry + chunk
+        found = delimiter.search(window)
+        if found is not None:
+            end = offset - len(carry) + found.start()
+            tail = end + len(marker)
+            if size - tail in (2, 4) and read(tail, 4) in (b'--', b'--\r\n'):
+                return start, end - start
+            invalid()
+        # Include the two-byte suffix in delimiter detection across reads.
+        carry = window[-(len(marker) + 1):]
+        offset += len(chunk)
     invalid()
+
+
+def single_file(content_type, body):
+    start, length = single_file_span(content_type, lambda pos, n: body[pos:pos + n], len(body))
+    return bytes(memoryview(body)[start:start + length])
 
 
 def file_format(data):
@@ -179,6 +194,25 @@ def prepare_upload(content_type, body):
     if category == 'TSD':
         raise UploadError('personal_cloud_upload_still_encrypted', 422, protocol, 'TSD')
     return body, content_type, protocol, category
+
+
+def prepare_file(content_type, stream, size):
+    """Position a private seekable spool at the validated native payload."""
+    def read(position, length):
+        stream.seek(position)
+        return stream.read(length)
+
+    protocol = 'RAW'
+    start, length = 0, size
+    if content_type.split(';', 1)[0].strip().lower() in MULTIPART_TYPES:
+        protocol = 'MULTIPART'
+        start, length = single_file_span(content_type, read, size)
+        content_type = 'application/octet-stream'
+    category = file_format(read(start, min(length, 32)))
+    if category == 'TSD':
+        raise UploadError('personal_cloud_upload_still_encrypted', 422, protocol, category)
+    stream.seek(start)
+    return length, content_type, protocol, category
 
 
 _rate_lock = threading.Lock()

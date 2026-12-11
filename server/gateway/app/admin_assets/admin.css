@@ -60,3 +60,8 @@ body.admin-console::before{display:none}
 @media(max-width:860px){.admin-rail{width:166px;padding-inline:10px}.admin-content{margin-left:166px;padding:23px 15px}.admin-menu a{padding:9px 10px}.admin-content #cards,.admin-content #history-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.admin-rail{position:static;width:100%;padding:9px 13px;border:0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:1fr auto}.admin-brand{padding:0;display:block}.admin-brand strong{font-size:16px}.admin-brand span{font-size:12px;margin-left:8px}.admin-back{grid-column:2;grid-row:1;border:0;padding:0;min-height:20px}.admin-menu{display:flex;flex-wrap:wrap;grid-column:1/-1;grid-row:2;border:0;padding-top:8px;gap:2px}.admin-menu a{font-size:12px;min-height:30px;padding:5px 8px;gap:4px}.admin-menu svg{width:14px;height:14px}.admin-content{margin-left:0;padding:17px 10px}.admin-content .heading{align-items:flex-start}.admin-content .cards{gap:6px}.result-line{flex-wrap:wrap}}
 @media(max-width:600px){.admin-rail nav.admin-menu{grid-row:auto}}
+@media (max-width:540px) {
+  .admin-content #service-cards { grid-template-columns:minmax(0,1fr); }
+  .admin-content #service-cards .card { min-width:0; overflow-wrap:anywhere; }
+  .admin-content .client-status :is(th,td) { padding:6px 4px; white-space:normal; overflow-wrap:anywhere; }
+}

@@ -90,8 +90,45 @@
     doc.addEventListener('load',e=>{if(e.target?.tagName==='IFRAME')frame(e.target);},true);
     for (const node of doc.querySelectorAll('iframe')) frame(node);
   }
+  function watchWorkspaceRecovery() {
+    const session = window.__MEGMEET_WEB_SESSION__;
+    if (location.pathname !== '/maimi/web/chat' || !session) return;
+    let notice, attempted = false;
+    function render() {
+      const {status} = session.getSnapshot();
+      if (status === 'recovering') attempted = true;
+      // The native adapter can be absent briefly during initial binding or idle
+      // disposal. Only report its absence when a recovery actually requested it.
+      const failed = status === 'recovery_failed' || status === 'refresh_waiting' ||
+        (status === 'transport_unavailable' && attempted);
+      if (status !== 'recovering' && status !== 'queued' && !failed) attempted = false;
+      if (!failed || document.hidden || navigator.onLine === false || dialog) {
+        notice?.remove(); notice = undefined;
+        return;
+      }
+      if (notice) return;
+      notice = document.createElement('section');
+      notice.id = 'maimi-workspace-recovery';
+      notice.setAttribute('role', 'status');
+      notice.style.cssText = 'position:fixed;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 24px);box-sizing:border-box;z-index:1000;display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid #cad9cd;border-radius:8px;background:#f9faf6;color:#254337;font:14px/1.5 system-ui';
+      const text = document.createElement('span');
+      text.textContent = '工作区连接未恢复，当前输入已保留。';
+      const button = document.createElement('button');
+      button.type = 'button'; button.textContent = '重新连接';
+      button.style.cssText = 'flex:none;border:0;border-radius:6px;padding:4px 8px;background:#226354;color:white;font:inherit;cursor:pointer';
+      button.onclick = () => session.resume();
+      notice.append(text, button);
+      document.body.append(notice);
+    }
+    session.subscribe(render);
+    document.addEventListener('visibilitychange', render);
+    window.addEventListener('offline', render);
+    window.addEventListener('online', render);
+    render();
+  }
   function start() {
     watch(document);
+    watchWorkspaceRecovery();
     window.addEventListener('maimi:verify-web-session', verify);
     // The first load already checks below. A page restored from the browser
     // cache needs a new deadline because its timers were suspended.

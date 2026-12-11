@@ -7,7 +7,7 @@ import re
 import shutil
 import stat
 import subprocess
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 
 NAMESPACES = ('maimi-production', 'maimi-production-execution')
@@ -134,6 +134,41 @@ def capture(destination, site_values=None):
     return len(resources)
 
 
+HISTORICAL_SQL = PurePosixPath("/app/migrations/004_tokenkey_default_model.sql")
+BRAND_DIRECTORY = PurePosixPath("/app/app/plugin_admin_assets")
+
+
+def check_gateway_mounts(pod_spec):
+    volumes = {volume["name"]: volume for volume in pod_spec["volumes"]}
+    gateway, = [c for c in pod_spec["containers"] if c["name"] == "gateway"]
+    legacy = 0
+    artwork = 0
+    for mount in gateway.get("volumeMounts", []):
+        path = PurePosixPath(mount["mountPath"])
+        if (not path.is_absolute() or ".." in path.parts or path == PurePosixPath("/") or
+                path.anchor != "/" or str(path) != mount["mountPath"]):
+            raise ValueError("invalid gateway mount path")
+        if not path.is_relative_to("/app"):
+            continue
+        volume = volumes[mount["name"]]
+        if not mount.get("readOnly") or not mount.get("subPath") or mount.get("subPathExpr"):
+            raise ValueError("application file mount must use a read-only fixed subPath")
+        if path == HISTORICAL_SQL:
+            items = volume.get("secret", {}).get("items", [])
+            if len(items) != 1 or items[0]["path"] != mount["subPath"]:
+                raise ValueError("historical migration requires single-key projection")
+            legacy += 1
+        elif (path.parent == BRAND_DIRECTORY and
+              re.fullmatch(r"[a-zA-Z0-9_.-]+\.(?:jpg|jpeg|png|webp)", path.name) and
+              "persistentVolumeClaim" in volume):
+            artwork += 1
+        else:
+            raise ValueError("volume overlays a gateway application path")
+    if legacy > 1:
+        raise ValueError("duplicate historical migration mount")
+    return {"code_overlays": 0, "historical_sql_mounts": legacy, "artwork_mounts": artwork}
+
+
 def check_ew_address(value):
     endpoint = ipaddress.ip_network(value)
     if endpoint.version != 4 or endpoint.prefixlen != 32:
@@ -149,6 +184,17 @@ def render(source, site_values, target):
         raise ValueError('site values do not match template bindings')
     if EW_POLICY in schema:
         check_ew_address(values[EW_POLICY][EW_CIDR])
+    gateway = 'maimi-production/Deployment/gateway'
+    gateway_path = source/'base'/ (gateway + '.json')
+    if gateway_path.is_file():
+        deployment = json.loads(gateway_path.read_bytes())
+        for pointer, value in values.get(gateway, {}).items():
+            cursor = deployment
+            parts = [p.replace('~1','/').replace('~0','~') for p in pointer[1:].split('/')]
+            for part in parts[:-1]:
+                cursor = cursor[int(part)] if isinstance(cursor,list) else cursor[part]
+            cursor[int(parts[-1]) if isinstance(cursor,list) else parts[-1]] = value
+        check_gateway_mounts(deployment['spec']['template']['spec'])
     target.mkdir(mode=0o700,parents=True,exist_ok=False)
     shutil.copytree(source/'base',target/'base')
     patches=[]

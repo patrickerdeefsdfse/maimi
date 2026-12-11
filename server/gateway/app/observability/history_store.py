@@ -6,6 +6,7 @@ metadata: 30 days. No prompts, filenames, URLs, credentials or raw logs.
 import hashlib, math, re, time
 from contextlib import contextmanager
 from .. import db_pool
+from . import gateway_http
 
 DAY=86400
 RETENTION={'minutes_days':3,'hours_days':30,'daily_days':180,'per_user_days':30,'device_days':30}
@@ -37,6 +38,20 @@ def flatten(view):
             d=r.get('disks',{}).get(disk,{})
             if number(d.get('total_bytes')) and d['total_bytes']>0 and number(d.get('available_bytes')):
                 add('disk_'+disk,role,max(0,1-d['available_bytes']/d['total_bytes']))
+        if role in ('B1','B2'):
+            memory = h.get('redis_memory') or {}
+            if memory.get('status') == 'observed':
+                add('redis_used_bytes', role, memory.get('used_bytes'))
+                aof = memory.get('aof') or {}
+                if aof.get('status') == 'observed':
+                    add('redis_aof_bytes', role, aof.get('bytes'))
+    primaries = [p for role,p in (view.get('postgres_hosts') or {}).items()
+                 if role in ('B1','B2') and p.get('status') == 'observed' and p.get('recovery') is False]
+    if len(primaries) == 1:
+        replay = [r['replay_lag_bytes'] for r in primaries[0].get('replication', [])
+                  if r.get('state') == 'streaming' and number(r.get('replay_lag_bytes'))]
+        if replay:
+            add('pg_replay_bytes', 'primary', max(replay))
     db=view.get('database',{})
     if db.get('status')=='available':
         add('db_connections','all',db.get('connections'))
@@ -47,6 +62,23 @@ def flatten(view):
     s=view.get('storage',{})
     if s.get('status')=='available':add('storage_bytes','all',s.get('global',{}).get('charged_bytes'))
     return out
+
+
+def save_http(histogram, *, closing=False):
+    snapshots = histogram.ready(time.time(), closing=closing)
+    if not snapshots:
+        return
+    values = [(bucket, metric, histogram.publisher, count, peak) for bucket, counts in snapshots
+              for metric, (count, peak) in counts.items()]
+    # Each process keeps its own immutable minute key; retries replace only
+    # that publisher's count. Both replicas contribute even when host polling
+    # is serialized by the shared advisory lock.
+    with connect() as c, c.cursor() as cur:
+        cur.executemany('''INSERT INTO maimi_monitor.series(step,bucket,metric,scope,samples,total,low,high)
+          VALUES(60,%s,%s,%s,1,%s,0,%s) ON CONFLICT(step,bucket,metric,scope)
+          DO UPDATE SET total=greatest(maimi_monitor.series.total,excluded.total),
+                        high=greatest(maimi_monitor.series.high,excluded.high)''', values)
+    histogram.ack(snapshots)
 
 def save_sample(view,now=None):
     now=int(time.time() if now is None else now);bucket=now//60*60
@@ -145,8 +177,12 @@ def history(window):
         c.execute('SET TRANSACTION READ ONLY')
         states={r['name']:r['value'] for r in c.execute('SELECT name,value FROM maimi_monitor.state')}
         database_bytes=c.execute("SELECT coalesce(sum(pg_total_relation_size(c.oid)),0)::bigint AS bytes FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='maimi_monitor' AND c.relkind='r'").fetchone()['bytes']
+        http_metrics = [*gateway_http.METRICS, gateway_http.ERRORS]
         points=list(c.execute('''SELECT bucket,metric,scope,samples,total/samples AS average,high FROM maimi_monitor.series
-          WHERE step=%s AND bucket>=%s ORDER BY bucket,metric,scope LIMIT 50000''',(step,since)))
+          WHERE step=%s AND bucket>=%s AND NOT(metric=ANY(%s)) ORDER BY bucket,metric,scope LIMIT 65000''',(step,since,http_metrics)))
+        http = gateway_http.summarize(c.execute('''SELECT bucket,metric,sum(total) AS count,max(high) AS peak
+          FROM maimi_monitor.series WHERE step=%s AND bucket>=%s AND metric=ANY(%s)
+          GROUP BY bucket,metric''',(step,since,http_metrics)))
         calendar_start = day(now) - (days - 1) * DAY
         totals=list(c.execute('SELECT * FROM maimi_monitor.day_totals WHERE day BETWEEN %s AND %s ORDER BY day',
                               (calendar_start,day(now))))
@@ -179,7 +215,7 @@ def history(window):
     return {'status':'available','window':window,'step':step,'generated_at':now,'started_at':states.get('started_at'),
       'last_sample':states.get('last_sample'),'last_event_loss':states.get('last_event_loss'),
       'retention':dict(RETENTION),'database_bytes':database_bytes,
-      'series':points,'days':totals,'skill_calls':skill_calls,'channels':channels,'activity':active,'users':users[:500],'users_complete':len(users)<=500,'devices':devices,
+      'series':points,'gateway_http':http,'days':totals,'skill_calls':skill_calls,'channels':channels,'activity':active,'users':users[:500],'users_complete':len(users)<=500,'devices':devices,
       'desktop_outcomes':outcomes[:500], 'desktop_outcomes_complete':len(outcomes)<=500,
       'scope':'authenticated_model_task_office_and_interactive_requests','desktop_status':'requires_instrumented_company_desktop',
       'note':'日活是实际操作用户去重，周活按七日用户去重；后台心跳不计活跃。离线桌面本地任务不可观测。'}

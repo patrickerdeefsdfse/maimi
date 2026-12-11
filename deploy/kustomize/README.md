@@ -22,6 +22,12 @@ kubectl diff --server-side --field-manager=maimi-deployment -f desired.yaml
 
 Review diffs on the deployment host. They contain the private configuration values. For an approved rollout, apply the same manifest with the release identity, wait for each Deployment's observed generation and check ready Service endpoints. A field ownership conflict needs review before applying. Preserve the previous image digests and site overlay for rollback.
 
+## Gateway application files and site settings
+
+Build Python modules and current migrations into the gateway image. Pass the rendered gateway Deployment JSON to `python3 deploy/kubernetes/gateway_program_mounts.py` before creating its canary. The check permits a read-only brand image from the site asset volume and a single-key projection for the historical `004_tokenkey_default_model.sql`. The database stores that migration's original site-specific checksum. Check the installed SQL against `platform.schema_migrations` on both gateway replicas during an upgrade.
+
+Configure the identity-query and access-verification URLs, model provider URLs, monitor service CIDR, CA fingerprint, and both monitor ConfigMap names and UIDs through site-managed settings. Configure employee groups through the site's role-settings Secret. Retain the previous digest, saved Deployment and referenced Secrets together until the corresponding rollback versions retire.
+
 ## Material selection and knowledge search
 
 The `gateway-to-ew-readonly` egress policy grants the already-isolated production gateway two TCP ports on a single host. When upgrading site values, set `maimi-production/NetworkPolicy/gateway-to-ew-readonly` → `/spec/egress/0/to/0/ipBlock/cidr` to the approved upstream IPv4 address with prefix `/32`. Check that the existing gateway egress policy still selects all gateway Pods before applying. The fixture uses a reserved documentation address.

@@ -530,6 +530,7 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
   }
   function PluginPopover({ onChoose, onClose, selected = [], anchor, sessionId }) {
     const [plugins, setPlugins] = useState(() => pickerRows(sessionId)), [error, setError] = useState(''), [query, setQuery] = useState('');
+    const [refreshing, setRefreshing] = useState(false);
     const root = useRef(null), search = useRef(null);
     const floating = useFloating(anchor, root, true, 384, true);
     useEffect(() => { if (floating.visibility === 'visible') search.current?.focus(); }, [floating.visibility]);
@@ -539,13 +540,15 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
         if (pending) return; pending = true;
         try {
           const force=event?.type==='focus';
-          if (force && live) { setPlugins(null); setError(''); }
+          if (force && live) { setRefreshing(true); setError(''); }
           const show=rows=>{if(live)setPlugins(previous=>
             previous?.length===rows.length && previous.every((item,i)=>item===rows[i])?previous:rows);};
-          const value=await loadSkillCatalog(sessionId,show,force);
+          // Keep the current rows (and keyboard focus) until all grant sources
+          // have answered. The final catalog removes revoked or missing skills.
+          const value=await loadSkillCatalog(sessionId,force?undefined:show,force);
           if(live){show(value.plugins);setError(value.error);}
         } catch { if (live) setError('技能暂时无法加载，请稍后重试。'); }
-        finally { pending = false; }
+        finally { pending = false; if(live)setRefreshing(false); }
       };
       const previousFocus = document.activeElement;
       void refresh();
@@ -563,7 +566,7 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
     }, []);
     const available = plugin => !plugin.connector || ['ready', 'available', 'limited'].includes(plugin.status);
     const filtered = (plugins || []).filter(plugin => plugin.plugin_key !== 'web-search').filter(plugin => `${skillName(plugin)} ${plugin.description || ''}`.toLowerCase().includes(query.trim().toLowerCase()));
-    return createPortal(h('section', { ref: root, role: 'dialog', 'aria-label': '选择技能', 'data-megmeet-plugin-popover': '', className: 'mm-skill-popover',
+    return createPortal(h('section', { ref: root, role: 'dialog', 'aria-label': '选择技能', 'aria-busy': refreshing, 'data-megmeet-plugin-popover': '', className: 'mm-skill-popover',
       style: { ...floating, display: 'flex', flexDirection: 'column', overflow: 'hidden', zIndex: 80, padding: 12 } },
       h('header', { style: { display: 'flex', flexShrink: 0, alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '2px 2px 10px' } },
         h('strong', { style: { fontSize: 14, fontWeight: 600 } }, '技能'),
@@ -575,9 +578,9 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
         error ? h('p', { role: 'status', className: 'mm-skill-muted', style: { margin: '8px 4px' } }, error) : null,
         plugins === null ? h('p', { role: 'status', className: 'mm-skill-muted', style: { padding: 12 } }, '正在加载技能…') : !filtered.length ? h('p', { className: 'mm-skill-muted', style: { padding: 12 } }, query ? '没有匹配的技能' : '暂无已授权的技能') :
         filtered.map(plugin => h('button', { key: `${plugin.plugin_key}@${plugin.version || ''}`, type: 'button', className: 'mm-skill-row',
-          'data-megmeet-plugin-key': plugin.plugin_key, 'aria-pressed': selected.includes(plugin.plugin_key), disabled: !available(plugin),
+          'data-megmeet-plugin-key': plugin.plugin_key, 'aria-pressed': selected.includes(plugin.plugin_key), 'aria-disabled': refreshing || !available(plugin), disabled: !available(plugin),
           style: !available(plugin) ? { opacity: .5, cursor: 'not-allowed' } : undefined,
-          onClick: () => { if (available(plugin)) onChoose({ plugin: { ...plugin } }); } },
+          onClick: () => { if (!refreshing && available(plugin)) onChoose({ plugin: { ...plugin } }); } },
           h('span', { className: 'mm-skill-icon' }, icon(selected.includes(plugin.plugin_key) ? 'check' : 'spark')),
           h('span', { style: { flex: 1, minWidth: 0 } },h('strong',{style:{fontWeight:500}},skillName(plugin)),
             !available(plugin)?h('small',{className:'mm-skill-muted',style:{display:'block'}},plugin.status_message||'此技能尚未接通，请联系管理员。'):null))))), document.body);
@@ -1144,8 +1147,8 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
     return h('div', { ref: root, 'data-megmeet-web-account': '', style: { position: 'relative', width: '100%', minWidth: 0, padding: '2px 0' } },
       showAdmin?h('a',{href:'/maimi/admin/',target:'_blank',rel:'noopener noreferrer',className:'mm-footer-action','aria-label':'管理后台',title:'管理后台'},
         h('span',{'aria-hidden':'true'},'↗'),wide?'管理后台':null):null,
-      button(h(React.Fragment,null,h('span',{'aria-hidden':'true'},'↓'),wide?'下载 Windows 版':null),{className:'mm-footer-action mm-client-download','aria-label':'下载 Windows 版',title:'下载 Windows 版',
-        onClick:()=>downloadDialog.current?.showModal()}),
+      h('button',{type:'button',className:'mm-footer-action mm-client-download','aria-label':'下载 Windows 版',title:'下载 Windows 版',
+        onClick:()=>downloadDialog.current?.showModal()},h('span',{'aria-hidden':'true'},'↓'),wide?'下载 Windows 版':null),
       createPortal(h('dialog',{ref:downloadDialog,className:'mm-download-dialog','aria-label':'下载 Windows 客户端'},
         h('h2',null,'下载 Windows 客户端'),h('p',null,downloadLabel),h('p',null,'可通过本机已授权的 WPS 只读打开公司加密文档。'),
         h('div',null,h('a',{href:file?.url||'/maimi/download',target:'_blank',rel:'noopener noreferrer'},'获取安装包'),

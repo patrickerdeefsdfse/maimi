@@ -455,6 +455,114 @@
               {
                 "name": "MAIMI_EW_PORTAL_URL",
                 "value": "site-value"
+              },
+              {
+                "name": "AUTH_QUERY_USER_URL",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "AUTH_QUERY_USER_URL",
+                    "name": "maimi-gateway-settings-942df2937fabf88f"
+                  }
+                }
+              },
+              {
+                "name": "AUTH_VERIFY_ACCESS_URL",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "AUTH_VERIFY_ACCESS_URL",
+                    "name": "maimi-gateway-settings-942df2937fabf88f"
+                  }
+                }
+              },
+              {
+                "name": "MAIMI_MONITOR_A1_CONFIGMAP",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "MAIMI_MONITOR_A1_CONFIGMAP",
+                    "name": "maimi-gateway-settings-942df2937fabf88f"
+                  }
+                }
+              },
+              {
+                "name": "MAIMI_MONITOR_A1_UID",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "MAIMI_MONITOR_A1_UID",
+                    "name": "maimi-gateway-settings-942df2937fabf88f"
+                  }
+                }
+              },
+              {
+                "name": "MAIMI_MONITOR_A2_CONFIGMAP",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "MAIMI_MONITOR_A2_CONFIGMAP",
+                    "name": "maimi-gateway-settings-942df2937fabf88f"
+                  }
+                }
+              },
+              {
+                "name": "MAIMI_MONITOR_A2_UID",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "MAIMI_MONITOR_A2_UID",
+                    "name": "maimi-gateway-settings-942df2937fabf88f"
+                  }
+                }
+              },
+              {
+                "name": "MAIMI_MONITOR_CA_SHA256",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "MAIMI_MONITOR_CA_SHA256",
+                    "name": "maimi-gateway-settings-942df2937fabf88f"
+                  }
+                }
+              },
+              {
+                "name": "MAIMI_MONITOR_SERVICE_CIDR",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "MAIMI_MONITOR_SERVICE_CIDR",
+                    "name": "maimi-gateway-settings-942df2937fabf88f"
+                  }
+                }
+              },
+              {
+                "name": "PERSONAL_KEY_TOKENKEY_URL",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "PERSONAL_KEY_TOKENKEY_URL",
+                    "name": "maimi-gateway-settings-942df2937fabf88f"
+                  }
+                }
+              },
+              {
+                "name": "PERSONAL_MODEL_BASE_URL",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "PERSONAL_MODEL_BASE_URL",
+                    "name": "maimi-gateway-settings-942df2937fabf88f"
+                  }
+                }
+              },
+              {
+                "name": "TOKENKEY_BASE_URL",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "TOKENKEY_BASE_URL",
+                    "name": "maimi-gateway-settings-942df2937fabf88f"
+                  }
+                }
+              },
+              {
+                "name": "MAIMI_AUTHORIZED_STAFF_GROUP_2",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "MAIMI_AUTHORIZED_STAFF_GROUP_2",
+                    "name": "maimi-gateway-settings-942df2937fabf88f"
+                  }
+                }
               }
             ],
             "envFrom": [
@@ -464,7 +572,7 @@
                 }
               }
             ],
-            "image": "docker.io/library/maimi-secured-gateway@sha256:14a950aeed152bcf401d96b48c2f749307c0bd7d88648963c7c9384a4cb19b31",
+            "image": "docker.io/library/maimi-secured-gateway@sha256:6cc989d8d2aacc1e16590c9e6e19c26c3af0a90d8865042554fb69011aab89ec",
             "imagePullPolicy": "Never",
             "livenessProbe": {
               "failureThreshold": 6,
@@ -499,10 +607,12 @@
             "resources": {
               "limits": {
                 "cpu": "1500m",
+                "ephemeral-storage": "512Mi",
                 "memory": "1Gi"
               },
               "requests": {
                 "cpu": "200m",
+                "ephemeral-storage": "128Mi",
                 "memory": "384Mi"
               }
             },
@@ -583,106 +693,10 @@
                 "subPath": ".enterprise-r96-assets/portal-artwork-fcaa2799838bf5/wallpaper.jpg"
               },
               {
-                "mountPath": "/app/app/auth_client.py",
-                "name": "round5-gateway-site",
-                "readOnly": true,
-                "subPath": "site-000"
-              },
-              {
-                "mountPath": "/app/app/dsh_adapter.py",
-                "name": "round5-gateway-site",
-                "readOnly": true,
-                "subPath": "site-001"
-              },
-              {
-                "mountPath": "/app/app/iam_oauth.py",
-                "name": "ew-review-site",
-                "readOnly": true,
-                "subPath": "code-0"
-              },
-              {
-                "mountPath": "/app/app/maintenance_metrics.py",
-                "name": "round5-gateway-site",
-                "readOnly": true,
-                "subPath": "site-003"
-              },
-              {
-                "mountPath": "/app/app/observability/monitor.py",
-                "name": "round5-gateway-site",
-                "readOnly": true,
-                "subPath": "site-004"
-              },
-              {
-                "mountPath": "/app/app/observability/owner_monitor.py",
-                "name": "round5-gateway-site",
-                "readOnly": true,
-                "subPath": "site-005"
-              },
-              {
-                "mountPath": "/app/app/observability/production_monitor.py",
-                "name": "round5-gateway-site",
-                "readOnly": true,
-                "subPath": "site-006"
-              },
-              {
-                "mountPath": "/app/app/path_check.py",
-                "name": "round5-gateway-site",
-                "readOnly": true,
-                "subPath": "site-007"
-              },
-              {
-                "mountPath": "/app/app/personal_cloud_web.py",
-                "name": "system-review-site",
-                "readOnly": true,
-                "subPath": "code-1"
-              },
-              {
-                "mountPath": "/app/app/personal_model_proxy.py",
-                "name": "round5-gateway-site",
-                "readOnly": true,
-                "subPath": "site-009"
-              },
-              {
-                "mountPath": "/app/app/plugin_admin.py",
-                "name": "system-review-site",
-                "readOnly": true,
-                "subPath": "code-2"
-              },
-              {
-                "mountPath": "/app/app/project_platform.py",
-                "name": "round5-gateway-site",
-                "readOnly": true,
-                "subPath": "site-011"
-              },
-              {
-                "mountPath": "/app/app/usage_producer.py",
-                "name": "round5-gateway-site",
-                "readOnly": true,
-                "subPath": "site-012"
-              },
-              {
-                "mountPath": "/app/app/web_brand_images.py",
-                "name": "round5-gateway-site",
-                "readOnly": true,
-                "subPath": "site-013"
-              },
-              {
-                "mountPath": "/app/maimi_projects/service.py",
-                "name": "round5-gateway-site",
-                "readOnly": true,
-                "subPath": "site-014"
-              },
-              {
                 "mountPath": "/app/migrations/004_tokenkey_default_model.sql",
-                "name": "round5-gateway-site",
+                "name": "gateway-migration-004",
                 "readOnly": true,
                 "subPath": "site-015"
-              },
-              {
-                "mountPath": "/app/migrations/023_storage_cache_receipts.sql",
-                "name": "round5-gateway-site",
-                "readOnly": true,
-                "subPath": "site-016"
               },
               {
                 "mountPath": "/run/maimi-ew/material",
@@ -934,27 +948,6 @@
             "name": "desktop-releases"
           },
           {
-            "name": "round5-gateway-site",
-            "secret": {
-              "defaultMode": 292,
-              "secretName": "maimi-gateway-site-8a56e3ccf5d814f8"
-            }
-          },
-          {
-            "name": "round6-gateway-site",
-            "secret": {
-              "defaultMode": 292,
-              "secretName": "maimi-gateway-code-e8cf28b91b91d4"
-            }
-          },
-          {
-            "name": "ew-site-registry",
-            "secret": {
-              "defaultMode": 292,
-              "secretName": "maimi-ew-registry-b339cace5149d6"
-            }
-          },
-          {
             "name": "ew-material-readonly",
             "secret": {
               "defaultMode": 420,
@@ -985,17 +978,16 @@
             }
           },
           {
-            "name": "system-review-site",
+            "name": "gateway-migration-004",
             "secret": {
               "defaultMode": 292,
-              "secretName": "maimi-system-code-85a8425e5f890dd4"
-            }
-          },
-          {
-            "name": "ew-review-site",
-            "secret": {
-              "defaultMode": 292,
-              "secretName": "maimi-system-code-1d3e3324d581275b"
+              "items": [
+                {
+                  "key": "site-015",
+                  "path": "site-015"
+                }
+              ],
+              "secretName": "maimi-gateway-site-8a56e3ccf5d814f8"
             }
           }
         ]

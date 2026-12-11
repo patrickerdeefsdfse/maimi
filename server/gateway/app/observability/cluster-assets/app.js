@@ -160,7 +160,11 @@ function render(v){
     const pct=mem.status==='observed' && Number.isFinite(mem.used_percent) ? mem.used_percent : null;
     const water=pct===null?'—':pct.toFixed(1)+'% · '+(pct>=90?'高水位':pct>=70?'预警':'正常');
     const net=({reachable:'可达',available:'可达',unreachable:'不可达',unavailable:'未能确认'})[probe.status] || '—';
-    return [[role,mem.status==='observed'?V.bytes(mem.used_bytes)+' / '+V.bytes(mem.limit_bytes):'—',water,net,V.timestamp(probe.checked_at)]];
+    const aof=mem.aof || {};
+    const write=aof.status==='disabled'?'未启用':aof.status==='observed'
+      ? valueLabel(aof.bytes,'bytes')+' · '+(({ok:'写入正常',error:'写入失败'})[aof.write_state] || '写入状态未确认')
+      : '—';
+    return [[role,mem.status==='observed'?V.bytes(mem.used_bytes)+' / '+V.bytes(mem.limit_bytes):'—',water,write,net,V.timestamp(probe.checked_at)]];
   }));
   table('production-nas',['A1','A2','C'].map(role=>{const h=v.hosts?.[role]??{},n=h.status==='observed'?h.nas??{}:{};return [role,n.status==='observed'?'已挂载并采集':V.label(n.status??'unavailable'),n.source??'未知',V.bytes(n.available_bytes)+' / '+V.bytes(n.total_bytes),typeof n.inodes_available==='number'?n.inodes_available:'未知'];}));
   table('production-entry',Object.entries(v.entry_observers??{}).flatMap(([role,entries])=>Object.entries(entries).map(([name,e])=>[role,name,({placeholder_ready:'仍为负载均衡测试页',unqualified:'应用健康契约待确认',available:'检查通过',application_ready:'应用依赖就绪',unavailable:'未完成检查',unhealthy:'检查未通过'})[e.status]??'未知',e.dns==='passed'?'解析通过':e.dns==='explicit_address_not_dns_test'?'指定地址，未测 DNS':e.dns==='failed'?'解析失败':'未检查',e.tls_verified?'证书校验通过':e.tls==='not_applicable_private_http'?'内部 HTTP':'未完成证书验证',Number.isFinite(e.certificate_days_remaining)?e.certificate_days_remaining+' 天':'—',V.reasons[e.reason]??e.reason??'—'])));
@@ -200,7 +204,11 @@ function labelAt(at, time) {
 function valueLabel(value, unit) {
   if (!Number.isFinite(value)) return '未采集';
   if (unit === '%') return V.percent(value);
-  if (unit === 'bytes') return V.bytes(value);
+  if (unit === 'bytes') {
+    if (value < 1024) return Math.round(value).toLocaleString('zh-CN') + ' B';
+    if (value < 1024 * 1024) return Number((value / 1024).toFixed(1)) + ' KiB';
+    return V.bytes(value);
+  }
   return Number(value.toFixed(1)).toLocaleString('zh-CN') + (unit ? ' ' + unit : '');
 }
 
@@ -237,7 +245,7 @@ function trend(id, series, unit, daily = false) {
   const rightTime = origin;
   const peak = Math.max(1, ...points.map(p => p[1]));
   const high = unit === '%' ? Math.max(1, peak) : peak * 1.08;
-  const axisLabel = v => unit==='bytes' ? V.bytes(v) : unit==='%' ? Math.round(v*100)+'%' : Number(v.toFixed(1)).toString();
+  const axisLabel = v => unit==='bytes' ? valueLabel(v,unit) : unit==='%' ? Math.round(v*100)+'%' : Number(v.toFixed(1)).toString();
   const left = Math.ceil(Math.max(32,...[0,1,2,3].map(i=>ctx.measureText(axisLabel(high*i/3)).width)))+8;
   const right = width - 10, top = 12, bottom = height - 28;
   const x = t => left + (t - leftTime) / (rightTime - leftTime) * (right-left);
@@ -340,6 +348,15 @@ function renderCharts() {
     }
     trend('files',[series('storage_bytes','all','占用')],'bytes');
     trend('db',[series('db_connections','all','连接')],'个');
+  } else if (panel==='service') {
+    const http = history?.gateway_http || [];
+    const gateway = (key, name) => ({name, points:http.filter(row=>Number.isFinite(row[key])).map(row=>[row.bucket,row[key]])});
+    trend('gateway-errors',[gateway('error_ratio','5xx / 请求数')],'%');
+    trend('gateway-latency',[gateway('p50_ms','P50'),gateway('p95_ms','P95')],'ms');
+    for (const [id,metric] of [['redis-memory','redis_used_bytes'],['redis-aof','redis_aof_bytes']]) {
+      trend(id,['B1','B2'].map(role=>series(metric,role,role,'high')),'bytes');
+    }
+    trend('pg-replay',[series('pg_replay_bytes','primary','主库至流复制备库','high')],'bytes');
   } else {
     const fields = (source, spec) => spec.map(([key,name])=>({
       name, points:(history?.[source]??[]).filter(r=>Number.isFinite(r[key])).map(r=>[r.day,r[key]])

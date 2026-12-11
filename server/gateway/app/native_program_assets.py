@@ -10,8 +10,9 @@ SETTINGS_FILE = '@deepseek-ai/dsh-client-ui-settings-general/client.js'
 MAX_BUNDLE_BYTES = 16 * 1024 * 1024
 COMBO = re.compile(r'\?(?P<files>(?:@[a-z0-9_.-]+/)?[a-z0-9_.-]+/client\.js'
                    r'(?:,(?:@[a-z0-9_.-]+/)?[a-z0-9_.-]+/client\.js)*)&rev=[a-f0-9]{12}\Z')
-BAKED_COMPANY = (324087, '22165b709c965e6ca08b8cec22b5f40baf7a2cdd04a47986b350415913c4cb64')
-PREVIOUS_COMPANY = (323570, 'f44c39f25eb61af91dabe58a5214429dbb4f430470d0de1a8ea9edaa32985c58')
+BAKED_COMPANY = (324440, 'd8bb4bd7a987c09269c5f03b1c8c36d903d0d189d32e31b24de978786d3ed17f')
+PREVIOUS_COMPANY = (324087, '22165b709c965e6ca08b8cec22b5f40baf7a2cdd04a47986b350415913c4cb64')
+EARLIER_COMPANY = (323570, 'f44c39f25eb61af91dabe58a5214429dbb4f430470d0de1a8ea9edaa32985c58')
 BAKED_SETTINGS = (102140, '80a81e9d383c4c67f670123deb0c0d90a317e9b0e675958a3e5766a5d51c592a')
 PUBLIC_ASSETS = {COMPANY_FILE: BAKED_COMPANY, SETTINGS_FILE: BAKED_SETTINGS}
 
@@ -53,7 +54,7 @@ async def read_native_program(response, validate, modules):
     body = bytes(data)
     if len(modules) == 1:
         name = next(iter(modules))
-        pins = (PUBLIC_ASSETS[name], PREVIOUS_COMPANY) if name == COMPANY_FILE else (PUBLIC_ASSETS[name],)
+        pins = (PUBLIC_ASSETS[name], PREVIOUS_COMPANY, EARLIER_COMPANY) if name == COMPANY_FILE else (PUBLIC_ASSETS[name],)
         if any(len(body) == size for size, _ in pins):
             digest = hashlib.sha256(body).hexdigest()
             if (len(body), digest) in pins:

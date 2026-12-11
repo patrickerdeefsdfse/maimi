@@ -30,6 +30,7 @@ from . import personal_model_proxy as model
 from . import cloud_retention as retention
 from . import web_plugin_delivery
 from . import personal_cloud_transport
+from . import file_spool, web_upload
 from .personal_cloud_static import PhaseTimings, exact_asset, read_verified_asset
 from .portal_assets import accepts_gzip
 from .personal_cloud_plugin_static import plugin_plan, read_verified_plugins
@@ -586,11 +587,26 @@ async def native_http(request:Request,path:str):
     path=native_path(path)
     upstream,client_lease,_=await touch_host(request,actor,include_lease=True)
     timing.mark('host')
+    if request.method == 'POST' and path == '/api/session/uploadFileBinary':
+        try:
+            async with file_spool.temporary_transfer() as upload:
+                return await forward_native_http(request, path, plugins, timing, actor, upstream, client_lease, upload)
+        except OSError as exc:
+            raise IAMFailure(file_spool.spool_status(exc), 'personal_cloud_upload_spool_unavailable') from None
+    return await forward_native_http(request, path, plugins, timing, actor, upstream, client_lease)
+
+
+async def forward_native_http(request, path, plugins, timing, actor, upstream, client_lease, upload=None):
     body=bytearray()
+    received=0
     upload_progress=time.monotonic()
     async for chunk in request.stream():
-        body.extend(chunk)
-        if len(body)>32*1024*1024:raise IAMFailure(413,'personal_cloud_request_too_large')
+        received+=len(chunk)
+        if received>web_upload.MAX_BODY:raise IAMFailure(413,'personal_cloud_request_too_large')
+        if upload is None:
+            body.extend(chunk)
+        elif chunk:
+            await retention._finish_thread(upload.write,chunk)
         if path=='/api/session/uploadFileBinary' and chunk and time.monotonic()-upload_progress>=15:
             # Incoming file bytes are real work. Protect a progressing upload
             # before it has reached the worker's own in-flight request fence.
@@ -599,7 +615,7 @@ async def native_http(request:Request,path:str):
     timing.mark('body')
     from .task_network_scope import request_session,scope_for_request
     submitted=None
-    if request.method=='POST' and (path in ('/api/session/prompt','/__megmeet/tools/selection') or
+    if upload is None and request.method=='POST' and (path in ('/api/session/prompt','/__megmeet/tools/selection') or
        request.headers.get('content-type','').partition(';')[0].strip().lower()=='application/json'):
         try:submitted=json.loads(body)
         except (ValueError,TypeError,UnicodeError):pass
@@ -627,7 +643,7 @@ async def native_http(request:Request,path:str):
     if retention.enabled():
         # Body and endpoint must agree before interpreting a native identity.
         envelope=None
-        if request.method=='POST' and path.startswith('/api/') and request.headers.get('content-type','').split(';',1)[0].strip().lower()=='application/json':
+        if upload is None and request.method=='POST' and path.startswith('/api/') and request.headers.get('content-type','').split(';',1)[0].strip().lower()=='application/json':
             try:envelope=json.loads(body)
             except (ValueError,TypeError):pass
         if isinstance(envelope,dict) and envelope.get('type')=='client-request' and envelope.get('method')==path[5:]:
@@ -655,12 +671,12 @@ async def native_http(request:Request,path:str):
             await asyncio.to_thread(retention.access,owner_key(actor),actor.user_no,activity=True)
     timing.mark('retention')
     upload_error=None;upload_observation=None
-    if request.method=='POST' and path=='/api/session/uploadFileBinary':
-        from .web_upload import prepare_upload,observe_upload,UploadError
+    if upload is not None:
         try:
-            body,upload_content_type,upload_protocol,upload_format=prepare_upload(request.headers.get('content-type',''),body)
+            upload_size,upload_content_type,upload_protocol,upload_format=await retention._finish_thread(
+                web_upload.prepare_file,request.headers.get('content-type',''),upload,received)
             upload_observation=(upload_protocol,upload_format,'ACCEPTED')
-        except UploadError as error:
+        except web_upload.UploadError as error:
             upload_error=error
             upload_observation=(error.protocol,error.file_format,
                 'STILL_ENCRYPTED' if error.code=='personal_cloud_upload_still_encrypted' else 'INVALID_MULTIPART')
@@ -668,8 +684,10 @@ async def native_http(request:Request,path:str):
     headers={k:v for k,v in request.headers.items() if k.lower() in ('content-type','accept','range','if-none-match','if-modified-since')}
     if connection_plan:
         headers.pop('if-none-match',None);headers.pop('if-modified-since',None)
-    if upload_observation is not None and upload_error is None and upload_protocol=='MULTIPART':
-        headers['content-type']=upload_content_type
+    if upload is not None and upload_error is None:
+        headers['content-length']=str(upload_size)
+        if upload_protocol=='MULTIPART':
+            headers['content-type']=upload_content_type
     headers['Authorization']='Bearer '+upstream['route_token']
     # Never pass a browser-supplied lease. Worker task ownership is derived from
     # this request's independently authenticated client and remains server-only.
@@ -683,7 +701,7 @@ async def native_http(request:Request,path:str):
     headers['X-Megmeet-Client-Lease']=client_lease
     if upload_observation is not None:
         protocol,category,result=upload_observation
-        observe_upload(protocol,bool(request.query_params.get('filename')),bool(request.query_params.get('size')),category,result)
+        web_upload.observe_upload(protocol,bool(request.query_params.get('filename')),bool(request.query_params.get('size')),category,result)
         if upload_error is not None:raise IAMFailure(upload_error.status,upload_error.code)
     from .project_platform import HUMAN_PATHS, issue_human_proof
     if path in HUMAN_PATHS:
@@ -698,11 +716,23 @@ async def native_http(request:Request,path:str):
         if isinstance(confirmation,dict) and confirmation.get('confirmed') is True:
             headers['X-Megmeet-User-Confirm']=await confirmation_receipt(client_lease,confirmation.get('confirmation_id'))
     headers['Accept-Encoding']='identity'
+    async def upload_chunks():
+        remaining=upload_size
+        while remaining:
+            try:
+                block=await retention._finish_thread(upload.read,min(remaining,web_upload.TRANSFER_BLOCK))
+            except OSError as exc:
+                raise IAMFailure(file_spool.spool_status(exc),'personal_cloud_upload_spool_unavailable') from None
+            if not block:
+                raise IAMFailure(503,'personal_cloud_upload_spool_unavailable')
+            remaining-=len(block)
+            yield block
     client=personal_cloud_transport.client('worker', httpx.Timeout(120,connect=10))
     try:
         url=httpx.URL(upstream['origin']+path).copy_with(query=request.url.query.encode())
-        response=await client.send(client.build_request(request.method,url,headers=headers,content=bytes(body)),stream=True)
-    except asyncio.CancelledError:
+        content=upload_chunks() if upload is not None else bytes(body)
+        response=await client.send(client.build_request(request.method,url,headers=headers,content=content),stream=True)
+    except (asyncio.CancelledError,IAMFailure):
         await personal_cloud_transport.close_stream(client)
         raise
     except Exception:

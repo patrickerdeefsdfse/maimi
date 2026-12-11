@@ -12,9 +12,11 @@ from urllib.parse import quote
 import anyio
 from fastapi import APIRouter, Request
 from fastapi.encoders import jsonable_encoder
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from . import personal_cloud as cloud
+from .cloud_retention import _finish_thread
+from .file_spool import spool_status
 from .storage_lifecycle import DOWNLOAD_BLOCK_BYTES, StorageError, default_store, identity, require,managed_output_path,workspace_request_id
 
 router = APIRouter()
@@ -22,6 +24,7 @@ logger = logging.getLogger(__name__)
 HEADERS = {'Cache-Control': 'no-store', 'Pragma': 'no-cache', 'X-Content-Type-Options': 'nosniff'}
 UUID = r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}'
 NATIVE_PREFIX = '/internal/storage/native'
+_receive_slots = anyio.CapacityLimiter(3)
 
 
 def internal_route(request):
@@ -33,11 +36,14 @@ def internal_route(request):
             (path == NATIVE_PREFIX + '/events' and method == 'GET'))
 
 
-async def invoke(fn, *args, **kwargs):
+async def invoke(fn, *args, wait_for_io=False, **kwargs):
     try:
-        return await asyncio.to_thread(functools.partial(fn, *args, **kwargs))
+        runner = _finish_thread if wait_for_io else asyncio.to_thread
+        return await runner(functools.partial(fn, *args, **kwargs))
     except StorageError:
         raise
+    except OSError as exc:
+        raise StorageError('storage_temporarily_unavailable', spool_status(exc)) from None
     except Exception:
         raise StorageError('storage_temporarily_unavailable', 503) from None
 
@@ -71,6 +77,28 @@ def encoded_header(request,name,maximum):
     return value
 
 
+async def receive_and_publish(chunks, store, owner, session, file_id, authorize, *, expected_sha=None, native_guard=None):
+    # Each transfer holds only its reservation row while bytes arrive. Bound
+    # admissions independently of the browser upload which can call this route.
+    async with _receive_slots:
+        writer = store.receive_file(owner, session, file_id, expected_sha)
+        try:
+            with anyio.CancelScope(shield=True):
+                upload = await invoke(writer.__enter__, wait_for_io=True)
+            async for chunk in chunks:
+                if chunk:
+                    await invoke(upload.write, chunk, wait_for_io=True)
+            await authorize()
+        except BaseException as exc:
+            with anyio.CancelScope(shield=True):
+                await invoke(writer.__exit__, type(exc), exc, exc.__traceback__, wait_for_io=True)
+            raise
+        with anyio.CancelScope(shield=True):
+            await invoke(writer.__exit__, None, None, None, wait_for_io=True)
+        return await invoke(store.publish_received, owner, session, file_id, upload.digest.hexdigest(),
+                            native_guard=native_guard)
+
+
 @router.post(NATIVE_PREFIX+'/output')
 async def native_output(request:Request):
     """Only the current owner worker can register an allocated output source."""
@@ -94,12 +122,9 @@ async def native_output(request:Request):
                 int(version.split(':')[2])==size,'storage_output_descriptor_invalid',400)
         fingerprint=hashlib.sha256(token.encode()).hexdigest();guard=(generation,fingerprint);store=default_store()
         record=await invoke(store.reserve,owner,session,request_id=workspace_request_id(path,version,fingerprint),kind='ordinary',
-            name=path.rsplit('/',1)[-1],media_type='application/octet-stream',size=size,sha256=request.headers.get('x-maimi-sha256',''),native_guard=guard)
-        data=bytearray()
-        async for chunk in request.stream():
-            require(len(data)+len(chunk)<=size,'storage_content_mismatch',400);data.extend(chunk)
-        require(len(data)==size,'storage_content_mismatch',400);await authorized()
-        result=await invoke(store.commit,owner,session,record['file_id'],bytes(data),native_guard=guard)
+            name=path.rsplit('/',1)[-1],media_type='application/octet-stream',size=size,sha256=request.headers.get('x-maimi-sha256',''),native_guard=guard,workspace_source=True)
+        result=await receive_and_publish(request.stream(),store,owner,session,record['file_id'],authorized,
+            expected_sha=request.headers.get('x-maimi-sha256',''),native_guard=guard)
         # A failed NAS write must never schedule deletion of the sole C copy.
         await invoke(store.record_source_copy,owner,session,record['file_id'],path=path,version=version,runtime_fingerprint=fingerprint,native_guard=guard)
         return response(result,201)
@@ -152,14 +177,11 @@ async def native_upload(request: Request):
         reserved = await invoke(store.reserve, owner, session, request_id=request.headers.get('x-maimi-request-id', ''),
             kind='ordinary', name=name, media_type=request.headers.get('content-type', 'application/octet-stream'),
             size=size, sha256=request.headers.get('x-maimi-sha256', ''))
-        data = bytearray()
-        async for chunk in request.stream():
-            require(len(data) + len(chunk) <= size, 'storage_content_mismatch', 400)
-            data.extend(chunk)
-        require(len(data) == size, 'storage_content_mismatch', 400)
-        # Revoke/expiry is checked again immediately before publication.
-        await native_actor(request)
-        value = await invoke(store.commit, owner, session, reserved['file_id'], bytes(data))
+        async def authorized():
+            current = await native_actor(request)
+            require(current == actor, 'storage_authentication_required', 403)
+        value = await receive_and_publish(request.stream(), store, owner, session, reserved['file_id'], authorized,
+                                          expected_sha=request.headers.get('x-maimi-sha256', ''))
         return response(value, 201)
     except StorageError as exc:
         return error(exc)
@@ -167,22 +189,16 @@ async def native_upload(request: Request):
 
 @router.get(NATIVE_PREFIX + '/files/{file_id}')
 async def native_read(file_id: str, request: Request):
-    lease = None
     try:
         actor = await native_actor(request)
         require(not request.query_params, 'storage_query_invalid', 400)
         session, owner, store = session_header(request), cloud.owner_key(actor), default_store()
-        lease = await invoke(store.begin_download, owner, session, file_id)
-        data = await invoke(store.read_download, owner, session, lease['lease_id'])
-        await native_actor(request)
-        # Native tool read is not human download; it must never shorten/renew TTL.
-        return Response(data, media_type='application/octet-stream', headers={**HEADERS, 'X-Maimi-SHA256': lease['sha256']})
+        async def authorized():
+            current = await native_actor(request)
+            require(current == actor, 'storage_authentication_required', 403)
+        return await managed_response(owner, session, file_id, store, authorized, human=False)
     except StorageError as exc:
         return error(exc)
-    finally:
-        if lease:
-            with anyio.move_on_after(3,shield=True):
-                await invoke(store.abandon_download, owner, session, lease['lease_id'])
 
 
 @router.get(NATIVE_PREFIX + '/events')
@@ -246,7 +262,13 @@ class ManagedDownloadResponse(StreamingResponse):
 
 async def human_download_response(request, *, owner, session, file_id, store=None):
     """Can be used by the existing authenticated project artifact route."""
-    store = store or default_store()
+    async def authorized():
+        actor = await cloud.actor_for(request)
+        require(cloud.owner_key(actor) == owner, 'storage_authentication_required', 403)
+    return await managed_response(owner, session, file_id, store or default_store(), authorized, human=True)
+
+
+async def managed_response(owner, session, file_id, store, authorize, *, human):
     lease = await invoke(store.begin_download, owner, session, file_id)
     size = lease['expected_bytes']
     deadline = time.monotonic() + lease['lease_seconds']
@@ -275,34 +297,44 @@ async def human_download_response(request, *, owner, session, file_id, store=Non
         else:
             hashes = ()
             data = await invoke(store.read_download, owner, session, lease['lease_id'])
-        await cloud.actor_for(request)
+        await authorize()
     except BaseException:
         await abandon()
         raise
 
     async def body():
         nonlocal settled
+        last_check = time.monotonic()
         try:
             if data is None:
                 for index, digest in enumerate(hashes):
                     require(time.monotonic() < deadline, 'storage_download_expired', 410)
                     block = await invoke(store.blobs.download_block, owner, file_id, size, index, digest)
+                    if time.monotonic() - last_check >= 5:
+                        await authorize()
+                        last_check = time.monotonic()
                     require(time.monotonic() < deadline, 'storage_download_expired', 410)
                     yield block
             else:
                 for start in range(0, size, 256 * 1024):
                     require(time.monotonic() < deadline, 'storage_download_expired', 410)
                     yield data[start:start + 256 * 1024]
-            # A completed HTTP transfer is NOT a desktop durable-save proof.
-            await invoke(store.finish_download, owner, session, lease['lease_id'],
-                         bytes_received=size, sha256=lease['sha256'])
-            settled = True
+            if human:
+                # Only human transfers may change retention. Native reads release
+                # their lease unchanged in the finally clause.
+                await invoke(store.finish_download, owner, session, lease['lease_id'],
+                             bytes_received=size, sha256=lease['sha256'])
+                settled = True
         finally:
             await abandon()
-    return ManagedDownloadResponse(body(), abandon=abandon, media_type=lease['media_type'], headers={**HEADERS,
-        'Content-Length': str(size),
-        'Content-Disposition': "attachment; filename*=UTF-8''" + quote(lease['name'], safe=''),
-        'Content-Security-Policy': "default-src 'none'; sandbox"})
+    headers = {**HEADERS, 'Content-Length': str(size)}
+    if human:
+        headers.update({'Content-Disposition': "attachment; filename*=UTF-8''" + quote(lease['name'], safe=''),
+                        'Content-Security-Policy': "default-src 'none'; sandbox"})
+    else:
+        headers['X-Maimi-SHA256'] = lease['sha256']
+    return ManagedDownloadResponse(body(), abandon=abandon,
+        media_type=lease['media_type'] if human else 'application/octet-stream', headers=headers)
 
 
 @router.get('/v1/storage/files/{file_id}/download')

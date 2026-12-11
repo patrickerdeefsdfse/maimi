@@ -5,7 +5,6 @@ public file URLs, conversion service, or model task authorization are used.
 """
 import base64
 import binascii
-import io
 import json
 import time
 import hashlib
@@ -18,8 +17,7 @@ from urllib.parse import quote
 import anyio
 import httpx
 from fastapi import APIRouter, Request
-from fastapi.responses import Response, StreamingResponse
-from starlette.background import BackgroundTask
+from starlette.requests import ClientDisconnect
 
 from . import iam_oauth as iam
 from . import personal_cloud as cloud
@@ -309,10 +307,10 @@ async def download_file(request: Request):
             await iterator.aclose()
             await reader.close()
     filename = reader.path.rsplit('/', 1)[-1]
-    return StreamingResponse(content(), media_type='application/octet-stream', headers={**HEADERS,
+    from .storage_api import ManagedDownloadResponse
+    return ManagedDownloadResponse(content(), abandon=reader.close, media_type='application/octet-stream', headers={**HEADERS,
         'Content-Length': str(reader.info['bytes']),
-        'Content-Disposition': "attachment; filename=\"download\"; filename*=UTF-8''" + quote(filename, safe='')},
-        background=BackgroundTask(reader.close))
+        'Content-Disposition': "attachment; filename=\"download\"; filename*=UTF-8''" + quote(filename, safe='')})
 
 
 async def managed_download(request, reader):
@@ -322,33 +320,30 @@ async def managed_download(request, reader):
     version and runtime identity are journaled for later verified reclamation.
     Merely previewing a workspace file does not enter or renew this lifecycle.
     """
-    from .storage_api import human_download_response, invoke
-    data = io.BytesIO()
-    checksum = hashlib.sha256()
+    from .storage_api import human_download_response, invoke, receive_and_publish
     try:
         if not reader.info['absolutePath'].startswith('/workspace/'):
             raise iam.IAMFailure(400, 'personal_cloud_managed_source_required')
-        async for chunk in reader.chunks():
-            if data.tell() + len(chunk) > MAX_FILE_BYTES:
-                raise iam.IAMFailure(413, 'personal_cloud_file_too_large')
-            data.write(chunk)
-            checksum.update(chunk)
         await reader.authorize()
-        store, owner = managed_storage.default_store(), cloud.owner_key(reader.actor)
+        store, owner = await invoke(managed_storage.default_store), cloud.owner_key(reader.actor)
         fingerprint = hashlib.sha256(reader.upstream['route_token'].encode()).hexdigest()
         source = {'path': reader.info['absolutePath'], 'version': reader.info['version'], 'runtime': fingerprint}
         request_id = managed_storage.workspace_request_id(source['path'],source['version'],fingerprint)
         record = await invoke(store.reserve, owner, reader.session_id, request_id=request_id, kind='ordinary',
-            name=source['path'].rsplit('/', 1)[-1], media_type='application/octet-stream', size=data.tell(), sha256=checksum.hexdigest())
-        await invoke(store.commit, owner, reader.session_id, record['file_id'], data.getvalue())
-        data.close()
+            name=source['path'].rsplit('/', 1)[-1], media_type='application/octet-stream',
+            size=reader.info['bytes'], sha256=None, workspace_source=True)
+        async def chunks():
+            async for part in reader.chunks():
+                if await request.is_disconnected():
+                    raise ClientDisconnect()
+                yield part
+        await receive_and_publish(chunks(), store, owner, reader.session_id, record['file_id'], reader.authorize)
         await invoke(store.record_source_copy, owner, reader.session_id, record['file_id'], path=source['path'],
                      version=source['version'], runtime_fingerprint=fingerprint)
         return await human_download_response(request, owner=owner, session=reader.session_id, file_id=record['file_id'], store=store)
     except managed_storage.StorageError as exc:
         raise iam.IAMFailure(exc.status, exc.code) from None
     finally:
-        data.close()
         await reader.close()
 
 

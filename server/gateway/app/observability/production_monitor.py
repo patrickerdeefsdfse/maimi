@@ -5,7 +5,11 @@ The token/CA never appear in the returned view, logs or exception text.
 """
 import concurrent.futures,hashlib,http.client,ipaddress,json,math,os,socket,ssl,stat,time
 from pathlib import Path
-UIDS = {name: os.environ.get("MAIMI_MONITOR_" + name[-2:].upper() + "_UID", "") for name in ("cluster-a1", "cluster-a2")}
+UIDS = {
+ os.environ.get("MAIMI_MONITOR_" + role + "_CONFIGMAP", "cluster-" + role.lower()):
+ os.environ.get("MAIMI_MONITOR_" + role + "_UID", "")
+ for role in ("A1", "A2")
+}
 CA_SHA = os.environ.get('MAIMI_MONITOR_CA_SHA256', '').strip().lower()
 IDENTITY=Path('/run/maimi-monitor-api')
 MESSAGES={

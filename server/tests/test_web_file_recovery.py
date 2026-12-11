@@ -59,7 +59,8 @@ class RecoveryTests(unittest.TestCase):
                 await sending.wait()
                 return {'type': 'http.disconnect'}
 
-            with patch.object(storage_api.cloud, 'actor_for', new=AsyncMock()):
+            with (patch.object(storage_api.cloud, 'actor_for', new=AsyncMock()),
+                  patch.object(storage_api.cloud, 'owner_key', return_value=owner)):
                 response = await storage_api.human_download_response(
                     None, owner=owner, session=session, file_id=file_id, store=store,
                 )
@@ -89,7 +90,8 @@ class RecoveryTests(unittest.TestCase):
                 self.assertTrue(block_hashes)
                 return blob.download_hashes(owner, fid, len(data), sha)
             store.read_download.side_effect = read
-            with patch.object(storage_api.cloud,'actor_for',new=AsyncMock()):
+            with (patch.object(storage_api.cloud,'actor_for',new=AsyncMock()),
+                  patch.object(storage_api.cloud, 'owner_key', return_value=owner)):
                 result = await storage_api.human_download_response(None, owner=owner, session='qa', file_id=fid, store=store)
             self.assertEqual(int(result.headers['content-length']),len(data))
             self.assertEqual(await anext(result.body_iterator), data[:storage.DOWNLOAD_BLOCK_BYTES])

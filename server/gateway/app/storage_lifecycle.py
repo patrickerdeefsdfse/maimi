@@ -6,7 +6,7 @@ All publication requires a quota reservation before bytes are accepted.
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import timedelta
 import hashlib
@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import time
 from uuid import UUID, uuid4
 
 from .history_store import _connect
@@ -30,6 +31,14 @@ KINDS = frozenset(('ordinary', 'enterprise_input', 'enterprise_intermediate', 'e
 OWNER = re.compile(r'^[a-f0-9]{32}$')
 SESSION = re.compile(r'^[A-Za-z0-9_.:-]{1,128}$')
 SHA = re.compile(r'^[a-f0-9]{64}$')
+# Only an uncommitted workspace reservation can carry this marker. Existing
+# blob descriptors and every downloadable row always use a real SHA-256.
+PENDING_WORKSPACE_SHA = '?' * 64
+
+
+def descriptor_digest(session, kind, name, media_type, size, sha256, job_id):
+    values = dict(session=session, kind=kind, name=name, media_type=media_type, size=size, sha256=sha256, job_id=job_id)
+    return hashlib.sha256(json.dumps(values, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
 class StorageError(Exception):
@@ -220,17 +229,31 @@ class BlobStore:
                 # A complete staged retry is reusable. Never truncate a writer.
                 self._read(directory, name, len(data), expected_sha, verify_only=True)
                 return
-            with os.fdopen(fd, 'wb') as stream:
-                stream.write(data)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.fsync(directory)
+            try:
+                with os.fdopen(fd, 'wb') as stream:
+                    stream.write(data)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.fsync(directory)
+            except BaseException:
+                # Only this call's O_EXCL file can be incomplete. The ledger
+                # owner lock fences other writers and GC until this returns.
+                os.unlink(name, dir_fd=directory)
+                os.fsync(directory)
+                raise
 
     def publish(self, owner, file_id, size, sha):
         name = file_uuid(file_id)
         with self.directory(owner) as directory:
             try:
                 self._read(directory, name, size, sha, verify_only=True)
+                # A retry can find a durable final blob after a lost DB commit.
+                try:
+                    self._read(directory, name + '.part', size, sha, verify_only=True)
+                    os.unlink(name + '.part', dir_fd=directory)
+                    os.fsync(directory)
+                except FileNotFoundError:
+                    pass
                 return
             except FileNotFoundError:
                 pass
@@ -238,6 +261,49 @@ class BlobStore:
             # Caller holds the same account lock used by cleanup admission.
             os.rename(name + '.part', name, src_dir_fd=directory, dst_dir_fd=directory)
             os.fsync(directory)
+
+    @contextmanager
+    def receiving(self, owner, file_id, size, sha):
+        """Caller exclusively holds the reservation row; GC cannot claim it."""
+        name = file_uuid(file_id) + '.part'
+        with self.directory(owner, True) as directory:
+            try:
+                old = os.stat(name, dir_fd=directory, follow_symlinks=False)
+            except FileNotFoundError:
+                pass
+            else:
+                # Recover an interrupted writer. Refuse unknown object types.
+                require(stat.S_ISREG(old.st_mode) and old.st_nlink == 1 and old.st_size <= size,
+                        'storage_blob_unsafe')
+                if old.st_size == size and SHA.fullmatch(sha):
+                    try:
+                        self._read(directory, name, size, sha, verify_only=True)
+                    except StorageError as exc:
+                        if exc.code != 'storage_blob_changed':
+                            raise
+                    else:
+                        # Another request may already have finished staging and
+                        # be waiting for publication. Never disturb its bytes.
+                        yield None
+                        return
+                os.unlink(name, dir_fd=directory)
+            fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory)
+            opened = os.fstat(fd)
+            try:
+                with os.fdopen(fd, 'wb') as stream:
+                    yield stream
+                    stream.flush()
+                    os.fsync(fd)
+                os.fsync(directory)
+            except BaseException:
+                try:
+                    linked = os.stat(name, dir_fd=directory, follow_symlinks=False)
+                    if os.path.samestat(opened, linked):
+                        os.unlink(name, dir_fd=directory)
+                        os.fsync(directory)
+                except FileNotFoundError:
+                    pass
+                raise
 
     @staticmethod
     def _read(directory, name, size, sha, *, verify_only=False, block_hashes=None):
@@ -320,6 +386,28 @@ class BlobStore:
         return removed
 
 
+class ReceivedFile:
+    def __init__(self, stream, maximum, cursor):
+        self.stream = stream
+        self.maximum = maximum
+        self.cursor = cursor
+        self.checked_at = time.monotonic()
+        self.size = 0
+        self.digest = hashlib.sha256()
+
+    def write(self, chunk):
+        require(self.size + len(chunk) <= self.maximum, 'storage_content_mismatch', 400)
+        # The cluster ends idle transactions after 60s. A progressing transfer
+        # keeps its per-file row lock, including uploads lasting several minutes.
+        if time.monotonic() - self.checked_at >= 15:
+            self.cursor.execute('SELECT 1')
+            self.checked_at = time.monotonic()
+        if self.stream is not None:
+            self.stream.write(chunk)
+        self.digest.update(chunk)
+        self.size += len(chunk)
+
+
 class Storage:
     def __init__(self, *, connect=_connect, blobs=None, limits=None):
         self.connect = connect
@@ -342,8 +430,11 @@ class Storage:
 
     @staticmethod
     def public(row):
-        return {key: str(row[key]) if key == 'file_id' else row[key]
+        result = {key: str(row[key]) if key == 'file_id' else row[key]
                 for key in ('file_id', 'name', 'media_type', 'sha256', 'expected_bytes', 'kind', 'status', 'expires_at')}
+        if result['sha256'] == PENDING_WORKSPACE_SHA:
+            result['sha256'] = None
+        return result
 
     @staticmethod
     def output_guard(cur,owner,session,guard):
@@ -357,9 +448,15 @@ class Storage:
         cur.execute('SELECT purged_at FROM platform.native_sessions WHERE owner_key=%s AND session_id=%s FOR SHARE',(owner,session))
         row=cur.fetchone();require(row is not None and row['purged_at'] is None,'storage_output_session_unavailable',410)
 
-    def reserve(self, owner, session, *, request_id, kind, name, media_type, size, sha256, job_id=None,native_guard=None):
+    def reserve(self, owner, session, *, request_id, kind, name, media_type, size, sha256, job_id=None,native_guard=None,workspace_source=False):
         identity(owner, session)
-        require(kind in KINDS and type(size) is int and 0 <= size <= MAX_BYTES and SHA.fullmatch(sha256 or ''), 'storage_descriptor_invalid', 400)
+        deferred = workspace_source and sha256 is None
+        require(not workspace_source or (kind == 'ordinary' and isinstance(request_id, str) and
+                re.fullmatch(r'workspace-delivery:[0-9a-f]{64}', request_id)), 'storage_descriptor_invalid', 400)
+        require(kind in KINDS and type(size) is int and 0 <= size <= MAX_BYTES and
+                (deferred or SHA.fullmatch(sha256 or '')), 'storage_descriptor_invalid', 400)
+        if deferred:
+            sha256 = PENDING_WORKSPACE_SHA
         require(isinstance(name, str) and 1 <= len(name) <= 255 and name not in ('.', '..') and
                 not re.search(r'[/\\\x00-\x1f\x7f]', name), 'storage_filename_invalid', 400)
         require(isinstance(media_type, str) and 1 <= len(media_type) <= 160 and '\r' not in media_type and '\n' not in media_type,
@@ -367,14 +464,15 @@ class Storage:
         require(isinstance(request_id, str) and 1 <= len(request_id) <= 256, 'storage_request_invalid', 400)
         require((kind == 'ordinary' and job_id is None) or
                 (kind != 'ordinary' and isinstance(job_id, str) and SESSION.fullmatch(job_id)), 'storage_job_invalid', 400)
-        values = dict(session=session, kind=kind, name=name, media_type=media_type, size=size, sha256=sha256, job_id=job_id)
         request_key = hashlib.sha256((session + '\0' + request_id).encode()).hexdigest()
-        request_digest = hashlib.sha256(json.dumps(values, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+        request_digest = descriptor_digest(session, kind, name, media_type, size, sha256, job_id)
         with self.transaction(owner) as cur:
             self.output_guard(cur,owner,session,native_guard)
             cur.execute('SELECT * FROM platform.storage_files WHERE owner_key=%s AND request_key=%s', (owner, request_key))
             old = cur.fetchone()
             if old:
+                if deferred or (workspace_source and old['sha256'] == PENDING_WORKSPACE_SHA):
+                    request_digest = descriptor_digest(session, kind, name, media_type, size, old['sha256'], job_id)
                 require(old['request_digest'] == request_digest, 'storage_idempotency_conflict')
                 require(old['status'] in ('reserved', 'active') and old['expires_at'] > self.now(cur), 'storage_file_expired', 410)
                 return self.public(old)
@@ -406,7 +504,7 @@ class Storage:
         require(self.blobs is not None, 'storage_backend_unavailable', 503)
         with self.transaction(owner) as cur:
             self.output_guard(cur,owner,session,native_guard)
-            row = self._row(cur, owner, session, file_id)
+            row = self._row(cur, owner, session, file_id, for_update=True)
             require(row['status'] in ('reserved', 'active') and row['expires_at'] > self.now(cur), 'storage_file_expired', 410)
             require(isinstance(data, bytes) and len(data) == row['expected_bytes'] and hashlib.sha256(data).hexdigest() == row['sha256'],
                     'storage_content_mismatch', 400)
@@ -418,11 +516,55 @@ class Storage:
             cur.execute("SELECT COALESCE(sum(expected_bytes),0) AS unwritten FROM platform.storage_files WHERE status='reserved'")
             self.blobs.capacity(int(cur.fetchone()['unwritten']))
             self.blobs.stage(owner, file_id, data, row['sha256'])
-            self.blobs.publish(owner, file_id, len(data), row['sha256'])
-            ttl = ORDINARY_SECONDS if row['kind'] == 'ordinary' else ENTERPRISE_SECONDS
-            cur.execute('''UPDATE platform.storage_files SET status='active',physical_bytes=expected_bytes,
+            return self._publish(cur, owner, row)
+
+    def _publish(self, cur, owner, row):
+        file_id = str(row['file_id'])
+        self.blobs.publish(owner, file_id, row['expected_bytes'], row['sha256'])
+        ttl = ORDINARY_SECONDS if row['kind'] == 'ordinary' else ENTERPRISE_SECONDS
+        cur.execute('''UPDATE platform.storage_files SET status='active',physical_bytes=expected_bytes,
               expires_at=created_at+(%s*interval '1 second') WHERE file_id=%s RETURNING *''', (ttl, file_id))
-            return self.public(cur.fetchone())
+        return self.public(cur.fetchone())
+
+    @contextmanager
+    def receive_file(self, owner, session, file_id, expected_sha=None):
+        """Stream one exclusive reservation. Persist its digest before any rename."""
+        identity(owner, session)
+        file_id = file_uuid(file_id)
+        with self.connect() as conn, conn.cursor() as cur:
+            row = self._row(cur, owner, session, file_id, for_update=True)
+            require(row['status'] in ('active', 'reserved') and row['expires_at'] > self.now(cur),
+                    'storage_file_expired', 410)
+            if row['status'] == 'reserved':
+                cur.execute("SELECT COALESCE(sum(expected_bytes),0) AS unwritten FROM platform.storage_files WHERE status='reserved'")
+                self.blobs.capacity(int(cur.fetchone()['unwritten']))
+            context = (self.blobs.receiving(owner, file_id, row['expected_bytes'], row['sha256'])
+                       if row['status'] == 'reserved' else nullcontext(None))
+            with context as stream:
+                upload = ReceivedFile(stream, row['expected_bytes'], cur)
+                yield upload
+                digest = upload.digest.hexdigest()
+                require(upload.size == row['expected_bytes'] and expected_sha in (None, digest) and
+                        row['sha256'] in (PENDING_WORKSPACE_SHA, digest), 'storage_content_mismatch', 400)
+                require(row['expires_at'] > self.now(cur), 'storage_file_expired', 410)
+                if row['sha256'] == PENDING_WORKSPACE_SHA:
+                    descriptor = descriptor_digest(session, row['kind'], row['name'], row['media_type'],
+                                                   row['expected_bytes'], digest, row['job_id'])
+                    cur.execute('UPDATE platform.storage_files SET sha256=%s,request_digest=%s WHERE file_id=%s',
+                                (digest, descriptor, file_id))
+
+    def publish_received(self, owner, session, file_id, digest, *, native_guard=None):
+        identity(owner, session)
+        with self.transaction(owner) as cur:
+            self.output_guard(cur, owner, session, native_guard)
+            row = self._row(cur, owner, session, file_uuid(file_id), for_update=True)
+            require(row['status'] in ('active', 'reserved') and row['expires_at'] > self.now(cur),
+                    'storage_file_expired', 410)
+            require(row['sha256'] == digest and SHA.fullmatch(digest), 'storage_content_mismatch', 400)
+            if row['status'] == 'active':
+                self.blobs.verify(owner, str(row['file_id']), row['expected_bytes'], digest)
+                return self.public(row)
+            return self._publish(cur, owner, row)
 
     def put(self, owner, session, *, request_id, kind, name, media_type, data, job_id=None):
         require(isinstance(data, bytes), 'storage_content_invalid', 400)
@@ -431,8 +573,9 @@ class Storage:
         return self.commit(owner, session, reserved['file_id'], data)
 
     @staticmethod
-    def _row(cur, owner, session, file_id):
-        cur.execute('SELECT * FROM platform.storage_files WHERE owner_key=%s AND session_id=%s AND file_id=%s', (owner, session, file_id))
+    def _row(cur, owner, session, file_id, *, for_update=False):
+        sql = 'SELECT * FROM platform.storage_files WHERE owner_key=%s AND session_id=%s AND file_id=%s'
+        cur.execute(sql + (' FOR UPDATE' if for_update else ''), (owner, session, file_id))
         row = cur.fetchone()
         require(row is not None, 'storage_file_not_found', 404)
         return row

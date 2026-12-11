@@ -79,16 +79,13 @@
   "maimi-production/ConfigMap/maimi-ebstest-validation-09b607ff5f1a": [
     "/data"
   ],
-  "maimi-production/ConfigMap/maimi-native-chat-1d6caf2ee9e5f89f": [
-    "/data"
-  ],
   "maimi-production/ConfigMap/maimi-native-chat-418aa4e3f700e6ea": [
     "/data"
   ],
-  "maimi-production/ConfigMap/maimi-native-chat-9a0f56b47010013f": [
+  "maimi-production/ConfigMap/maimi-native-chat-ad7931d0f9ed1cb6": [
     "/data"
   ],
-  "maimi-production/ConfigMap/maimi-native-chat-ad7931d0f9ed1cb6": [
+  "maimi-production/ConfigMap/maimi-native-chat-da0e7c5c8a055b18": [
     "/data"
   ],
   "maimi-production/ConfigMap/maimi-office-maintenance": [

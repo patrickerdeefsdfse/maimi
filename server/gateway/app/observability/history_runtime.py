@@ -4,6 +4,7 @@ from uuid import uuid4
 from fastapi import Request
 from fastapi.responses import JSONResponse
 from . import history_store as store
+from .gateway_http import GatewayHTTP, Histogram
 from .monitor import HEADERS
 
 def enabled(): return os.environ.get('MAIMI_MONITOR_HISTORY_ENABLED')=='true'
@@ -20,9 +21,15 @@ def activity(user,source):
 
 def install(app,report):
     if not enabled():return
+    http = Histogram()
+    app.add_middleware(GatewayHTTP, histogram=http)
     state={'task':None,'producer':False};stop=asyncio.Event()
     async def poll():
         while not stop.is_set():
+            try:
+                await asyncio.to_thread(store.save_http, http)
+            except Exception:
+                pass  # Completed minutes remain available for up to ten minutes of retry.
             try:
                 value=await report()
                 await asyncio.to_thread(store.save_sample,value)
@@ -56,6 +63,10 @@ def install(app,report):
         if state['producer']:
             from app import usage_producer
             await asyncio.to_thread(usage_producer.shutdown)
+        try:
+            await asyncio.to_thread(store.save_http, http, closing=True)
+        except Exception:
+            pass
     @app.post('/v1/desktop/auth/telemetry')
     async def telemetry(request:Request):
         # Auth middleware resolves this instance from the authenticated grant,
