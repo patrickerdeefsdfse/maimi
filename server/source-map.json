@@ -52,7 +52,7 @@
     },
     {
       "path": "deploy/kustomize/base/kustomization.yaml",
-      "sha256": "264e36d877ac8005e2994ba89cb0b16d153bd7149b4d930e3a6d2cccd04e9130"
+      "sha256": "3195069148cb22fad5182eff42e8f9804a28f1ec09cc86979f3c63ad30277a96"
     },
     {
       "path": "deploy/kustomize/base/maimi-production-execution/ConfigMap/maimi-native-execution-5372bd788d05a63e.json",
@@ -111,6 +111,10 @@
       "sha256": "62d61e3f2e51e1d6ae56c9b354b1fbf75335b7b59e1799e1f8ccb23beb4297f2"
     },
     {
+      "path": "deploy/kustomize/base/maimi-production/ConfigMap/maimi-native-chat-ad7931d0f9ed1cb6.json",
+      "sha256": "14c3243893e7b73a36159477e2187a2f1912dbc44c58dfafa35e6a9660197778"
+    },
+    {
       "path": "deploy/kustomize/base/maimi-production/ConfigMap/maimi-office-maintenance.json",
       "sha256": "231561a9551328aef057eaba3bbc641f66a962f30ab37525c5a1c94ffa289861"
     },
@@ -120,11 +124,11 @@
     },
     {
       "path": "deploy/kustomize/base/maimi-production/Deployment/gateway.json",
-      "sha256": "3cfcef93c9b13aa3c1a67042024cd66b888649185f9596443a557379a9dd98da"
+      "sha256": "cbab5681da1418f254d86eac7394212249595c90ac1576b8b2e602d427421943"
     },
     {
       "path": "deploy/kustomize/base/maimi-production/Deployment/personal-cloud-manager.json",
-      "sha256": "f12d7b20fdec65dda8c3f9f1fb9d5f690158dce2d5b8142d0a008d36ebb6df15"
+      "sha256": "a8ac290ad421be9bb8e349fdc32c72c4083171d17399c2f53911f8dacdc010db"
     },
     {
       "path": "deploy/kustomize/base/maimi-production/Deployment/sales-orders.json",
@@ -192,7 +196,7 @@
     },
     {
       "path": "deploy/kustomize/bindings.json",
-      "sha256": "34dbca980fb0c77774f55b28007cacf6851c9783a677888ed5c859f05db87275"
+      "sha256": "deacad95abbe857711a982605b10dbaa20db06d842f9e454d7a3bf05d69dcaf0"
     },
     {
       "path": "deploy/kustomize/controllers.json",

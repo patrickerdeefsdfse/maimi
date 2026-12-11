@@ -407,14 +407,6 @@
                 "value": "site-value"
               },
               {
-                "name": "MAIMI_GATEWAY_BUILD",
-                "value": "site-value"
-              },
-              {
-                "name": "MAIMI_DSH_BASELINE",
-                "value": "site-value"
-              },
-              {
                 "name": "MAIMI_EW_MATERIAL_ORIGIN",
                 "valueFrom": {
                   "secretKeyRef": {
@@ -451,6 +443,14 @@
                     "optional": true
                   }
                 }
+              },
+              {
+                "name": "MAIMI_GATEWAY_BUILD",
+                "value": "site-value"
+              },
+              {
+                "name": "MAIMI_DSH_BASELINE",
+                "value": "site-value"
               }
             ],
             "envFrom": [
@@ -460,7 +460,7 @@
                 }
               }
             ],
-            "image": "docker.io/library/maimi-secured-gateway@sha256:f4b5ca4f1a3310e97ccda5bfeadb93bac878205086514cc42677f72c1b8281c8",
+            "image": "docker.io/library/maimi-secured-gateway@sha256:acc1bfccec4235455e1636f9e94b42bb5a75d47b1de3c6ace88752bfddd64b56",
             "imagePullPolicy": "Never",
             "livenessProbe": {
               "failureThreshold": 6,
@@ -640,9 +640,9 @@
               },
               {
                 "mountPath": "/app/app/plugin_admin.py",
-                "name": "round6-gateway-site",
+                "name": "ew-site-registry",
                 "readOnly": true,
-                "subPath": "site-2"
+                "subPath": "registry.py"
               },
               {
                 "mountPath": "/app/app/project_platform.py",
@@ -944,8 +944,16 @@
             }
           },
           {
+            "name": "ew-site-registry",
+            "secret": {
+              "defaultMode": 292,
+              "secretName": "maimi-ew-registry-b339cace5149d6"
+            }
+          },
+          {
             "name": "ew-material-readonly",
             "secret": {
+              "defaultMode": 420,
               "items": [
                 {
                   "key": "api-key",
@@ -960,6 +968,7 @@
           {
             "name": "ew-kb-readonly",
             "secret": {
+              "defaultMode": 420,
               "items": [
                 {
                   "key": "api-key",

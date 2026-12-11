@@ -85,6 +85,9 @@
   "maimi-production/ConfigMap/maimi-native-chat-9a0f56b47010013f": [
     "/data"
   ],
+  "maimi-production/ConfigMap/maimi-native-chat-ad7931d0f9ed1cb6": [
+    "/data"
+  ],
   "maimi-production/ConfigMap/maimi-office-maintenance": [
     "/data"
   ],
@@ -157,8 +160,8 @@
     "/spec/template/spec/containers/0/env/67/value",
     "/spec/template/spec/containers/0/env/7/value",
     "/spec/template/spec/containers/0/env/71/value",
-    "/spec/template/spec/containers/0/env/72/value",
-    "/spec/template/spec/containers/0/env/73/value",
+    "/spec/template/spec/containers/0/env/77/value",
+    "/spec/template/spec/containers/0/env/78/value",
     "/spec/template/spec/containers/0/env/8/value",
     "/spec/template/spec/containers/0/env/9/value",
     "/spec/template/spec/hostAliases/0/hostnames/0",
