@@ -70,6 +70,8 @@ class ProviderFixture:
                       uids['state'], uids['files'], spec.mode, spec.empty_storage, spec.resource_class)
 
     async def ready(self, handle, token):
+        if callable(token):
+            token = await token()
         assert self.tokens[handle.name] == token
         if handle.owner in self.failed:
             raise RuntimeError('qa-workspace-exited')
@@ -96,7 +98,14 @@ async def run(role, baseline):
         body = {'lease': 'mcl_' + 'l'*43, 'catalog': {'data': [], 'default_model': None},
                 'expires_at': int(time.time()) + 900}
         async def open_workspace(key):
-            return await client.post('/v1/hosts/' + key + '/open', json=body, headers=AUTH)
+            deadline = time.monotonic() + 15
+            while True:
+                result = await client.post('/v1/hosts/' + key + '/open', json=body, headers=AUTH)
+                if result.status_code != 202 or result.json().get('phase') != 'preparing':
+                    return result
+                if time.monotonic() >= deadline:
+                    raise AssertionError('workspace_stayed_preparing')
+                await asyncio.sleep(0.25)
         async def ready():
             return await client.get('/v1/ready', headers=AUTH)
 
@@ -149,10 +158,13 @@ async def run(role, baseline):
               and metrics['memory_mib']==2*previous['memory_mib'] and metrics['waiting']==1)
         with psycopg.connect(ADMIN, autocommit=True) as admin:
             admin.execute('ALTER ROLE maimi_qa SET default_transaction_read_only=on')
+            # A role default applies when PostgreSQL creates a new session.
+            await store.close_query_pool()
             try:
                 check('read_only_database_refused', (await ready()).status_code==503)
             finally:
                 admin.execute('ALTER ROLE maimi_qa RESET default_transaction_read_only')
+                await store.close_query_pool()
             admin.execute(f'REVOKE UPDATE ON {store.schema}.worker_runtime_queue FROM maimi_qa')
             try:
                 check('missing_admission_privilege_refused', (await ready()).status_code==503)
@@ -165,11 +177,14 @@ async def run(role, baseline):
                 admin.execute(f'ALTER TABLE {store.schema}.worker_runtime_reservations RENAME COLUMN qa_renamed TO attention_required')
         saved_dsn = store._dsn
         store._dsn = 'postgresql://maimi_qa@127.0.0.1:1/' + DATABASE
+        await store.close_query_pool()
         try:
             check('database_outage_refused', (await ready()).status_code==503)
         finally:
             store._dsn = saved_dsn
+            await store.close_query_pool()
         check('recovers_after_database_restored', (await ready()).status_code==200)
+    await store.close_query_pool()
     await service.client.aclose()
     return checks
 
