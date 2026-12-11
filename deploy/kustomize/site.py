@@ -1,5 +1,6 @@
 """Produce a portable Kustomize base and render an explicit, site-private overlay."""
 import argparse
+import ipaddress
 import json
 import os
 import re
@@ -10,6 +11,8 @@ from pathlib import Path
 
 
 NAMESPACES = ('maimi-production', 'maimi-production-execution')
+EW_POLICY = 'maimi-production/NetworkPolicy/gateway-to-ew-readonly'
+EW_CIDR = '/spec/egress/0/to/0/ipBlock/cidr'
 KINDS = 'deployments,services,networkpolicies,poddisruptionbudgets,configmaps'
 KUSTOMIZATION = {'apiVersion': 'kustomize.config.k8s.io/v1beta1', 'kind': 'Kustomization'}
 RUNTIME_ANNOTATIONS = {
@@ -47,6 +50,11 @@ def pointer(parts):
 def redact(value, parts, bindings):
     key = parts[-1] if parts else None
     shape = None
+    if isinstance(value,dict) and len(parts)>=2 and parts[-2]=='env' and any(
+        value == {'name':f'MAIMI_EW_{service.upper()}_API_KEY_FILE','value':f'/run/maimi-ew/{service}/api-key'}
+        for service in ('material','kb')
+    ):
+        return value  # Constant projected mount paths contain no site addresses or key material.
     if key in ('data','binaryData') and len(parts)==1:
         shape = {}
     elif key in ('command','args') and isinstance(value,list):
@@ -106,6 +114,9 @@ def capture(destination, site_values=None):
                 controllers[ident+'/data']='node telemetry writer'
             bound = {}
             template = redact(canonical,[],bound)
+            if ident == EW_POLICY:
+                check_ew_address(bound[EW_CIDR])
+                template['spec']['egress'][0]['to'][0]['ipBlock']['cidr']='192.0.2.1/32'
             relative = ident+'.json'
             resources.append(relative)
             write(destination/'base'/relative,template)
@@ -121,6 +132,12 @@ def capture(destination, site_values=None):
     return len(resources)
 
 
+def check_ew_address(value):
+    endpoint = ipaddress.ip_network(value)
+    if endpoint.version != 4 or endpoint.prefixlen != 32:
+        raise ValueError('EW egress must specify a single IPv4 address with /32')
+
+
 def render(source, site_values, target):
     if os.name=='posix' and stat.S_IMODE(site_values.stat().st_mode)&0o077:
         raise ValueError('site values must be readable only by their owner')
@@ -128,6 +145,8 @@ def render(source, site_values, target):
     values=json.loads(site_values.read_bytes())
     if set(schema)!=set(values) or any(set(paths)!=set(values[ident]) for ident,paths in schema.items()):
         raise ValueError('site values do not match template bindings')
+    if EW_POLICY in schema:
+        check_ew_address(values[EW_POLICY][EW_CIDR])
     target.mkdir(mode=0o700,parents=True,exist_ok=False)
     shutil.copytree(source/'base',target/'base')
     patches=[]

@@ -250,6 +250,9 @@
     "/spec/ingress/1/from/0/ipBlock/cidr",
     "/spec/ingress/1/from/1/ipBlock/cidr"
   ],
+  "maimi-production/NetworkPolicy/gateway-to-ew-readonly": [
+    "/spec/egress/0/to/0/ipBlock/cidr"
+  ],
   "maimi-production/NetworkPolicy/manager-r96": [
     "/spec/egress/1/to/0/ipBlock/cidr",
     "/spec/egress/1/to/1/ipBlock/cidr",

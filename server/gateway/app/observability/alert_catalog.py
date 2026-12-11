@@ -3,6 +3,9 @@ from .production_monitor import MESSAGES as SYSTEM_MESSAGES
 
 
 GUIDES = {
+    'EW_HEALTH_UNAVAILABLE': (
+        '企业技能的上游健康接口未正常响应',
+        '根据对象核对物料或知识库服务，从网关检查配置地址、允许的端口和上游运行状态。'),
     'BACKUP_FAILURE_DOMAIN_SHARED': (
         '备份与业务仍共用故障域',
         '核对该节点最近一次备份的存放位置和独立副本的恢复记录。'),

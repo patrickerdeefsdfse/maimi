@@ -86,6 +86,8 @@ async def start_managed_retention():
 async def stop_managed_retention():
     app.state.managed_stop.set()
     await asyncio.gather(*app.state.managed_tasks,return_exceptions=True)
+    from .ew_readonly import close_ew_readonly
+    await close_ew_readonly()
     from .db_pool import shutdown
     await asyncio.to_thread(shutdown)
 

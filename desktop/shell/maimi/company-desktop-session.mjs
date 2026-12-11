@@ -13,7 +13,7 @@ import {startDesktopTelemetry} from './desktop-telemetry.mjs';
 import {activeDesktopOutcomes} from './desktop-outcomes.mjs';
 import {createDistributionSync} from './distributed-sync.mjs';
 import nativeDigests from './trusted-native-digests.json' with {type:'json'};
-const DESKTOP_VERSION='0.15.15';
+const DESKTOP_VERSION='0.15.16';
 const require=createRequire(import.meta.url);
 const companyAuth=require('./company-auth/auth.cjs');
 const MARKER='maimi-native-desktop-isolated-candidate-state-v1';

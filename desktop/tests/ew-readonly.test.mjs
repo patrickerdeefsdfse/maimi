@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import path from 'node:path';
+import {createRequire} from 'node:module';
+import {pathToFileURL} from 'node:url';
+import {readFile} from 'node:fs/promises';
+import {createCompanyModelBridge} from '../shell/maimi/company-model-bridge.mjs';
+import {installEwTools} from '../shell/maimi/ew-tools.mjs';
+
+const keys = ['material-selection','enterprise-knowledge'];
+const account = {owner:'fixture',generation:1,token:'fixture-session',expiresAt:Date.now()+60000,models:[]};
+
+test('only named employee connectors pass the parent bridge; switching identity discards results',async()=>{
+  const calls=[];
+  let owner=account;
+  const bridge=await createCompanyModelBridge({gatewayOrigin:'http://127.0.0.1:9',testOnly:true,getAuthorization:()=>owner,
+    fetchImpl:async(url,options)=>{
+      calls.push({url,options});
+      if(url.endsWith('/catalog'))return Response.json({items:[{plugin_key:'web-search'},{plugin_key:'material-selection'}]});
+      owner={...owner,generation:2};
+      return Response.json({status:'completed',result:{}});
+    }});
+  try {
+    const headers={authorization:'Bearer '+bridge.capability,'content-type':'application/json'};
+    const get=await fetch(bridge.origin+'/v1/ew/catalog',{headers});
+    assert.deepEqual(await get.json(),{items:[{plugin_key:'material-selection'}]});
+    assert.equal(calls[0].options.headers.authorization,'Bearer '+account.token);
+    const post=body=>fetch(bridge.origin+'/v1/ew/invoke',{method:'POST',headers,body:JSON.stringify(body)});
+    assert.equal((await post({connector:'web-search',action:'web_read',arguments:{}})).status,400);
+    assert.equal(calls.length,1);
+    assert.equal((await post({connector:'material-selection',action:'categories',arguments:{}})).status,401);
+    assert.equal(calls.length,2);
+  } finally { await bridge.close(); }
+});
+
+test('desktop and cloud publish the same skill instructions',async()=>{
+  for(const key of keys){
+    const desktop=await readFile(new URL('../shell/maimi/ew-skills/'+key+'/SKILL.md',import.meta.url),'utf8');
+    const worker=await readFile(new URL('../../server/worker/dsh/toolkit/skills/'+key+'/SKILL.md',import.meta.url),'utf8');
+    assert.equal(desktop,worker);
+  }
+});
+
+test('installed DSH runtime discovers only granted slash commands, isolates agent tools and handles revoke', {
+  skip:!process.env.MAIMI_TEST_DSH_ROOT,
+},async()=>{
+  const root=process.env.MAIMI_TEST_DSH_ROOT;
+  const req=createRequire(path.join(root,'package.json'));
+  const load=p=>import(pathToFileURL(req.resolve('@deepseek-ai/'+p)));
+  const {Context}=await load('cordis');
+  const {SkillRegistry}=await load('dsh-skill');
+  const ctx=new Context();
+  const allowed=new Set(keys);
+  let calls=0;
+  const bridge=await createCompanyModelBridge({getAuthorization:()=>account,gatewayOrigin:'http://127.0.0.1:9',testOnly:true,
+    fetchImpl:async(url,options)=>{
+      if(url.endsWith('/catalog'))return Response.json({items:[...allowed].map(plugin_key=>({plugin_key}))});
+      const {connector}=JSON.parse(options.body);calls++;
+      return allowed.has(connector)?Response.json({status:'completed',result:{rows:[]}}):Response.json({detail:'未获权限'},{status:403});
+    }});
+  const previous=process.env.MAIMI_LOCAL_MODEL_TOKEN;
+  process.env.MAIMI_LOCAL_MODEL_TOKEN=bridge.capability;
+  try{
+    for (const plugin of [SkillRegistry,(await load('dsh-session-projection')).default,(await load('dsh-system-prompt')).default,(await load('dsh-tools')).default,await load('dsh-tool-registry-native')]) await ctx.plugin(plugin).await();
+    await installEwTools(ctx,root,bridge.origin+'/v1');
+    assert.deepEqual((await ctx.skills.list()).map(x=>x.name).sort(),[...keys].sort());
+    assert.ok((await ctx.skills.get(keys[0])).content.includes('search_datasheets'));
+    const a={}, b={};
+    const invoke=(agent,name,args)=>ctx.tools.get(name,agent).execute(args,{agent});
+    const loader='mcp__maimi__load_tools';
+    await invoke(a,loader,{tools:['enterprise_tool_catalog','enterprise_skill_select','enterprise_tool_call']});
+    assert.deepEqual(ctx.tools.getAll(b).map(x=>x.name),[loader]);
+    const arg={connector:keys[0],action:'categories',arguments:{}};
+    await assert.rejects(invoke(a,'enterprise_tool_call',arg));
+    await invoke(a,'enterprise_skill_select',{plugins:[keys[0]]});
+    await invoke(a,'enterprise_tool_call',arg);
+    assert.equal(calls,1);
+    allowed.delete(keys[0]);
+    assert.deepEqual((await ctx.skills.list()).map(x=>x.name),[keys[1]]);
+    assert.equal(await ctx.skills.get(keys[0]),undefined);
+    await assert.rejects(invoke(a,'enterprise_tool_call',arg));
+  } finally {
+    await ctx.fiber.dispose();
+    await bridge.close();
+    if(previous===undefined) delete process.env.MAIMI_LOCAL_MODEL_TOKEN;else process.env.MAIMI_LOCAL_MODEL_TOKEN=previous;
+  }
+});

@@ -14,7 +14,7 @@ from . import admin_role_directory
 from .portal_assets import PLUGIN, asset_response, version_links
 from .badge_grants import BADGE_GRANT_QUERY, BADGE_KEY, default_badge_grant
 from .history_store import _connect
-from .builtin_skill_grants import BUNDLED, BUNDLED_GRANTS, RETIRED_KEYS
+from .builtin_skill_grants import BUNDLED, BUNDLED_GRANTS, READONLY_CONNECTORS, READONLY_GRANTS, READONLY_RUNNER, RETIRED_KEYS
 
 router = APIRouter()
 ASSETS = Path(__file__).with_name('plugin_admin_assets')
@@ -27,6 +27,7 @@ PROJECTS = {'meeting':'会议文档',
             'sales-order-approval':'销售订单审核'}
 VERSION = '1.0.1'
 DEFAULT_GRANTS = {**PROJECTS, **{key: BUNDLED[skill] for key, skill in BUNDLED_GRANTS.items()}}
+BUILTINS = {**DEFAULT_GRANTS, **{key: READONLY_CONNECTORS[skill] for key, skill in READONLY_GRANTS.items()}}
 HEADERS = {'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
            'Content-Security-Policy':"default-src 'none'; img-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"}
 class Change(BaseModel):
@@ -172,11 +173,13 @@ WHERE (p.enabled OR (g.enabled AND r.state='withdrawn'))
                 from .plugin_distribution import _available
                 for client in ('web','desktop'):
                     distributable[client] = {(r['plugin_key'],r['version']) for r in _available(cur,employee,client).values()}
-    for key,name in DEFAULT_GRANTS.items():
+    for key,name in BUILTINS.items():
         rows.setdefault((key,VERSION),dict(plugin_key=key,version=VERSION,name=name,enabled=None))
     for row in rows.values():
         key = row['plugin_key']
-        if key in BUNDLED_GRANTS and row['version'] == VERSION:
+        if key in READONLY_GRANTS and row['version'] == VERSION:
+            row.update(kind='skill', skill=READONLY_GRANTS[key], delivery='bundled_skill', clients=['web','desktop'], receipts=None)
+        elif key in BUNDLED_GRANTS and row['version'] == VERSION:
             row.update(kind='skill', skill=BUNDLED_GRANTS[key], delivery='bundled_skill', clients=['web'], receipts=None)
         elif row.get('kind'):
             row['delivery'] = 'package'
@@ -259,12 +262,14 @@ def change_in_transaction(cur,body,admin=None,decision_at=None):
         raise HTTPException(404, 'plugin_release_not_found')
     if not USER.fullmatch(body.employee) or not (1<=len(body.plugin)<=160 and 1<=len(body.version)<=80):
         raise HTTPException(422,'invalid_assignment')
-    builtin = body.plugin in DEFAULT_GRANTS and body.version == VERSION
+    builtin = body.plugin in BUILTINS and body.version == VERSION
     if builtin:
         runner = 'maimi-bundled-skill' if body.plugin in BUNDLED_GRANTS else 'maimi-project'
+        if body.plugin in READONLY_GRANTS:
+            runner = READONLY_RUNNER
         cur.execute("""INSERT INTO platform.enterprise_plugin_catalog(plugin_key,version,name,runner)
             VALUES(%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
-            (body.plugin,body.version,DEFAULT_GRANTS[body.plugin],runner))
+            (body.plugin,body.version,BUILTINS[body.plugin],runner))
     # Publication, dashboard edits and receipt validation all lock this row first.
     cur.execute("""SELECT p.enabled,r.state,r.kind FROM platform.enterprise_plugin_catalog p
         LEFT JOIN platform.plugin_releases r USING(plugin_key,version)
@@ -280,7 +285,7 @@ def change_in_transaction(cur,body,admin=None,decision_at=None):
     row = cur.fetchone()
     if not catalog['enabled'] and not row and not decision_at:
         raise HTTPException(404,'plugin_release_not_found')
-    default_enabled = builtin or default_badge_grant(body.plugin,body.version,catalog['kind'],
+    default_enabled = (builtin and body.plugin in DEFAULT_GRANTS) or default_badge_grant(body.plugin,body.version,catalog['kind'],
                                                   catalog['state'],catalog['enabled'])
     current = bool(row['enabled']) if row else default_enabled
     if decision_at and row and row['decision_at'] and row['decision_at'] > decision_at and current != body.enabled:

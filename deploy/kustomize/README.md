@@ -21,3 +21,16 @@ kubectl diff --server-side --field-manager=maimi-deployment -f desired.yaml
 ```
 
 Review diffs on the deployment host. They contain the private configuration values. For an approved rollout, apply the same manifest with the release identity, wait for each Deployment's observed generation and check ready Service endpoints. A field ownership conflict needs review before applying. Preserve the previous image digests and site overlay for rollback.
+
+## Material selection and knowledge search
+
+The `gateway-to-ew-readonly` egress policy grants the already-isolated production gateway two TCP ports on a single host. When upgrading site values, set `maimi-production/NetworkPolicy/gateway-to-ew-readonly` → `/spec/egress/0/to/0/ipBlock/cidr` to the approved upstream IPv4 address with prefix `/32`. Check that the existing gateway egress policy still selects all gateway Pods before applying. The fixture uses a reserved documentation address.
+
+Provision the following Secrets in `maimi-production` through the company's secret-management process. The gateway mounts only the API key as a read-only file for each service. Other containers and employee workspaces receive neither Secret. Both Secrets and their keys are optional so an unconfigured integration can report its own status while the gateway starts normally.
+
+| Secret | Keys | Approved scope |
+| --- | --- | --- |
+| `maimi-ew-material-readonly` | `origin`, `api-key` | Material lookup, on the approved host at port 8001 |
+| `maimi-ew-kb-readonly` | `origin`, `api-key`, `public-codes` | Read-only published repositories on port 8002. Supply comma-separated repository codes approved for employee searches. An empty list enables none. |
+
+Origins are complete service URLs. Use read-only upstream identities. After changing a Secret, roll the gateway using the usual availability checks so environment settings are reloaded. Check both gateway Pods against each service's `/api/health`, then use a granted pilot identity to verify at least one actual read for each service.

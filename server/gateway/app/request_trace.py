@@ -10,6 +10,7 @@ HEADER = 'X-Maimi-Trace-Id'
 WIRE = HEADER.lower().encode('ascii')
 current = ContextVar('maimi_request_trace', default=None)
 TITLES = {'TRACE_SERVER_ERROR': '网关请求失败', 'TRACE_LIMITED': '网关请求达到限流阈值',
+          'TRACE_EW_MATERIAL': '物料选型查询失败', 'TRACE_EW_KB': '知识库查询失败',
           'TRACE_ORDER_ERROR': '销售订单接口调用失败'}
 _lock = threading.Lock()
 _recent = deque(maxlen=256)
@@ -29,7 +30,8 @@ def remember(code):
         if used >= 12:
             return
         _budget[code] = (minute, used + 1)
-        source = 'sales-orders' if code == 'TRACE_ORDER_ERROR' else 'gateway'
+        source = {'TRACE_ORDER_ERROR': 'sales-orders', 'TRACE_EW_MATERIAL': 'material-selection',
+                  'TRACE_EW_KB': 'enterprise-knowledge'}.get(code, 'gateway')
         level = 'WARN' if code == 'TRACE_LIMITED' else 'ERROR'
         _recent.append((now, source, trace, level, code, 1))
 

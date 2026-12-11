@@ -131,7 +131,11 @@ async def report():
     if production:
         from .owner_monitor import collect
         sources.append(collect)
-    results = await asyncio.gather(*(asyncio.to_thread(f) for f in sources), return_exceptions=True)
+    checks = [asyncio.to_thread(f) for f in sources]
+    if production:
+        from . import ew_dependencies
+        checks.append(ew_dependencies.sample_dependencies())
+    results = await asyncio.gather(*checks, return_exceptions=True)
     view = results[0]
     if isinstance(view, BaseException):
         view = {'environment':'PRODUCTION' if production else 'TEST', 'freshness':{'state':'unavailable'},
@@ -146,6 +150,7 @@ async def report():
         view['alerts'].append({'code':'STORAGE_METRICS_UNAVAILABLE','severity':'warning','scope':'storage'})
     view['coverage']['managed_storage'] = view['storage'].get('status','unavailable')
     if production:
+        ew_dependencies.add_to_report(view, results[4] if isinstance(results[4], dict) else {})
         view['owners'] = results[3] if not isinstance(results[3], BaseException) else {'status':'unavailable','rows':None,'page_complete':False}
         if view['owners'].get('status') == 'unavailable':
             view['alerts'].append({'code':'OWNER_METRICS_UNAVAILABLE','severity':'warning','scope':'users',

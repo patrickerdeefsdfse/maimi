@@ -17,6 +17,9 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from . import enterprise_tasks as cloud
+from . import ew_readonly
+from .builtin_skill_grants import READONLY_CONNECTORS, granted_readonly_connectors
+from .request_trace import current as request_trace, remember
 from .iam_oauth import IAMFailure
 from .connector_web_reader import WebReadFailure, public_url, read_public_page_async
 from .connector_search_bing import search_bing
@@ -103,7 +106,7 @@ ACTIONS = {
 
 class InvokeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    connector: Literal["web-search"]
+    connector: Literal["web-search", "material-selection", "enterprise-knowledge"]
     action: str = Field(max_length=80)
     arguments: dict[str, Any] = Field(default_factory=dict)
     request_id: UUID
@@ -128,24 +131,61 @@ class ConnectorService:
             raise ConnectorFailure(403, "connector_state_invalid") from None
 
     async def catalog(self, actor):
-        owner_of(actor)
-        tools = [{"name": key, "description": text, "input_schema": model.model_json_schema(),
-                  "requires_confirmation": False, "available": True}
-                 for key, (model, text, _) in ACTIONS["web-search"].items()]
-        return {"protocol": PROTOCOL, "items": [{"plugin_key": "web-search", "version": VERSION,
-                "name": "联网搜索", "description": "搜索并读取公开网页", "status": "ready", "reason": "",
-                "tools": tools, "connect_url": None, "authorization_url": None}]}
+        owner = owner_of(actor)
+        items = [self.catalog_item("web-search", "联网搜索", "搜索并读取公开网页", ACTIONS["web-search"], VERSION)]
+        if self.online(actor):
+            from .plugin_admin import VERSION as builtin_version
+            try:
+                grants = await asyncio.to_thread(granted_readonly_connectors, owner)
+            except Exception:
+                # A grant-store outage hides optional enterprise data while preserving existing search.
+                grants = set()
+            for key, title in READONLY_CONNECTORS.items():
+                if key in grants:
+                    reason = await asyncio.to_thread(ew_readonly.setup_issue, key)
+                    items.append(self.catalog_item(key, title, title, ew_readonly.EW_ACTIONS[key], builtin_version, reason))
+        return {"protocol": PROTOCOL, "items": items}
+
+    @staticmethod
+    def online(actor):
+        return getattr(actor, 'network_mode', None) == 'public' and getattr(actor, 'task_network_mode', None) == 'public'
+
+    @staticmethod
+    def catalog_item(key, title, description, actions, version, reason=""):
+        tools = [{"name": action, "description": text, "input_schema": model.model_json_schema(),
+                  "requires_confirmation": False, "available": not reason} for action, (model, text, _) in actions.items()]
+        return {"plugin_key": key, "version": version, "name": title, "description": description,
+                "status": "not_configured" if reason else "ready", "reason": reason,
+                "tools": tools, "connect_url": None, "authorization_url": None}
+
+    async def require_readonly_access(self, actor, key):
+        if not self.online(actor) or key not in await asyncio.to_thread(granted_readonly_connectors, owner_of(actor)):
+            raise ConnectorFailure(403, "未获此技能的使用权限")
 
     async def invoke(self, actor, body: InvokeRequest, *, actor_validator=None):
         owner = owner_of(actor)
         await self.store.budget(owner)
-        spec = ACTIONS.get(body.connector, {}).get(body.action)
+        is_readonly = body.connector in READONLY_CONNECTORS
+        if is_readonly:
+            await self.require_readonly_access(actor, body.connector)
+        actions = ew_readonly.EW_ACTIONS if is_readonly else ACTIONS
+        spec = actions.get(body.connector, {}).get(body.action)
         if not spec:
             raise ConnectorFailure(404, "connector_action_unknown")
         try:
-            args = spec[0].model_validate(body.arguments).model_dump()
+            args = spec[0].model_validate(body.arguments).model_dump(exclude_none=is_readonly)
         except ValidationError:
             raise ConnectorFailure(400, "connector_arguments_invalid") from None
+        if is_readonly:
+            try:
+                result = await ew_readonly.invoke_ew(body.connector, body.action, args, trace_id=request_trace.get() or '')
+            except ew_readonly.EwFailure as exc:
+                remember("TRACE_EW_MATERIAL" if body.connector == "material-selection" else "TRACE_EW_KB")
+                raise ConnectorFailure(exc.status, exc.message) from None
+            if actor_validator:
+                await actor_validator(actor)
+            await self.require_readonly_access(actor, body.connector)
+            return {"status": "completed", "result": result}
         return {"status": "completed", "result": await self.search(body.action, args, actor=actor, actor_validator=actor_validator)}
 
     async def search(self, action, args, *, actor=None, actor_validator=None):

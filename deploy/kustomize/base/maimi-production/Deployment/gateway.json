@@ -413,6 +413,44 @@
               {
                 "name": "MAIMI_DSH_BASELINE",
                 "value": "site-value"
+              },
+              {
+                "name": "MAIMI_EW_MATERIAL_ORIGIN",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "origin",
+                    "name": "maimi-ew-material-readonly",
+                    "optional": true
+                  }
+                }
+              },
+              {
+                "name": "MAIMI_EW_MATERIAL_API_KEY_FILE",
+                "value": "/run/maimi-ew/material/api-key"
+              },
+              {
+                "name": "MAIMI_EW_KB_ORIGIN",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "origin",
+                    "name": "maimi-ew-kb-readonly",
+                    "optional": true
+                  }
+                }
+              },
+              {
+                "name": "MAIMI_EW_KB_API_KEY_FILE",
+                "value": "/run/maimi-ew/kb/api-key"
+              },
+              {
+                "name": "MAIMI_EW_KB_PUBLIC_CODES",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "public-codes",
+                    "name": "maimi-ew-kb-readonly",
+                    "optional": true
+                  }
+                }
               }
             ],
             "envFrom": [
@@ -641,6 +679,16 @@
                 "name": "round5-gateway-site",
                 "readOnly": true,
                 "subPath": "site-016"
+              },
+              {
+                "mountPath": "/run/maimi-ew/material",
+                "name": "ew-material-readonly",
+                "readOnly": true
+              },
+              {
+                "mountPath": "/run/maimi-ew/kb",
+                "name": "ew-kb-readonly",
+                "readOnly": true
               }
             ]
           }
@@ -893,6 +941,34 @@
             "secret": {
               "defaultMode": 292,
               "secretName": "maimi-gateway-code-e8cf28b91b91d4"
+            }
+          },
+          {
+            "name": "ew-material-readonly",
+            "secret": {
+              "items": [
+                {
+                  "key": "api-key",
+                  "mode": 292,
+                  "path": "api-key"
+                }
+              ],
+              "optional": true,
+              "secretName": "maimi-ew-material-readonly"
+            }
+          },
+          {
+            "name": "ew-kb-readonly",
+            "secret": {
+              "items": [
+                {
+                  "key": "api-key",
+                  "mode": 292,
+                  "path": "api-key"
+                }
+              ],
+              "optional": true,
+              "secretName": "maimi-ew-kb-readonly"
             }
           }
         ]

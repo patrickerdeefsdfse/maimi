@@ -14,7 +14,7 @@ const {Context} = await load('cordis');
 const {SkillRegistry, isUserInvocable} = await load('dsh-skill');
 const {createEnterpriseSkillProvider} = await local('dsh/toolkit/enterprise-task-skills.mjs');
 const {registerGuardedProvider} = await local('personal-cloud/distributed-skills.mjs');
-const names = ['infrastructure-monitor','meeting-documents','sales-order-approval','sales-orders'];
+const names = ['enterprise-knowledge','material-selection','infrastructure-monitor','meeting-documents','sales-order-approval','sales-orders'];
 let policy = [...names,'company-ppt-template'];
 let requests = 0;
 const token = randomBytes(32).toString('hex');
@@ -51,7 +51,7 @@ try {
   if (pptChecked) assert.ok((await ctx.skills.get('company-ppt-template')).content.length);
   policy = ['sales-orders'];
   assert.deepEqual(await slashNames(), ['sales-orders']);
-  assert.equal(await ctx.skills.get('sales-order-approval'),undefined);
+  for (const revoked of ['sales-order-approval','material-selection','enterprise-knowledge']) assert.equal(await ctx.skills.get(revoked),undefined);
   const adapter = await local('dsh/toolkit/adapter/index.mjs');
   await ctx.plugin({name:'accept-enterprise-tools',inject:['tools'],apply(scope){adapter.apply(scope,{endpoint:endpoint+'/__megmeet/tool-execute',token});}}).await();
   const toolNames = agent => ctx.tools.getAll(agent).map(tool => tool.name).sort();

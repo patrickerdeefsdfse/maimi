@@ -3,6 +3,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { TARGET } from './native-build.mjs';
 import {managedPluginProfile} from './managed-plugin-source/profile.mjs';
+import {installEwTools} from './ew-tools.mjs';
 import * as wpsRead from './wps-read/skill.mjs';
 import {prepareDesktopProfile} from './profile-state.mjs';
 import {nativeModelDescription} from './company-model-description.mjs';
@@ -50,6 +51,9 @@ export async function startNativeCompanyHost({ runtimeRoot, profileRoot, modelBa
   const installAnchor=path.join(runtimeRoot,'node_modules/@deepseek-ai/dsh/package.json');
   const profile=loadProfileDirectory('dsh',profileRoot,installAnchor);
   const application=await runProfile({environment:loadLayeredEnv('dsh',profileRoot),profile:'desktop',resolvedProfile:{profile,installAnchor},patchFiles:[],args:['--no-open','--host','127.0.0.1','--port','0'],...(packageManager===undefined?{}:{packageManager:{command:process.execPath,args:['--expose-internals',packageManager.pnpm],env:{ELECTRON_RUN_AS_NODE:'1',DSH_DESKTOP_NODE_EXECUTABLE:process.execPath,PATH:packageManager.nodeBin+path.delimiter+(process.env.PATH??'')}}})});
+  try {
+    await installEwTools(application.ctx, runtimeRoot, modelBase);
+  } catch (error) { await application.shutdown.shutdown(1); throw error; }
   if (primaryRuntime !== undefined) {
     try { await application.ctx.plugin(wpsRead,{root:path.join(process.env.DSH_HOME,'dsh-runtimes','maimi-wps-read'),node:path.join(primaryRuntime,'dependencies','node','bin',process.platform==='win32'?'node.exe':'node')}); }
     catch (error) { await application.shutdown.shutdown(1); throw error; }

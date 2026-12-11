@@ -1,0 +1,378 @@
+"""Read-only adapters for the managed material catalog and approved public knowledge bases."""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+from pathlib import Path
+from typing import Annotated, Literal
+
+import httpx
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, model_validator
+
+from .ew_origin import origin_for
+
+
+MATERIAL = "material-selection"
+KNOWLEDGE = "enterprise-knowledge"
+KEY_FILES = {MATERIAL: "MAIMI_EW_MATERIAL_API_KEY_FILE", KNOWLEDGE: "MAIMI_EW_KB_API_KEY_FILE"}
+MAX_BODY = 2 * 1024 * 1024
+TIMEOUT = httpx.Timeout(6, connect=2, pool=2)
+_client: httpx.AsyncClient | None = None
+
+ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+Query = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]
+Identifier = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$")]
+ItemCode = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$")]
+
+
+class Input(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+
+
+class Categories(Input):
+    category: ShortText | None = None
+
+
+class Page(Input):
+    page: int = Field(default=1, ge=1, le=1000)
+    page_size: int = Field(default=10, ge=1, le=50)
+
+
+class Parameter(Input):
+    param: ShortText
+    op: Literal["eq", "ne", "contains", "starts_with", "ends_with", "gt", "gte", "lt", "lte",
+                "between", "empty", "not_empty"]
+    value: ShortText | int | float | bool | None = None
+    value2: ShortText | int | float | None = None
+
+    @model_validator(mode="after")
+    def operands(self):
+        if self.op not in ("empty", "not_empty") and self.value is None:
+            raise ValueError("value required")
+        if self.op == "between" and self.value2 is None:
+            raise ValueError("upper bound required")
+        return self
+
+
+class Materials(Page):
+    q: Query | None = None
+    category: ShortText | None = None
+    manufacturers: list[ShortText] = Field(default_factory=list, max_length=12)
+    m8_only_preferred: bool = False
+    param_filters: list[Parameter] = Field(default_factory=list, max_length=12)
+
+    @model_validator(mode="after")
+    def require_criteria(self):
+        if not any((self.q, self.category, self.manufacturers, self.param_filters)):
+            raise ValueError("search criteria required")
+        return self
+
+
+class Component(Input):
+    id: int = Field(ge=1, le=2**53-1)
+
+
+class Replacements(Input):
+    item_code: ItemCode
+    direction: Literal["out", "in"] = "out"
+
+
+class Datasheets(Page):
+    q: Query
+
+
+class Datasheet(Input):
+    item_code: ItemCode
+    part_number: ShortText | None = None
+    offset: int = Field(default=0, ge=0, le=MAX_BODY)
+    limit: int = Field(default=4000, ge=1, le=8000)
+
+
+class SearchKB(Page):
+    code: Identifier
+    keyword: Query
+
+
+EW_ACTIONS = {
+    MATERIAL: {
+        "categories": (Categories, "查询分类；指定分类可查看可筛参数", False),
+        "search_materials": (Materials, "按关键词、分类、参数范围或优选条件查物料", False),
+        "component_detail": (Component, "按数字 ID 查物料基本信息和分类参数", False),
+        "search_replacements": (Replacements, "按编码查替代关系、级别与数据来源", False),
+        "search_datasheets": (Datasheets, "在规格书正文中检索关键词", False),
+        "read_datasheet": (Datasheet, "按料号分段读取规格书正文，offset 和 limit 的单位是字符", False),
+    },
+    KNOWLEDGE: {
+        "list_repos": (Input, "列出已批准且全员公开的已发布知识库", False),
+        "search_kb": (SearchKB, "在所选公共知识库检索原文与来源", False),
+    },
+}
+
+_ERRORS = {
+    "ew_configuration_missing": (503, "企业数据服务尚未配置只读接口或凭据，请联系管理员。"),
+    "ew_public_scope_missing": (503, "尚未配置企业允许检索的公共知识库，请联系管理员。"),
+    "ew_unknown_action": (404, "该技能未提供这项操作。"),
+    "ew_invalid_arguments": (400, "查询参数不符合接口要求，请核对后重试。"),
+    "ew_auth_failed": (503, "企业数据服务拒绝了服务身份，请管理员核对只读凭据。"),
+    "ew_repo_denied": (403, "该知识库当前不在允许检索的公共库范围。"),
+    "ew_access_denied": (403, "企业数据服务拒绝了这项只读查询。"),
+    "ew_not_found": (404, "没有找到所选资料，或其规格书尚未解析。"),
+    "ew_busy": (429, "企业数据服务当前繁忙，请稍后重试。"),
+    "ew_timed_out": (504, "企业数据服务查询超时，请稍后重试。"),
+    "ew_unavailable": (502, "企业数据服务暂不可用。"),
+    "ew_invalid_response": (502, "企业数据服务返回了无法识别的结果。"),
+    "ew_result_too_large": (413, "结果过大，请缩小查询范围。"),
+}
+
+
+class EwFailure(Exception):
+    def __init__(self, code: str):
+        self.code = code
+        self.status, self.message = _ERRORS[code]
+        super().__init__(code)
+
+
+def _configuration(plugin):
+    try:
+        origin = origin_for(plugin)
+        path = Path(os.environ.get(KEY_FILES[plugin], ""))
+        if not origin or not path.is_absolute() or not path.is_file():
+            raise ValueError()
+        # Kubernetes projected Secret volumes rotate through symlinks.
+        with path.open("rb") as key_file:
+            raw = key_file.read(4097)
+        key = raw.decode("ascii").strip()
+        if len(raw) > 4096 or not re.fullmatch(r"[!-~]+", key):
+            raise ValueError()
+        return origin, key
+    except (KeyError, ValueError, OSError):
+        raise EwFailure("ew_configuration_missing") from None
+
+
+def setup_issue(plugin):
+    """Project only a fixed configuration message into an authorized employee's catalog."""
+    try:
+        _configuration(plugin)
+        if plugin == KNOWLEDGE:
+            _public_codes()
+    except EwFailure as exc:
+        return exc.message
+    return ""
+
+
+def _pool():
+    global _client
+    if _client is None:
+        _client = httpx.AsyncClient(trust_env=False, timeout=TIMEOUT, follow_redirects=False,
+                                    limits=httpx.Limits(max_connections=16, max_keepalive_connections=8))
+    return _client
+
+
+async def close_ew_readonly():
+    global _client
+    client, _client = _client, None
+    if client is not None:
+        await client.aclose()
+
+
+def _raise_status(status):
+    code = {400: "ew_invalid_arguments", 401: "ew_auth_failed", 403: "ew_access_denied",
+            404: "ew_not_found", 409: "ew_busy", 429: "ew_busy", 504: "ew_timed_out"}.get(status)
+    raise EwFailure(code or "ew_unavailable")
+
+
+class _Reader:
+    def __init__(self, plugin, trace_id):
+        self.origin, self.key = _configuration(plugin)
+        self.headers = {"X-API-Key": self.key, "Accept": "application/json", "Accept-Encoding": "identity"}
+        if re.fullmatch(r"[0-9a-fA-F]{32}", trace_id or ""):
+            self.headers.update({"X-Trace-Id": trace_id, "X-Maimi-Trace-Id": trace_id})
+
+    async def fetch(self, method, path, *, params=None, body=None):
+        # Build a fresh request so neither employee authorization nor upstream cookies are forwarded.
+        request = httpx.Request(method, self.origin + "/api/v1/" + path, params=params, json=body,
+                                headers=self.headers, extensions={"timeout": TIMEOUT.as_dict()})
+        response = await _pool().send(request, stream=True, follow_redirects=False)
+        try:
+            if response.status_code != 200:
+                _raise_status(response.status_code)
+            media_type = response.headers.get("content-type", "").partition(";")[0].strip().lower()
+            if not (media_type == "application/json" or (media_type.startswith("application/") and media_type.endswith("+json"))):
+                raise EwFailure("ew_invalid_response")
+            if response.headers.get("Content-Encoding", "identity").lower() != "identity":
+                raise EwFailure("ew_invalid_response")
+            wire = bytearray()
+            async for chunk in response.aiter_bytes(chunk_size=32768):
+                if len(wire) + len(chunk) > MAX_BODY:
+                    raise EwFailure("ew_result_too_large")
+                wire.extend(chunk)
+            try:
+                envelope = json.loads(wire)
+            except (ValueError, RecursionError):
+                raise EwFailure("ew_invalid_response") from None
+            if not isinstance(envelope, dict) or type(envelope.get("code")) is not int:
+                raise EwFailure("ew_invalid_response")
+            if envelope["code"]:
+                _raise_status(envelope["code"] // 100)
+            if not isinstance(envelope.get("data"), (list, dict)):
+                raise EwFailure("ew_invalid_response")
+            return envelope["data"]
+        finally:
+            await response.aclose()
+
+
+# Only response fields relevant to the declared operation cross the gateway.
+_MATERIAL_FIELDS = frozenset("""
+    id component_basics_id item_code part_number manufacturer_name category category_root root
+    name name_cn label field param parameters params params_cn value value2 unit samples distribution
+    key count is_select approx_value has_datasheet replacement_count m8_optimum_grade m8_grade
+    device_description description category_name subcategory children total total_approximate page
+    page_size has_more degraded items categories summary parameters_cn variants replacement_summary
+    by_level base direction replace_level data_source parameter_diff diff rule verdict flag base_value
+    repl_value replacements base_part_number replace_part_number base_item_code replace_item_code level
+    file_name md_page_count snippet excerpt highlight text source score page_number metadata spec_model
+    file_pages md_parse_status datasheet component_id document_title title hits rows columns
+    item_count parameter_name param_name name_en value_cn display_value highlights matched_text
+    repl_item_code repl_part_number replacement_item_code replacement_part_number
+""".split())
+_DYNAMIC = {"params", "params_cn", "by_level", "highlight", "highlights"}
+_BLOCKED = frozenset({"token", "access_token", "refresh_token", "api_key", "apikey", "password", "secret",
+                      "authorization", "cookie", "set-cookie", "credentials", "debug", "raw_query"})
+_KB_FIELDS = frozenset("""
+    id doc_id document_id file_id title doc_title document_title name source source_name file_name
+    source_file page page_number page_no section location position chunk_id chunk_index
+    content text chunk_text snippet excerpt summary body score relevance highlight
+    highlights passage content_text document_name doc_name source_title doc_code filename
+""".split())
+
+
+def _project(value, fields, *, dynamic=False, depth=0):
+    if depth > 7:
+        return None
+    if isinstance(value, list):
+        return [_project(v, fields, dynamic=dynamic, depth=depth+1) for v in value[:500]]
+    if isinstance(value, dict):
+        result = {}
+        for key, v in value.items():
+            if len(result) < 96 and len(key) <= 100 and key.lower() not in _BLOCKED and (key in fields or dynamic):
+                result[key] = _project(v, fields, dynamic=key in _DYNAMIC, depth=depth+1)
+        return result
+    if isinstance(value, str):
+        return value[:2400]
+    return value
+
+
+def _public_codes():
+    values = {s.strip() for s in os.getenv("MAIMI_EW_KB_PUBLIC_CODES", "").split(",") if s.strip()}
+    if not values or len(values) > 500 or not all(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}", x) for x in values):
+        raise EwFailure("ew_public_scope_missing")
+    return values
+
+
+async def _public_repos(reader):
+    approved = _public_codes()
+    data = await reader.fetch("GET", "kb/my-repos")
+    if not isinstance(data, dict) or not isinstance(data.get("public"), list):
+        raise EwFailure("ew_invalid_response")
+    repos = {}
+    for row in data["public"]:
+        if not isinstance(row, dict) or not isinstance(row.get("code"), str):
+            continue
+        if row["code"] not in approved or row.get("visibility", "public") != "public" or row.get("status", "published") != "published":
+            continue
+        repos[row["code"]] = {k: row[k][:512] for k in ("code", "name", "description") if isinstance(row.get(k), str)}
+    return repos
+
+
+async def _knowledge(reader, action, args):
+    repos = await _public_repos(reader)
+    if action == "list_repos":
+        return {"items": list(repos.values())}
+    code = args.pop("code")
+    if code not in repos:
+        raise EwFailure("ew_repo_denied")
+    data = await reader.fetch("POST", f"kb/{code}/search", body=args)
+    if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+        raise EwFailure("ew_invalid_response")
+    # Recheck after an in-flight search so withdrawal of publication suppresses the result.
+    if code not in await _public_repos(reader):
+        raise EwFailure("ew_repo_denied")
+    rows = [_project(row, _KB_FIELDS) for row in data["items"][:args["page_size"]] if isinstance(row, dict)]
+    if any(not row for row in rows) or len(rows) != min(len(data["items"]), args["page_size"]):
+        raise EwFailure("ew_invalid_response")
+    return {"repository": repos[code], "items": rows, "page": args["page"]}
+
+
+async def _material(reader, action, args):
+    if action == "categories":
+        data = await reader.fetch("GET", "search/metadata", params=args)
+    elif action == "component_detail":
+        path = f"components/{args['id']}"
+        # Join at the call site without leaving orphaned requests running on failure.
+        details = await asyncio.gather(reader.fetch("GET", path), reader.fetch("GET", path+"/parameters"),
+                                       return_exceptions=True)
+        for detail in details:
+            if isinstance(detail, BaseException):
+                raise detail
+        data = {"component": details[0], "parameters": details[1]}
+        return _project(data, _MATERIAL_FIELDS | {"component"})
+    elif action == "read_datasheet":
+        data = await reader.fetch("GET", "datasheets/md-text/" + args["item_code"],
+                                  params={"part_number": args["part_number"]} if args.get("part_number") else None)
+        if not isinstance(data, dict) or not isinstance(data.get("md_text"), str):
+            raise EwFailure("ew_invalid_response")
+        text = data["md_text"]
+        start, stop = args["offset"], args["offset"] + args["limit"]
+        if data.get("item_code") not in (None, args["item_code"]):
+            raise EwFailure("ew_invalid_response")
+        if not text.strip():
+            raise EwFailure("ew_not_found")
+        return {**_project(data, _MATERIAL_FIELDS), "md_text": text[start:stop], "offset": start,
+                "length": len(text), "next_offset": stop if stop < len(text) else None}
+    else:
+        path = {"search_materials": "search/materials", "search_replacements": "search/replacements",
+                "search_datasheets": "search/datasheets"}[action]
+        data = await reader.fetch("POST", path, body=args)
+    projected = _project(data, _MATERIAL_FIELDS)
+    if data and not projected:
+        raise EwFailure("ew_invalid_response")
+    # A schema mismatch must not appear as an empty search to the employee.
+    if action == "search_materials" and not (isinstance(data, dict) and isinstance(data.get("items"), list)):
+        raise EwFailure("ew_invalid_response")
+    if action == "categories" and not (isinstance(data, dict) and any(isinstance(data.get(k), list) for k in ("categories", "parameters"))):
+        raise EwFailure("ew_invalid_response")
+    if isinstance(projected, dict):
+        for name in ("items", "hits", "replacements"):
+            rows = projected.get(name)
+            if isinstance(rows, list) and any(not isinstance(row, dict) or not row for row in rows):
+                raise EwFailure("ew_invalid_response")
+    return projected
+
+
+async def invoke_ew(connector: str, action: str, validated_args: dict, *, trace_id="") -> dict:
+    spec = EW_ACTIONS.get(connector, {}).get(action)
+    if not spec:
+        raise EwFailure("ew_unknown_action")
+    try:
+        args = spec[0].model_validate(validated_args).model_dump(exclude_none=True)
+    except ValidationError:
+        raise EwFailure("ew_invalid_arguments") from None
+    reader = _Reader(connector, trace_id)
+    operation = _knowledge if connector == KNOWLEDGE else _material
+    try:
+        data = await asyncio.wait_for(operation(reader, action, args), timeout=15)
+        result = data if isinstance(data, dict) else {"items": data}
+        encoded = json.dumps(result, ensure_ascii=False, allow_nan=False)
+        if len(encoded.encode("utf-8")) > 192 * 1024:
+            raise EwFailure("ew_result_too_large")
+        if json.dumps(reader.key, ensure_ascii=False)[1:-1] in encoded:
+            raise EwFailure("ew_invalid_response")
+        return result
+    except (httpx.TimeoutException, asyncio.TimeoutError):
+        raise EwFailure("ew_timed_out") from None
+    except httpx.HTTPError:
+        raise EwFailure("ew_unavailable") from None
+    except (UnicodeError, ValueError, RecursionError):
+        raise EwFailure("ew_invalid_response") from None

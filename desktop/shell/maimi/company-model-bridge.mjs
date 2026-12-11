@@ -1,5 +1,6 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
+import {forwardEw, isEwRoute} from './ew-bridge.mjs';
 import {companyModelDescription} from './company-model-description.mjs';
 
 const MAX_BODY = 16 * 1024 * 1024;
@@ -22,13 +23,25 @@ export async function createCompanyModelBridge({ getAuthorization, gatewayOrigin
   const server = http.createServer(async (req, res) => {
     if (closed || req.headers.authorization !== `Bearer ${token}` || req.headers.origin) return deny(res, 401, 'BRIDGE_AUTH_REQUIRED');
     const search=req.url==='/v1/web-search';
-    if (!search && req.url !== '/v1/models' && req.url !== '/v1/chat/completions') return deny(res, 404, 'NOT_FOUND');
+    const ew = isEwRoute(req.url);
+    if (!ew && !search && req.url !== '/v1/models' && req.url !== '/v1/chat/completions') return deny(res, 404, 'NOT_FOUND');
     let owner;
     try { owner = await getAuthorization(); }
     catch { return deny(res, 401, 'COMPANY_SESSION_UNAVAILABLE'); }
     if (!active(owner)) return deny(res, 401, 'COMPANY_SESSION_EXPIRED');
     // Freeze this request's identity even when the parent renews a mutable object.
     owner={...owner,models:owner.models.map(model=>({...model}))};
+    if (ew) {
+      const controller = new AbortController();
+      requests.add(controller);
+      res.once('close', () => controller.abort());
+      try {
+        await forwardEw({req, res, owner, getAuthorization, gatewayOrigin, fetchImpl,
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20000)])});
+      } catch { if (!res.headersSent) deny(res, 502, 'COMPANY_CONNECTOR_UNAVAILABLE'); }
+      finally { requests.delete(controller); }
+      return;
+    }
     if (req.url === '/v1/models') {
       if (req.method !== 'GET') return deny(res, 405, 'METHOD_NOT_ALLOWED');
       res.writeHead(200, {'content-type':'application/json','cache-control':'no-store'});

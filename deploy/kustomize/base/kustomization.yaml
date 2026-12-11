@@ -21,6 +21,7 @@
     "maimi-production/Deployment/gateway.json",
     "maimi-production/Deployment/personal-cloud-manager.json",
     "maimi-production/Deployment/sales-orders.json",
+    "maimi-production/NetworkPolicy/gateway-to-ew-readonly.json",
     "maimi-production/NetworkPolicy/gateway-to-sales-orders.json",
     "maimi-production/NetworkPolicy/gateway.json",
     "maimi-production/NetworkPolicy/manager-r96.json",

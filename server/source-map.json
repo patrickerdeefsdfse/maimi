@@ -1,5 +1,5 @@
 {
-  "snapshot_date": "2026-12-10",
+  "snapshot_date": "2026-12-11",
   "hash_algorithm": "sha256",
   "files": [
     {
@@ -48,11 +48,11 @@
     },
     {
       "path": "deploy/kustomize/README.md",
-      "sha256": "c856dee5fd0c1eac32de53b1ae674d77b6fa484f8fb6975e3794b3b79fce2f6b"
+      "sha256": "b60ed8c492b177edd6ee716c9cef0a6fb99a4670f74de4c9ee55be54fea75e88"
     },
     {
       "path": "deploy/kustomize/base/kustomization.yaml",
-      "sha256": "2a9bb8d0db52a8223ca88af607b63f2e99c8958bfa17b6f86b06fd638a62ea9f"
+      "sha256": "264e36d877ac8005e2994ba89cb0b16d153bd7149b4d930e3a6d2cccd04e9130"
     },
     {
       "path": "deploy/kustomize/base/maimi-production-execution/ConfigMap/maimi-native-execution-5372bd788d05a63e.json",
@@ -120,7 +120,7 @@
     },
     {
       "path": "deploy/kustomize/base/maimi-production/Deployment/gateway.json",
-      "sha256": "0cf66e122b93ce16b10d8bde2277ec830e477fef2a9e84745d427158bdbf0bd4"
+      "sha256": "3cfcef93c9b13aa3c1a67042024cd66b888649185f9596443a557379a9dd98da"
     },
     {
       "path": "deploy/kustomize/base/maimi-production/Deployment/personal-cloud-manager.json",
@@ -129,6 +129,10 @@
     {
       "path": "deploy/kustomize/base/maimi-production/Deployment/sales-orders.json",
       "sha256": "3e376c525f4edab73b2ecfca0b3f002d5d2d542e499ce4bafc177f9ffd9f142b"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production/NetworkPolicy/gateway-to-ew-readonly.json",
+      "sha256": "91514bf16e21706ca6591b84c45920adae0fe9ff049c5a942e50a97a55d0beaa"
     },
     {
       "path": "deploy/kustomize/base/maimi-production/NetworkPolicy/gateway-to-sales-orders.json",
@@ -188,7 +192,7 @@
     },
     {
       "path": "deploy/kustomize/bindings.json",
-      "sha256": "2a66f66a63ca58449e35c4201c7c3fd62f8ddbb4b76417aca60fc026241049f5"
+      "sha256": "34dbca980fb0c77774f55b28007cacf6851c9783a677888ed5c859f05db87275"
     },
     {
       "path": "deploy/kustomize/controllers.json",
@@ -200,7 +204,7 @@
     },
     {
       "path": "deploy/kustomize/site.py",
-      "sha256": "6a126f79a6414c1a62836da0bae42e7bd17a33e527c4fc7815b9b1bb94cb24bd"
+      "sha256": "b10048275839e1afaad8d809b793a64d3713df18efd2fb773a6a54a9a9e1f1b8"
     },
     {
       "path": "deploy/maintenance/90-maimi-db.conf",
@@ -284,7 +288,7 @@
     },
     {
       "path": "desktop/README.md",
-      "sha256": "ac07a3ef1a1abf08026d096f758aa12bb2680713388b4237bf1870389a5b0ce9"
+      "sha256": "10f3f0e186c58c4f43035ad5ecce4a43ce2f7e1b7dcadb2cfa0c651eba4f8ff7"
     },
     {
       "path": "desktop/deps/alpha4-windows.json",
@@ -348,7 +352,7 @@
     },
     {
       "path": "desktop/shell/maimi/company-desktop-session.mjs",
-      "sha256": "6604a6f23670f1142e2dfa83ee684072fb625abeac372d996703c75a8ba568d7"
+      "sha256": "7d83ca61b7358575662b435c940316a3976d47713f27d79ddd90fadd1370ab38"
     },
     {
       "path": "desktop/shell/maimi/company-host-child.mjs",
@@ -356,7 +360,7 @@
     },
     {
       "path": "desktop/shell/maimi/company-model-bridge.mjs",
-      "sha256": "af355db9131574a6383119c45476a3842a691e5c97f8b9382fd4c570744339de"
+      "sha256": "5f888b329bfef020ff3151632aa582381124ffcdc79e26853cc0990569771d89"
     },
     {
       "path": "desktop/shell/maimi/company-model-description.mjs",
@@ -379,6 +383,22 @@
       "sha256": "3bd9d167c40ef8d31587ab5d3928855f47d2a54b3c8a631b735589e7d3887f69"
     },
     {
+      "path": "desktop/shell/maimi/ew-bridge.mjs",
+      "sha256": "56e0584ad34ace083d4d34ab28f655c77953d973732905705cae76d865eece5d"
+    },
+    {
+      "path": "desktop/shell/maimi/ew-skills/enterprise-knowledge/SKILL.md",
+      "sha256": "bcf94e4e9d9307807f0fb29d6245117b3cb77e939bd9162689221c3925af2bac"
+    },
+    {
+      "path": "desktop/shell/maimi/ew-skills/material-selection/SKILL.md",
+      "sha256": "ba88d210b0a3e913012e3a46838c49eac70869daee121d0b5ada22ccbdac7946"
+    },
+    {
+      "path": "desktop/shell/maimi/ew-tools.mjs",
+      "sha256": "69701b2e334340eca2b3eb82fce0041087c3261901b83c0cf98c4f498d61395c"
+    },
+    {
       "path": "desktop/shell/maimi/managed-plugin-source/policy.mjs",
       "sha256": "6739f6a4a719735010a8713f6cf76b2b6e55b105a8d83b83baf6f2605d68cd7d"
     },
@@ -392,7 +412,7 @@
     },
     {
       "path": "desktop/shell/maimi/native-company-host.mjs",
-      "sha256": "69dfff9e86fc0814e03c6f2e0ab7a0fdf283158c97f7b76cf1ce3aa648641f78"
+      "sha256": "a5d03be44b8b75123c468d19a826fb4b2de9521df69382997fe17b18f678a1f3"
     },
     {
       "path": "desktop/shell/maimi/profile-state.mjs",
@@ -408,7 +428,7 @@
     },
     {
       "path": "desktop/shell/package.json",
-      "sha256": "55e7fe16de4ce1561849b80193ec7288543aa7ec1507af3d20a58f40f1521706"
+      "sha256": "a91932342de6301c846ee395b2ae7baa31bb5b5428416c78382deb428c2e2c7e"
     },
     {
       "path": "desktop/shell/src/company-shell-host.ts",
@@ -433,6 +453,10 @@
     {
       "path": "desktop/tests/desktop-outcomes.test.mjs",
       "sha256": "91da40816c158aac0612e61719ced2e4c5b44d397924f900f702b46d067ce5a7"
+    },
+    {
+      "path": "desktop/tests/ew-readonly.test.mjs",
+      "sha256": "0903d37db688f472bdf65152b39fcae3a1041030be6dfb03cf7e00248cef9420"
     },
     {
       "path": "desktop/tests/profile-state.test.mjs",
@@ -464,11 +488,15 @@
     },
     {
       "path": "docs/employee-quick-start.zh-CN.md",
-      "sha256": "0142cbb3662c9e95ed629204911efb86b0500f3998020bc5ff72e1f38c76ee65"
+      "sha256": "eb6910fdf65ef3f328c5b96f766b2e563662d85295ace439f6fc1a8a0a665e05"
     },
     {
       "path": "docs/enterprise-skills.md",
       "sha256": "ef0c8973bc52cf99ff7c60fb0a0f6d765f3dd0ef51649741b873e4b07c69d2d2"
+    },
+    {
+      "path": "docs/material-service-design.zh-CN.md",
+      "sha256": "c4bf89168c1114c53e109d5bf231dffcd2762e4a34d11f7f215502d0cab4d589"
     },
     {
       "path": "docs/operations-baseline.zh-CN.md",
@@ -892,7 +920,7 @@
     },
     {
       "path": "server/gateway/app/builtin_skill_grants.py",
-      "sha256": "db9338b7bedab74996c125335fefc4c6515bfa4115df625e2324189010300890"
+      "sha256": "dfbf5abe60e0b759450ceb1dff2515842da0e5c4f32f360482e5a314a4b5afaa"
     },
     {
       "path": "server/gateway/app/cloud_history.py",
@@ -1024,7 +1052,7 @@
     },
     {
       "path": "server/gateway/app/employee_help_assets/check.js",
-      "sha256": "4e6bac5413fd0b6fde59b889cbdb6287610250978d9aa1c5a655c028d961604c"
+      "sha256": "1a96df00f07e8e72521b4c070de9566985f184036d4763c83c6188b1211892e7"
     },
     {
       "path": "server/gateway/app/employee_help_assets/help.css",
@@ -1032,15 +1060,15 @@
     },
     {
       "path": "server/gateway/app/employee_help_assets/quick-start.md",
-      "sha256": "0142cbb3662c9e95ed629204911efb86b0500f3998020bc5ff72e1f38c76ee65"
+      "sha256": "eb6910fdf65ef3f328c5b96f766b2e563662d85295ace439f6fc1a8a0a665e05"
     },
     {
       "path": "server/gateway/app/employee_self_check.py",
-      "sha256": "d3f1f47034b08b00448f4723710bff390689318888e39c43cfbb79a5a5899f86"
+      "sha256": "ae91438d5a369590af7e68b67116f79e0f768eabe225e61c7d239b14fefe6936"
     },
     {
       "path": "server/gateway/app/enterprise_connectors.py",
-      "sha256": "f51818f2e2fc44b9c6ad541e8a36ec5c07e91d16f081491e0762a7e366c5a406"
+      "sha256": "825c23765b2d2ff38af41672e2957e8f45946ca16f3a5f75118a76128ba8511a"
     },
     {
       "path": "server/gateway/app/enterprise_plugins.py",
@@ -1073,6 +1101,14 @@
         "gateway"
       ],
       "matches_reference_bytes": false
+    },
+    {
+      "path": "server/gateway/app/ew_origin.py",
+      "sha256": "64ca479ae064d5859ea1b7647b6c4a4dd657814f99d1d8baeae92ec1d53d1cf3"
+    },
+    {
+      "path": "server/gateway/app/ew_readonly.py",
+      "sha256": "705830397ac17ac7393e9efd9ca2e4015d31e8b1b8c97050cb26ae1683c5c730"
     },
     {
       "path": "server/gateway/app/execution_bridge.py",
@@ -1126,7 +1162,7 @@
     },
     {
       "path": "server/gateway/app/main.py",
-      "sha256": "426f78408f6785025c495b90ccdcf0d1606d69bf091f6094a2f7c4022c819cf7"
+      "sha256": "9a558b7e0764636c6774de0bcb11f90fd120755624348ee623912d388179dc91"
     },
     {
       "path": "server/gateway/app/maintenance_metrics.py",
@@ -1197,7 +1233,7 @@
     },
     {
       "path": "server/gateway/app/observability/alert_catalog.py",
-      "sha256": "c53ffbb25f90ad2b4fba24351a5a159f1266febaaf5086c5ade0ec1fb397b29e"
+      "sha256": "42de23b179031ad9ea5ecf26559569144883fc441f02af84621036dcdf596b39"
     },
     {
       "path": "server/gateway/app/observability/assets/index.html",
@@ -1249,7 +1285,7 @@
     },
     {
       "path": "server/gateway/app/observability/cluster_monitor.py",
-      "sha256": "d94174f135a7c1362bda15610839a9d9adb0674fd436ab7da6b6ae351e2c92f7"
+      "sha256": "1fabb9405a625ac7c8575f9d4ad6c17d2dc7b1fc9272bef16075ad63a892d4b8"
     },
     {
       "path": "server/gateway/app/observability/collector.schema.json",
@@ -1277,7 +1313,7 @@
     },
     {
       "path": "server/gateway/app/observability/diagnostic_store.py",
-      "sha256": "24f6dd948b10c12d9aeaf81063eedc4595d62ef3025b9aa69e210e8e9d6d4406"
+      "sha256": "019653a0aa0d34d9fb1949b7d5f69498073fc6797e9180c17ee883d60319f839"
     },
     {
       "path": "server/gateway/app/observability/diagnostic_webhook.py",
@@ -1286,6 +1322,10 @@
     {
       "path": "server/gateway/app/observability/diagnostics.py",
       "sha256": "7efebfa6db037ef4c269802ff4ed5867ba8f649efc74341b28965921d3b04eec"
+    },
+    {
+      "path": "server/gateway/app/observability/ew_dependencies.py",
+      "sha256": "9885bddd845c03a2d1b0fd59e1b6e90432c819d819dbdab52a5333897e2037a3"
     },
     {
       "path": "server/gateway/app/observability/history_runtime.py",
@@ -1390,7 +1430,7 @@
     },
     {
       "path": "server/gateway/app/plugin_admin.py",
-      "sha256": "f7c823a65780a40fe234c8cca99f02a9bde581fdba2d1aa5c12e2c863a51d56f"
+      "sha256": "2ba34fb3c4a56832d5aebb0978c4497007156c033a35cb71ba9a49571a9a3545"
     },
     {
       "path": "server/gateway/app/plugin_admin_assets/app.css",
@@ -1533,7 +1573,7 @@
     },
     {
       "path": "server/gateway/app/request_trace.py",
-      "sha256": "efe2dda4ea20fba6aa4bfc9697f6c73f8d61e9317a6b28e325aea161585e44b6"
+      "sha256": "e86a27462804b47bbc5e8bbca0bc6c7e1e1a40ee1f87dfd85bd5c2a0c3b350d3"
     },
     {
       "path": "server/gateway/app/restricted_transfer.py",
@@ -2323,6 +2363,18 @@
       "sha256": "e454ebf2a09a2cf57ce6c5bae884583bdf260d23cbdad730e26bacd0ebf5538c"
     },
     {
+      "path": "server/tests/test_ew_grants.py",
+      "sha256": "3fec82e088c324d0d7c879fcc885006710e6a0b2ee688e185bcde25a42cd4014"
+    },
+    {
+      "path": "server/tests/test_ew_health.py",
+      "sha256": "0ffd11ec19830765b8a4db372f15a6a0dc3b1372b0d467e3b72589b54ebf0aa4"
+    },
+    {
+      "path": "server/tests/test_ew_readonly.py",
+      "sha256": "05122b19f8bedf12fa7898169ac443337a4ba2985361414f248564d770e85523"
+    },
+    {
       "path": "server/tests/test_execution_start_recovery.py",
       "sha256": "50c29edcea72205dbab65567460939c3f312efe2122b4e15e903d2fbfa23ccf1"
     },
@@ -2428,7 +2480,7 @@
     },
     {
       "path": "server/worker/alpha4/enterprise-discovery-check.mjs",
-      "sha256": "cc95a4783553b35aa008a2324daf7ae13ab3b3232dd43ed0947442f0e7ef0aae"
+      "sha256": "304a3b4375b5946944afbde43753cc5d85b0c549ac098104d707e3e9452f739a"
     },
     {
       "path": "server/worker/alpha4/execution-fixture.mjs",
@@ -2856,8 +2908,16 @@
       "sha256": "a1ef79beda801a9b538fc89ca07c2c6b0e37bc9d9e5d07576f6402425d55f23a"
     },
     {
+      "path": "server/worker/dsh/toolkit/skills/enterprise-knowledge/SKILL.md",
+      "sha256": "bcf94e4e9d9307807f0fb29d6245117b3cb77e939bd9162689221c3925af2bac"
+    },
+    {
       "path": "server/worker/dsh/toolkit/skills/infrastructure-monitor/SKILL.md",
       "sha256": "6c15f74c12b8b790b024d5c74bb586bdacd0ffab546efd0dfe0fc46b1b88b0b1"
+    },
+    {
+      "path": "server/worker/dsh/toolkit/skills/material-selection/SKILL.md",
+      "sha256": "ba88d210b0a3e913012e3a46838c49eac70869daee121d0b5ada22ccbdac7946"
     },
     {
       "path": "server/worker/dsh/toolkit/skills/meeting-documents/SKILL.md",

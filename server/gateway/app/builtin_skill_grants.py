@@ -3,6 +3,12 @@ from .history_store import _connect
 
 PROJECT_NAMES = {'meeting': 'meeting-documents', 'infrastructure-monitor': 'infrastructure-monitor',
                  'sales-orders': 'sales-orders', 'sales-order-approval': 'sales-order-approval'}
+READONLY_CONNECTORS = {
+    'material-selection': '电子元器件物料选型',
+    'enterprise-knowledge': '企业知识库检索',
+}
+READONLY_GRANTS = {'builtin:' + key: key for key in READONLY_CONNECTORS}
+READONLY_RUNNER = 'maimi-readonly-connector'
 BUNDLED = {'company-ppt-template': '公司演示文稿模板'}
 # A colon is outside the uploadable package key alphabet. A packaged skill and
 # a built-in with the same display name can therefore be assigned independently.
@@ -11,6 +17,21 @@ _RETIRED_NAMES = {'employee-cards', 'employee-badges', 'heatcost', 'drawing-cost
                   'enterprise-tools', 'dingtalk', 'megmeet-office'}
 RETIRED_KEYS = frozenset(key for name in _RETIRED_NAMES for key in (name, 'builtin:' + name))
 BUNDLED_GRANTS = {'builtin:' + skill: skill for skill in BUNDLED}
+
+
+def _granted_readonly_connectors(cur, employee):
+    from .plugin_admin import VERSION
+    cur.execute("""SELECT g.plugin_key FROM platform.enterprise_plugin_grants g
+        JOIN platform.enterprise_plugin_catalog p USING (plugin_key,version)
+        WHERE g.user_no=%s AND g.version=%s AND g.enabled AND p.enabled
+          AND p.runner=%s AND g.plugin_key=ANY(%s)""",
+        (employee, VERSION, READONLY_RUNNER, list(READONLY_GRANTS)))
+    return {READONLY_GRANTS[row['plugin_key']] for row in cur.fetchall()}
+
+
+def granted_readonly_connectors(employee):
+    with _connect() as conn, conn.cursor() as cur:
+        return _granted_readonly_connectors(cur, employee)
 
 
 def _visible_bundled(cur, employee):
@@ -22,7 +43,7 @@ def _visible_bundled(cur, employee):
     if employee not in SERVICE_USERS:
         denied.add('infrastructure-monitor')
     bundled = {skill for grant, skill in BUNDLED_GRANTS.items() if grant not in denied}
-    return bundled | {name for key,name in PROJECT_NAMES.items() if key not in denied}
+    return bundled | _granted_readonly_connectors(cur, employee) | {name for key,name in PROJECT_NAMES.items() if key not in denied}
 
 
 def bundled_skills_for_workspace(employee, network_mode):

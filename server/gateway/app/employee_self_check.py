@@ -20,9 +20,18 @@ NO_STORE = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nos
 
 @router.get("/v1/personal-cloud/self-check/{check}", include_in_schema=False)
 async def employee_status(request: Request, check: str):
-    if os.getenv('MAIMI_DEPLOYMENT_MODE') != 'production-ha' or check not in {"session", "models", "workspace"}:
+    if os.getenv('MAIMI_DEPLOYMENT_MODE') != 'production-ha' or check not in {"session", "models", "workspace", "ew-skills"}:
         raise HTTPException(404)
     actor = await cloud.actor_for(request)
+    if check == "ew-skills":
+        from .builtin_skill_grants import granted_readonly_connectors
+        try:
+            async with asyncio.timeout(4):
+                keys = await asyncio.to_thread(granted_readonly_connectors, actor.user_no)
+            visible = sorted({"material-selection", "enterprise-knowledge"} & set(keys))
+            return JSONResponse({"check": check, "status": "grants_checked", "granted": visible}, headers=NO_STORE)
+        except Exception:
+            return JSONResponse({"check": check, "status": "unavailable"}, status_code=503, headers=NO_STORE)
     status, http = "ready", 200
     try:
         async with asyncio.timeout(6):
