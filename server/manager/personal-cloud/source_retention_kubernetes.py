@@ -9,7 +9,6 @@ import hashlib
 import secrets
 import time
 import uuid
-from dataclasses import asdict
 
 from fastapi import HTTPException
 from k8s_worker_provider import WorkerSpec
@@ -85,8 +84,7 @@ async def expire(manager,owner,body,*,cache=False):
             secret_uid=await manager.bootstrap.ensure(spec,secrets.token_urlsafe(32))
             await manager.store.assert_operation(op)
             handle=await manager.provider.create_worker(spec,secret_uid,uids)
-            await manager.store.bind(op,record['generation'],asdict(handle))
-            record=await manager.store.get(owner)
+            record=await manager.store.bind(op,record['generation'],handle)
             token=(await manager.credentials(record))['route_token']
             # Mounting the existing NAS volume is part of cold startup. Reserve
             # time for cleanup and its independent stop proof in the 180s RPC.
@@ -116,7 +114,12 @@ async def expire(manager,owner,body,*,cache=False):
             if handle is not None:
                 # Python finally runs before delivering the return. A helper
                 # result without verified node termination is not completion.
-                try: await finish_helper(manager,op,record)
+                try:
+                    # A transient bind failure can leave a real helper whose identity
+                    # is still known. Persist that exact UID and image before stopping.
+                    if not record.get('handle'):
+                        record=await manager.store.bind(op,record['generation'],handle)
+                    await finish_helper(manager,op,record)
                 except BaseException:
                     raise HTTPException(503,'source_cleanup_termination_unconfirmed') from None
                 if cache_result and cache_result['status']=='COMPLETE':

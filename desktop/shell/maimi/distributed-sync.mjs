@@ -28,6 +28,7 @@ export function createDistributionSync({home,runtimeRoot,gatewayOrigin=COMPANY,t
   if(url.origin!==gatewayOrigin || (url.origin!==COMPANY && !(testOnly && url.protocol==='http:' && url.hostname==='127.0.0.1')))throw Error('DISTRIBUTION_ORIGIN_INVALID');
   const trusted=new Set(nativeDigests);
   const live=new Map(),known=new Map(),pending=new Map(),failures=new Set();
+  const retryAfter=new Map();
   const ledger=path.join(home,'company-plugin-receipts.v1.json');
   let deviceId=randomUUID();
   let closed=false,loading,active,controller,timer,lastVerified=0,nextKey;
@@ -35,18 +36,25 @@ export function createDistributionSync({home,runtimeRoot,gatewayOrigin=COMPANY,t
   async function load() {
     let info;
     try{info=await fs.lstat(ledger);}catch(e){if(e.code==='ENOENT')return;throw e;}
-    if(!info.isFile() || info.isSymbolicLink() || info.size>2_000_000)throw Error('DISTRIBUTION_LEDGER_INVALID');
-    const saved=JSON.parse(await fs.readFile(ledger,'utf8'));
-    if(saved.schema!==1 || !Array.isArray(saved.known)||!Array.isArray(saved.pending))throw Error('DISTRIBUTION_LEDGER_INVALID');
-    if(saved.deviceId!==undefined){
-      if(!deviceIdPattern.test(saved.deviceId))throw Error('DISTRIBUTION_LEDGER_INVALID');
-      deviceId=saved.deviceId;
+    if(!info.isFile() || info.isSymbolicLink())throw Error('DISTRIBUTION_LEDGER_UNSAFE');
+    const raw=info.size<=2_000_000 ? await fs.readFile(ledger,'utf8') : '';
+    let rows,events;
+    try {
+      const saved=JSON.parse(raw);
+      if(saved?.schema!==1 || !Array.isArray(saved.known) || !Array.isArray(saved.pending) ||
+        (saved.deviceId!==undefined && !deviceIdPattern.test(saved.deviceId)))throw Error('DISTRIBUTION_LEDGER_INVALID');
+      rows=saved.known.map(releaseRecord);
+      events=saved.pending.map(e=>{
+        if(!['installed','removed','failed'].includes(e.status))throw Error('DISTRIBUTION_LEDGER_INVALID');
+        return {row:releaseRecord(e.row),status:e.status};
+      });
+      if(saved.deviceId) deviceId=saved.deviceId;
+    } catch {
+      // Preserve the damaged file for support. Reconcile from the current signed-in inventory.
+      await fs.rename(ledger,ledger+'.'+randomUUID()+'.corrupt');
+      await persist();
+      return;
     }
-    const rows=saved.known.map(releaseRecord);
-    const events=saved.pending.map(e=>{
-      if(!['installed','removed','failed'].includes(e.status))throw Error('DISTRIBUTION_LEDGER_INVALID');
-      return {row:releaseRecord(e.row),status:e.status};
-    });
     for(const row of rows)known.set(tag(row),row);
     for(const e of events)pending.set(tag(e.row),e);
   }
@@ -111,6 +119,7 @@ export function createDistributionSync({home,runtimeRoot,gatewayOrigin=COMPANY,t
       if(desired.get(row.plugin_key)?.sha256===row.sha256)continue;
       await apply({action:'remove',row});
       if(live.get(row.plugin_key)?.sha256===row.sha256)live.delete(row.plugin_key);
+      retryAfter.delete(tag(row));
       await mark(row,'removed');
     }
     const rows=[...desired.values()];
@@ -120,21 +129,30 @@ export function createDistributionSync({home,runtimeRoot,gatewayOrigin=COMPANY,t
       nextKey=row.plugin_key;
       if(now()-lastVerified>=POLL/2)break;
       if(live.get(row.plugin_key)?.sha256===row.sha256)continue;
-      let started=false;
+      const id=tag(row), retry=retryAfter.get(id);
+      if(retry && retry.at>now())continue;
+      let cleanup=retry?.cleanup ?? false;
       try {
+        if(cleanup){await apply({action:'remove',row});cleanup=false;}
         if(row.kind==='native'&&!trusted.has(row.sha256))throw Error('DISTRIBUTION_NATIVE_NOT_APPROVED');
         const bytes=await request(row.package_url,auth.token,undefined,MAX_ZIP);
         const decoded=await decodePackage(row,bytes,runtimeRoot);
         if(closed || auth.expiresAt<=now())break;
-        started=true;
+        cleanup=true;
         await apply({action:'install',...decoded});
-        live.set(row.plugin_key,row);
-        await mark(row,'installed');
       }catch(e){
         if(closed)break;
-        if(started)await apply({action:'remove',row});
+        if(cleanup){
+          try{await apply({action:'remove',row});cleanup=false;}catch{/* Retry removal before reapplying. */}
+        }
+        const delay=Math.min(2*(retry?.delay ?? POLL),60*POLL);
+        retryAfter.set(id,{at:now()+delay,delay,cleanup});
         await mark(row,'failed');
+        continue;
       }
+      retryAfter.delete(id);
+      live.set(row.plugin_key,row);
+      await mark(row,'installed');
     }
     let changed=false;
     for(const [id,event] of [...pending]){

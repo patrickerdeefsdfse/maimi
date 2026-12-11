@@ -212,7 +212,8 @@
       if(queueStopped&&state.status!=='idle_released')return false;
       if(released){replaceTransport=true;queueStopped=true;publish({status:'idle_released'});}
       if(sendReady())return true;
-      return recover('user_activity');
+      // A new explicit send can restart recovery after a page reload retained the exhausted budget.
+      return recover(budget.attempts>=3?'manual':'user_activity');
     }
     function beforeSend(signal){
       // Only the shared readiness check can continue after caller cancellation.
@@ -221,7 +222,8 @@
       if(!sendCheck){
         // A fresh submission can rejoin after cancellation or expiry. An older submission stays cancelled.
         const newQueue=queueStopped&&['queue_cancelled','queue_expired','queue_cancel_unconfirmed'].includes(state.status);
-        const check=(newQueue?recover('manual'):verifySendHost()).catch(()=>false);
+        const retryRecovery=state.status==='recovery_failed';
+        const check=(newQueue||retryRecovery?recover('manual'):verifySendHost()).catch(()=>false);
         sendCheck=check;
         void check.finally(()=>{if(sendCheck===check)sendCheck=null;});
       }

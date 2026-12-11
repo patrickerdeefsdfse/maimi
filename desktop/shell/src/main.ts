@@ -7,7 +7,8 @@ import { DesktopUpdateSettings } from './update-settings.ts'
 import { isDesktopUpdateChannel } from './settings-file.ts'
 import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-product-analytics/types'
 import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
-import { access, readFile, writeFile } from 'node:fs/promises'
+import { ewPageLink, isEwPagePath } from '../maimi/ew-links.mjs'
+import { access, readFile, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
@@ -82,7 +83,7 @@ let shuttingDown = false
  * development restart command. The installer handoff has its own before-quit branch.
  */
 let skipQuitConfirmation = false
-let windowsLanguage: string | undefined = readDesktopLocaleCache(app.getPath('userData'))
+let companyRecoveryProfile: string | undefined
 /**
  * Whether the backend has reached ready: false until the first ready, back to
  * false when a restart returns it to starting, frozen during shutdown so a
@@ -92,6 +93,26 @@ let backendReady = false
 /** Error-level console output of the primary window, attached to crash reports. */
 const rendererConsole = new RendererConsoleTail()
 
+const pendingBrowserPrompts = new WeakSet<BrowserWindow>()
+
+async function openChatLink(window: BrowserWindow, raw: string): Promise<void> {
+  const url = URL.parse(raw)
+  if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) return
+  if (isEwPagePath(url)) {
+    const trusted = ewPageLink(raw, 'https://desktop-gateway.example.invalid')
+    if (trusted) await shell.openExternal(trusted)
+    return
+  }
+  if (pendingBrowserPrompts.has(window) || window.isDestroyed()) return
+  pendingBrowserPrompts.add(window)
+  try {
+    const answer = await dialog.showMessageBox(window, {type: 'question', title: '打开外部链接',
+      message: '用系统浏览器访问这个网站？', detail: url.origin, buttons: ['取消', '打开'],
+      defaultId: 0, cancelId: 0, noLink: true})
+    if (answer.response === 1 && !window.isDestroyed()) await shell.openExternal(url.href)
+  } finally {pendingBrowserPrompts.delete(window)}
+}
+
 // Platform-conventional logs directory (macOS ~/Library/Logs/<name>, otherwise under userData);
 // set before ready so the first fatal report already resolves under it.
 if (COMPANY_CANDIDATE) {
@@ -99,6 +120,7 @@ if (COMPANY_CANDIDATE) {
   app.setPath('userData', join(app.getPath('appData'), 'MegmeetMaimi'))
   process.env.DSH_HOME = join(app.getPath('userData'), 'native-shell-state')
 }
+let windowsLanguage: string | undefined = readDesktopLocaleCache(app.getPath('userData'))
 app.setAppLogsPath()
 
 function currentDesktopLocale(): ReturnType<typeof resolveDesktopLocale> {
@@ -114,7 +136,13 @@ const recovery = new DesktopFatalRecovery({
   show: options => dialog.showMessageBox(options),
   stop: () => { shuttingDown = true; return stopForRecovery() },
   disablePlugins: async () => {
-    const manager = new DesktopProjectManager(resolveDesktopPaths(), runtimeResources())
+    if (COMPANY_CANDIDATE && (!companyRecoveryProfile || await realpath(companyRecoveryProfile) !== companyRecoveryProfile)) {
+      throw new Error('当前员工的插件目录尚未就绪，请重新登录后再试。')
+    }
+    const paths = COMPANY_CANDIDATE && companyRecoveryProfile
+      ? { profile: companyRecoveryProfile, lock: join(companyRecoveryProfile, 'lock') }
+      : resolveDesktopPaths()
+    const manager = new DesktopProjectManager(paths, runtimeResources())
     const backupPath = await manager.disableAllPlugins()
     console.info('Desktop profile recovery completed:', { profilePatchBackup: backupPath ?? null, homePatch: 'unchanged' })
   },
@@ -311,7 +339,7 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
     },
   })
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (['http:', 'https:'].includes(new URL(url).protocol)) void shell.openExternal(url)
+    void openChatLink(window, url).catch(() => {})
     return { action: 'deny' }
   })
   if (process.platform === 'darwin' || process.platform === 'win32') {
@@ -382,12 +410,13 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
     }
   })
   window.webContents.on('will-navigate', (event, url) => {
-    const destination = new URL(url)
-    const current = new URL(window.webContents.getURL())
+    const destination = URL.parse(url)
+    if (!destination) { event.preventDefault(); return }
+    const current = URL.parse(window.webContents.getURL())
     if (destination.protocol !== `${SCHEME}:`
-      && !(destination.protocol === 'http:' && destination.origin === current.origin)) {
+      && !(destination.protocol === 'http:' && destination.origin === current?.origin)) {
       event.preventDefault()
-      if (['http:', 'https:'].includes(destination.protocol)) void shell.openExternal(url)
+      void openChatLink(window, url).catch(() => {})
     }
   })
   return window
@@ -578,9 +607,19 @@ async function main(): Promise<void> {
       window.webContents.send('maimi:entry-changed')
     })
   }
+  async function stopDesktopHost(host: { stop(clean: boolean): Promise<void> }): Promise<void> {
+    try { await host.stop(requireCleanStop) }
+    catch (error) {
+      if (!requireCleanStop || !(error instanceof DesktopHostUncleanExitError)) throw error
+      // The process is gone. Refuse installation but permit a replacement Host.
+      updateStopFailure = error
+    }
+  }
   const backend = new DesktopBackendController((onFailure) => {
     if (COMPANY_CANDIDATE) {
-      const host = new CompanyNativeDesktopHost(resources.dsh, onFailure, confirmCompanyBrowser, primaryRuntime, resources)
+      companyRecoveryProfile = undefined
+      const host = new CompanyNativeDesktopHost(resources.dsh, onFailure, confirmCompanyBrowser, primaryRuntime, resources,
+        profile => { companyRecoveryProfile = profile })
       companyActiveHost = host
       return {
         start: async () => {
@@ -592,7 +631,7 @@ async function main(): Promise<void> {
           injections = ready.injections
           analyticsEnabled = false
         },
-        stop: () => host.stop(requireCleanStop),
+        stop: () => stopDesktopHost(host),
         updateTasks: (action: 'inspect' | 'lock' | 'unlock') => host.updateTasks(action),
         inspectQuit: () => host.inspectQuit(),
         resolveDragResource: (address:string, signal?:AbortSignal) => host.resolveDragResource(address,signal),
@@ -663,18 +702,20 @@ async function main(): Promise<void> {
       stop: async () => {
         analyticsEnabled = false
         stopAccount?.()
-        try { await host.stop(requireCleanStop) }
-        catch (error) {
-          if (!requireCleanStop || !(error instanceof DesktopHostUncleanExitError)) throw error
-          // Backend cleanup succeeded; installation still rejects the unsuccessful task teardown.
-          updateStopFailure = error
-        }
+        await stopDesktopHost(host)
       },
       updateTasks: (action: 'inspect' | 'lock' | 'unlock') => host.updateTasks(action),
       inspectQuit: () => host.inspectQuit(),
       resolveDragResource: (address: string, signal?: AbortSignal) => host.resolveDragResource(address, signal),
     }
   }, (state) => {
+    if (COMPANY_CANDIDATE && state.phase === 'error' && state.failure instanceof Error && state.failure.message === 'COMPANY_SESSION_EXPIRED') {
+      backendReady = enteredWorkspace = false
+      hostCookie = hostUrl = undefined
+      if (!quitting && !shuttingDown) void navigateMain('dsh-app://shell/company-login.html?state=expired')
+        .catch((error: unknown) => { reportFatal(error, 'main') })
+      return
+    }
     if (state.phase === 'error' && !(state.failure instanceof Error && state.failure.name === 'CompanySignInError')) reportFatal(state.failure, 'host')
     else if (!shuttingDown) backendReady = state.phase === 'ready'
   })
@@ -712,7 +753,12 @@ async function main(): Promise<void> {
       }
       shellInstallerOwnsQuit = false
       updateStoppedHost = false
-      if (restoreHost) {
+      if (restoreHost && COMPANY_CANDIDATE) {
+        enteredWorkspace = false
+        const recovery = reconcileBackend()
+        workspaceRecovery = recovery
+        void recovery.catch(() => {}).finally(() => { if (workspaceRecovery === recovery) workspaceRecovery = undefined })
+      } else if (restoreHost) {
         // Only confirmed process exit permits replacement before another installation confirmation.
         const hostReady = backend.start(prepareHostEnvironment)
         startup = hostReady
@@ -764,7 +810,8 @@ async function main(): Promise<void> {
       updateJournal?.action('workspace-failed')
       if (COMPANY_CANDIDATE && error instanceof Error && error.name === 'CompanySignInError') {
         if (!quitting && !shuttingDown) {
-          await navigateMain('dsh-app://shell/company-login.html?state=' + (error.message==='cancelled'?'cancelled':'unavailable'))
+          const phase = ['cancelled','expired'].includes(error.message) ? error.message : 'unavailable'
+          await navigateMain('dsh-app://shell/company-login.html?state=' + phase)
           mainWindow?.show()
         }
         return
@@ -913,6 +960,11 @@ async function main(): Promise<void> {
       throw new Error('dsh desktop: rejected startup failure from a non-primary frame')
     }
     if (typeof message !== 'string') throw new Error('dsh desktop: startup failure must be text')
+    // A request started by the outgoing workspace may finish after IAM expires.
+    // Its Host has intentionally closed and the login document owns recovery.
+    const state = backend.state
+    if (COMPANY_CANDIDATE && state.phase === 'error' && state.failure instanceof Error &&
+        state.failure.message === 'COMPANY_SESSION_EXPIRED') return
     reportFatal(new Error(message), 'web-boot')
   })
 
@@ -1303,14 +1355,18 @@ async function main(): Promise<void> {
   async function showCompanyEnvironment():Promise<void> {
     if (checkingCompanyEnvironment) return
     checkingCompanyEnvironment = true
+    const owner = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined
+    const show = (options: Electron.MessageBoxOptions) => owner && !owner.isDestroyed()
+      ? dialog.showMessageBox(owner, options) : dialog.showMessageBox(options)
+    owner?.setProgressBar(2)
     try {
       const detail = await CompanyNativeDesktopHost.selfCheck(companyActiveHost)
-      const answer = await dialog.showMessageBox({type:'info', title:'麦米环境自检', message:'环境自检结果',
+      const answer = await show({type:'info', title:'麦米环境自检', message:'环境自检结果',
         detail, buttons:['关闭','复制诊断摘要'], defaultId:0, cancelId:0})
       if(answer.response===1) clipboard.writeText(detail)
     } catch {
-      await dialog.showMessageBox({type:'warning',message:'暂时无法完成环境自检。请重开桌面客户端后再试。'})
-    } finally { checkingCompanyEnvironment=false }
+      await show({type:'warning',message:'暂时无法完成环境自检。请重开桌面客户端后再试。'})
+    } finally { checkingCompanyEnvironment=false; if (owner && !owner.isDestroyed()) owner.setProgressBar(-1) }
   }
   const applicationItems = (): MenuItemConstructorOptions[] => [
     ...COMPANY_CANDIDATE ? [{
@@ -1626,11 +1682,11 @@ async function main(): Promise<void> {
     const window = welcomeWindow ?? mainWindow
     if (window === undefined || window.isDestroyed()) {
       try { createMainWindow() } catch (error) { reportFatal(error, 'main'); return }
-      void (backend.state.phase === 'ready' ? openInitialWindow() : navigateMain(applicationUrl)).catch((error: unknown) => { reportFatal(error, 'main') })
+      void (COMPANY_CANDIDATE && backend.state.phase !== 'ready' ? navigateMain('dsh-app://shell/company-login.html?state=' + (startup ? 'waiting' : 'unavailable')) : backend.state.phase === 'ready' ? openInitialWindow() : navigateMain(applicationUrl)).catch((error: unknown) => { reportFatal(error, 'main') })
       return
     }
     // Startup and sign-out select the visible window before activation may reveal the workspace.
-    if (window === mainWindow && !enteredWorkspace) return
+    if (window === mainWindow && !enteredWorkspace && !(COMPANY_CANDIDATE && window.webContents.getURL().split('?')[0] === 'dsh-app://shell/company-login.html')) return
     if (window.isMinimized()) window.restore()
     window.show()
     window.focus()

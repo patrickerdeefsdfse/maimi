@@ -28,8 +28,19 @@ export function startDesktopTelemetry({version, getAuthorization, request,
     try {
       const event=outcomes?.peek();
       const send = body => request('/v1/desktop/auth/telemetry',{token:auth.token,body,signal:controller.signal});
-      let reply=await send(event ? {version,outcome:event} : {version});
-      if (event && [400,422].includes(reply?.status)) reply=await send({version});
+      let reply;
+      if (event) {
+        try { reply=await send({version,outcome:event}); }
+        catch (error) {
+          if (![400,422].includes(error?.status)) throw error;
+          reply={status:error.status};
+        }
+        if ([400,422].includes(reply?.status)) {
+          // This event cannot be accepted by the current gateway. Let later events advance.
+          outcomes.acknowledge(event.id);
+          reply=await send({version});
+        }
+      } else reply=await send({version});
       if (reply?.status===200 && reply?.value?.status==='recorded') {
         if (event && reply.value.outcome_id===event.id) outcomes.acknowledge(event.id);
         failures=0; lastStatus='recorded';

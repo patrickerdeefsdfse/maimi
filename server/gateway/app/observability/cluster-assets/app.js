@@ -237,7 +237,9 @@ function trend(id, series, unit, daily = false) {
   const rightTime = origin;
   const peak = Math.max(1, ...points.map(p => p[1]));
   const high = unit === '%' ? Math.max(1, peak) : peak * 1.08;
-  const left = unit === 'bytes' ? 74 : 47, right = width - 10, top = 12, bottom = height - 28;
+  const axisLabel = v => unit==='bytes' ? V.bytes(v) : unit==='%' ? Math.round(v*100)+'%' : Number(v.toFixed(1)).toString();
+  const left = Math.ceil(Math.max(32,...[0,1,2,3].map(i=>ctx.measureText(axisLabel(high*i/3)).width)))+8;
+  const right = width - 10, top = 12, bottom = height - 28;
   const x = t => left + (t - leftTime) / (rightTime - leftTime) * (right-left);
   const y = v => bottom - v / high * (bottom-top);
   for (let i=0; i<=3; i++) {
@@ -245,7 +247,7 @@ function trend(id, series, unit, daily = false) {
     ctx.beginPath();
     ctx.moveTo(left,row); ctx.lineTo(right,row);
     ctx.setLineDash([3,4]); ctx.strokeStyle = lightPanel ? '#d0dce7' : '#737e89'; ctx.stroke(); ctx.setLineDash([]);
-    const axis = unit==='bytes' ? V.bytes(v) : unit==='%' ? Math.round(v*100)+'%' : Number(v.toFixed(1)).toString();
+    const axis = axisLabel(v);
     ctx.fillText(axis, 1, row+3);
   }
   const tooltipRows = [];
@@ -448,7 +450,7 @@ function renderHistory(v) {
   const skillNames = {SKILL_ORDER_CALL:'销售订单',SKILL_APPROVAL_CALL:'销售订单审核'};
   const skillCalls = v?.skill_calls || [];
   table('skill-calls', skillCalls.map(item => [
-    calendar.format(new Date(item.day * 1000)),skillNames[item.code],item.calls
+    calendar.format(new Date(item.day * 1000)),skillNames[item.code] || item.code,item.calls
   ]));
   $('skill-calls-note').textContent = !available ? '计量服务暂不可用。' : !skillCalls.length ?
     '所选日期尚无已记录的销售技能工具调用。' : '按员工任务实际发起的工具调用统计，一笔订单可调用多次。模型用量按日另计。';
@@ -498,6 +500,7 @@ async function refreshHistory() {
 async function refresh(manual=false) {
   if(signedOut) { if(manual) location.reload(); return; }
   if(clusterRequest || document.hidden) return;
+  lastRefresh=Date.now();
   const ctrl=new AbortController(), timeout=setTimeout(()=>ctrl.abort(),20000);
   clusterRequest=ctrl; $('refresh').disabled=true;
   try {
@@ -525,7 +528,7 @@ async function refresh(manual=false) {
     $('freshness').className = fresh ? 'ok' : 'warning';
     const status = {application_ready: '可用', available: '可用', unhealthy: '异常'};
     const waiting = pool => Number.isInteger(summary.waiting?.[pool]) ? summary.waiting[pool] + ' 个' : '未取得';
-    cards('service-cards', [
+    if (!summary.can_view_details || !snapshot) cards('service-cards', [
       ['应用服务', status[summary.app_status] ?? '待确认', '最近一次就绪检查'],
       ['聊天排队', waiting('chat'), '正在等待的聊天请求'],
       ['任务排队', waiting('execution'), '正在等待的执行请求']
@@ -552,7 +555,7 @@ async function refresh(manual=false) {
     clearTimeout(timeout); clusterRequest=null; $('refresh').disabled=false;
   }
 }
-let lastHistoryAttempt=0;
+let lastHistoryAttempt=0,lastRefresh=0;
 document.querySelectorAll('[data-window]').forEach(b=>b.addEventListener('click',()=>{
   if(!snapshot || signedOut || b.dataset.window===range) return;
   range=b.dataset.window;
@@ -564,8 +567,9 @@ document.querySelectorAll('[data-chart-tab]').forEach(b=>b.addEventListener('cli
 $('refresh').addEventListener('click',()=>refresh(true));
 let resizeTimer;
 window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(history && !signedOut)renderCharts();},160);});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden && !signedOut)refresh(true);});
-setInterval(()=>refresh(),30000);
+window.addEventListener('maimi:web-session-ended',()=>{clearInterval(refreshTimer); if(!signedOut)accessLost(401);});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden && !signedOut && Date.now()-lastRefresh>=15000)refresh();});
+const refreshTimer=setInterval(()=>refresh(),30000);
 void refresh();
 
 }

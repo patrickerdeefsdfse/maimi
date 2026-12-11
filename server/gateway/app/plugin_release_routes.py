@@ -39,13 +39,13 @@ class Receipt(Pin):
 
 @router.get('/v1/plugin-admin/releases')
 async def releases(request:Request):
-    configured_admin(request)
+    await asyncio.to_thread(configured_admin,request)
     return {'items':await asyncio.to_thread(dist.releases)}
 
 
 @router.post('/v1/plugin-admin/releases')
 async def upload(request:Request):
-    admin=configured_admin(request)
+    admin=await asyncio.to_thread(configured_admin,request)
     maximum=4*((MAX_ARCHIVE+2)//3)+1024
     if request.headers.get('content-type','').split(';')[0].strip().lower()!='application/json':
         raise HTTPException(415,'plugin_upload_requires_json')
@@ -64,13 +64,14 @@ async def upload(request:Request):
 
 @router.post('/v1/plugin-admin/releases/{key}/{version}/{action}')
 async def update_release(key:str,version:str,action:Literal['preflight','publish','withdraw'],body:ReleaseChange,request:Request):
-    return await asyncio.to_thread(dist.change_state,configured_admin(request),key,version,body.sha256,action,
+    admin=await asyncio.to_thread(configured_admin,request)
+    return await asyncio.to_thread(dist.change_state,admin,key,version,body.sha256,action,
                                    body.expected_state,body.expected_updated_at)
 
 
 @router.get('/v1/plugin-admin/activity')
 async def activity(request:Request,employee:str=''):
-    configured_admin(request)
+    await asyncio.to_thread(configured_admin,request)
     if employee and not dist.USER.fullmatch(employee):raise HTTPException(422,'invalid_employee')
     return {'items':await asyncio.to_thread(dist.activity,employee)}
 

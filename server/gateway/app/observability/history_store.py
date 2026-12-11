@@ -3,9 +3,9 @@
 Minutes: 3 days; hours: 30 days; daily aggregate: 180 days. Per-user daily
 metadata: 30 days. No prompts, filenames, URLs, credentials or raw logs.
 """
-import hashlib, math, os, re, time
-import psycopg
-from psycopg.rows import dict_row
+import hashlib, math, re, time
+from contextlib import contextmanager
+from .. import db_pool
 
 DAY=86400
 RETENTION={'minutes_days':3,'hours_days':30,'daily_days':180,'per_user_days':30,'device_days':30}
@@ -16,10 +16,12 @@ def owner_key(user):
     return uuid5(NAMESPACE_URL,'megmeet:personal-cloud:v1:'+user).hex
 def number(value):
     return isinstance(value,(int,float)) and not isinstance(value,bool) and math.isfinite(value) and value>=0
+@contextmanager
 def connect():
-    c=psycopg.connect(os.environ['DATABASE_URL'],connect_timeout=3,row_factory=dict_row)
-    c.execute("SET statement_timeout='5s'");c.execute("SET lock_timeout='500ms'")
-    return c
+    with db_pool.transaction() as connection:
+        connection.execute("SET LOCAL statement_timeout='5s'")
+        connection.execute("SET LOCAL lock_timeout='500ms'")
+        yield connection
 def flatten(view):
     """Unknown, stale and missing observations never become zero."""
     out=[]

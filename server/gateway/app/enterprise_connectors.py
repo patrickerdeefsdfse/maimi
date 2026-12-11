@@ -18,6 +18,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from . import enterprise_tasks as cloud
 from . import ew_readonly
+from . import ew_credentials
+from . import ew_kb_actions, ew_kb_write
 from .builtin_skill_grants import READONLY_CONNECTORS, granted_readonly_connectors
 from .request_trace import current as request_trace, remember
 from .iam_oauth import IAMFailure
@@ -68,6 +70,20 @@ class RedisConnectorStore:
 
     async def pop(self, category, owner, key):
         return await self.redis.getdel(self.key(category, owner, key))
+
+    async def ew_binding(self, owner, connector):
+        return await self.redis.get(self.key("personal-ew", owner, connector))
+
+    async def change_ew_binding(self, owner, connector, expected, replacement):
+        # The form revision also protects two open tabs from undoing a newer change.
+        script = """
+            if (redis.call('GET', KEYS[1]) or '') ~= ARGV[1] then return 0 end
+            if ARGV[2] == '' then redis.call('DEL', KEYS[1])
+            else redis.call('SET', KEYS[1], ARGV[2]) end
+            return 1
+        """
+        return bool(await self.redis.eval(script, 1, self.key("personal-ew", owner, connector),
+                                          expected or "", replacement or ""))
 
     async def budget(self, owner):
         # Bounded across workers; no dependence on process-local counters.
@@ -142,8 +158,15 @@ class ConnectorService:
                 grants = set()
             for key, title in READONLY_CONNECTORS.items():
                 if key in grants:
-                    reason = await asyncio.to_thread(ew_readonly.setup_issue, key)
-                    items.append(self.catalog_item(key, title, title, ew_readonly.EW_ACTIONS[key], builtin_version, reason))
+                    bound = await self.store.ew_binding(owner, key)
+                    reason = ew_readonly.setup_issue(key, personal=True, bound=bool(bound))
+                    actions = ew_readonly.EW_ACTIONS[key]
+                    if key == ew_readonly.KNOWLEDGE:
+                        actions = {**actions, **ew_kb_actions.ACTIONS}
+                    item = self.catalog_item(key, title, title, actions, builtin_version, reason)
+                    item["connect_url"] = ew_credentials.PATH
+                    item["settings_url"] = ew_credentials.company_link(ew_credentials.PATH, required=False)
+                    items.append(item)
         return {"protocol": PROTOCOL, "items": items}
 
     @staticmethod
@@ -169,7 +192,8 @@ class ConnectorService:
         if is_readonly:
             await self.require_readonly_access(actor, body.connector)
         actions = ew_readonly.EW_ACTIONS if is_readonly else ACTIONS
-        spec = actions.get(body.connector, {}).get(body.action)
+        knowledge_task = body.connector == ew_readonly.KNOWLEDGE and body.action in ew_kb_actions.ACTIONS
+        spec = (ew_kb_actions.ACTIONS if knowledge_task else actions.get(body.connector, {})).get(body.action)
         if not spec:
             raise ConnectorFailure(404, "connector_action_unknown")
         try:
@@ -177,14 +201,31 @@ class ConnectorService:
         except ValidationError:
             raise ConnectorFailure(400, "connector_arguments_invalid") from None
         if is_readonly:
+            credential = await self.store.ew_binding(owner, body.connector)
+            if not credential:
+                raise ConnectorFailure(409, ew_readonly.EwFailure("ew_user_key_missing").message)
+            secret = self.unseal(owner, credential)
+            if (not isinstance(secret, dict) or secret.get("purpose") != "ew-api-key"
+                    or secret.get("connector") != body.connector or not ew_readonly.valid_personal_key(secret.get("key"))):
+                raise ConnectorFailure(403, "connector_state_invalid")
             try:
-                result = await ew_readonly.invoke_ew(body.connector, body.action, args, trace_id=request_trace.get() or '')
+                if knowledge_task:
+                    if actor_validator:
+                        await actor_validator(actor)
+                    result = await ew_kb_actions.call(actor, self, body.action, args, body.request_id)
+                else:
+                    result = await ew_readonly.invoke_ew(body.connector, body.action, args,
+                        trace_id=request_trace.get() or '', personal_key=secret["key"])
+            except ew_kb_write.KbWriteFailure as exc:
+                raise ConnectorFailure(exc.status, exc.message) from None
             except ew_readonly.EwFailure as exc:
                 remember("TRACE_EW_MATERIAL" if body.connector == "material-selection" else "TRACE_EW_KB")
                 raise ConnectorFailure(exc.status, exc.message) from None
             if actor_validator:
                 await actor_validator(actor)
             await self.require_readonly_access(actor, body.connector)
+            if credential != await self.store.ew_binding(owner, body.connector):
+                raise ConnectorFailure(409, "个人密钥已变更，请重新查询。")
             return {"status": "completed", "result": result}
         return {"status": "completed", "result": await self.search(body.action, args, actor=actor, actor_validator=actor_validator)}
 
@@ -225,8 +266,23 @@ async def respond(operation):
         return await operation
     except ConnectorFailure as exc:
         raise HTTPException(exc.status, exc.code) from None
+    except HTTPException:
+        raise
     except Exception:
         raise HTTPException(503, "connector_unavailable") from None
+
+
+@router.get("/ew/credentials", include_in_schema=False)
+async def ew_credentials_page(request: Request):
+    actor = await ew_credentials.browser_actor(request)
+    return await respond(ew_credentials.page(actor, service()))
+
+
+@router.post("/ew/credentials", include_in_schema=False)
+async def change_ew_credentials(request: Request):
+    actor = await ew_credentials.browser_actor(request)
+    form = await ew_credentials.read_form(request)
+    return await respond(ew_credentials.change(actor, service(), form))
 
 
 @router.get("/catalog")
@@ -245,3 +301,7 @@ async def post_invoke(body: InvokeRequest, request: Request):
     result = await respond(service().invoke(actor, body, actor_validator=validate))
     await validate(actor)
     return result
+
+
+from . import ew_kb_drafts
+router.include_router(ew_kb_drafts.router)

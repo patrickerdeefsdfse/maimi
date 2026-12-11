@@ -76,6 +76,10 @@ def install(app,*,environ=None,producer=None,bindings=actual_bindings,ui=None):
  if enabled not in ('false','true'):
   app.state.maimi_monitor_status='configuration_invalid';return None
  if enabled=='false':app.state.maimi_monitor_status='disabled';return None
+ # The cluster dashboard owns /overview and its optional history producer.
+ # Installing the legacy SQLite dashboard too would register two handlers.
+ if env.get('MAIMI_CLUSTER_MONITOR_ENABLED')=='true':
+  app.state.maimi_monitor_status='cluster';return None
  allowed=DEVELOPERS
  if 'MAIMI_MONITOR_READ_USERS' in env:
   requested=frozenset(x.strip() for x in env['MAIMI_MONITOR_READ_USERS'].split(',') if x.strip())

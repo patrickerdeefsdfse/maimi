@@ -74,6 +74,8 @@ const server=http.createServer(async(req,res)=>{
   else {res.writeHead(404);res.end();return;}
   res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(req.url==='/__cloud/execute'?{value}:value));
  }catch(error){
+  if(res.destroyed||res.writableEnded)return;
+  if(res.headersSent){res.destroy();return;}
   const rejectedByIdleFence=req.method==='POST'&&req.url==='/__cloud/execute'&&!hold&&error?.code==='cloud-idle-release';
   // This code is reserved for rejection before reading or dispatching an RPC.
   const workerCode=/^[A-Z_]{3,80}$/.test(error?.code||'')&&error.code!=='EXECUTION_DRAIN_BEFORE_DISPATCH'

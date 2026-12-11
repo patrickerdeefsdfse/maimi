@@ -22,12 +22,12 @@ BrandingText "麦米办公助手"
     StrCmp $INSTDIR "" destinationRejected
     System::Call 'shlwapi::PathIsRootW(w "$INSTDIR") i .r0'
     StrCmp $0 0 0 destinationRejected
-    ReadRegStr $0 HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
-    StrCmp $INSTDIR $0 destinationAccepted
     System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR") i .r0'
     StrCmp $0 -1 destinationAccepted
     IntOp $0 $0 & 0x400
     StrCmp $0 0 0 destinationRejected
+    ReadRegStr $0 HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
+    StrCmp $INSTDIR $0 destinationAccepted
     System::Call 'shlwapi::PathIsDirectoryEmptyW(w "$INSTDIR") i .r0'
     StrCmp $0 0 destinationRejected
     destinationAccepted:

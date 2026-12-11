@@ -71,7 +71,10 @@ window.__ModuleLoader__.load({
         || typeof value.generation !== 'string' || !value.generation || value.generation.length > 128) invalid();
     let decoded;
     try { decoded = atob(value.data); } catch { invalid(); }
-    if (decoded.length !== value.bytes || !decoded.startsWith('%PDF-') || btoa(decoded) !== value.data) invalid();
+    // atob accepts nonzero unused padding bits. Checking just the last quartet
+    // preserves canonical encoding without re-encoding the entire PDF.
+    if (decoded.length !== value.bytes || !decoded.startsWith('%PDF-') ||
+        btoa(decoded.slice(-((decoded.length-1)%3+1))) !== value.data.slice(-4)) invalid();
     const pdf = new Uint8Array(decoded.length);
     for (let index = 0; index < decoded.length; index++) pdf[index] = decoded.charCodeAt(index);
     decoded = undefined;
@@ -905,7 +908,8 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
       };
       const observer=new MutationObserver(focus);observer.observe(document.body,{childList:true,subtree:true});
       timer=setTimeout(()=>{stop();observer.disconnect();},10000);focus();
-      const events=[['dragenter',enter],['dragleave',leave],['drop',clear],['dragend',clear],['blur',clear],['pointerdown',stop],['keydown',stop]];
+      const keydown=event=>{if(event.key==='Escape')clear();stop();};
+      const events=[['dragenter',enter],['dragleave',leave],['drop',clear],['dragend',clear],['blur',clear],['pointerdown',stop],['keydown',keydown]];
       for(const [type,fn] of events)window.addEventListener(type,fn,true);
       return ()=>{observer.disconnect();stop();clear();for(const [type,fn] of events)window.removeEventListener(type,fn,true);};
     },[id]);
@@ -1151,7 +1155,7 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
           style: { ...buttonStyle, border: 0, borderRadius: 12, display: 'flex', alignItems: 'center', gap: 9, width: wide ? '100%' : 36, height: 36, padding: wide ? '7px 12px' : 0, justifyContent: wide ? 'flex-start' : 'center', color: 'var(--dsw-alias-label-secondary,#69796f)', textAlign: 'left' } }),
       open ? createPortal(h('div', { ref: menu, role: 'menu', 'aria-label': '云端账号', className: 'mm-skill-popover', style: { ...floating, overflowY: 'auto', padding: 7, zIndex: 90 } },
         h('div', { className: 'mm-skill-muted', style: { padding: '7px 9px 10px', borderBottom: '1px solid var(--dsw-alias-border-l2,#e3e8e0)', marginBottom: 4 } }, state.busy ? '模型正在处理任务' : '网页版 · 个人云端'),
-        ['idle_released','refresh_waiting','recovery_failed','transport_unavailable','queue_expired','queue_cancel_unconfirmed','queue_cancelled','released'].includes(state.status) ? h('button', { role: 'menuitem', className: 'mm-skill-row', onClick: () => globalThis.__MEGMEET_WEB_SESSION__?.resume() }, '重新连接工作区') : null,
+        ['idle_released','refresh_waiting','recovery_failed','transport_unavailable','queue_expired','queue_cancel_unconfirmed','queue_cancelled','released'].includes(state.status) ? h('button', { role: 'menuitem', className: 'mm-skill-row', onClick: () => { setOpen(false); globalThis.__MEGMEET_WEB_SESSION__?.resume(); } }, '重新连接工作区') : null,
         h('button', { role: 'menuitem', className: 'mm-skill-row', disabled: state.status === 'signing_out', onClick: async () => {
           setError('');
           try { if (!globalThis.__MEGMEET_WEB_SESSION__) throw Error(); await globalThis.__MEGMEET_WEB_SESSION__.logout(); }
@@ -1465,7 +1469,7 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
     const [layout,setLayout]=useState(()=>lines.map((_,i)=>({key:'s'+i,source:i})));
     const [changes,setChanges]=useState({}),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[page,setPage]=useState(0),[extra,setExtra]=useState(false);
     const [freeCompany,setFreeCompany]=useState(false);
-    const next=useRef(0),lock=useRef(false);
+    const next=useRef(0),lock=useRef(false),lastIssue=useRef(null);
     const companies=Array.isArray(editor.business_entities)?editor.business_entities:[];
     const customers=Array.isArray(editor.customer_candidates)?editor.customer_candidates:[];
     const customerReview=Array.isArray(editor.customer_candidates)||Array.isArray(editor.business_entities);
@@ -1482,7 +1486,7 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
       setNotice('');
     };
     useEffect(()=>{
-      if(superseded){setLayout(lines.map((_,i)=>({key:'s'+i,source:i})));setChanges({});setNotice('');}
+      if(superseded){setLayout(lines.map((_,i)=>({key:'s'+i,source:i})));setChanges({});setFreeCompany(false);setNotice('');}
     },[superseded]);
     const changedLayout=layout.length!==lines.length||layout.some((row,i)=>row.source!==i);
     const dirty=changedLayout||Object.keys(changes).length>0, inactive=readOnly||busy;
@@ -1676,13 +1680,15 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
       h('div',{className:'mm-order-actions',style:{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',margin:'12px 0 4px'}},
         !readOnly?h('button',{type:'button',className:'mm-issue-jump',onClick:event=>{
           const form=event.currentTarget.closest('[data-megmeet-sales-editor]');
-          const field=form.querySelector('[data-mm-review="待补"],[data-mm-review="待核"]');
+          const issues=Array.from(form.querySelectorAll('[data-mm-review="待补"],[data-mm-review="待核"]'));
+          const field=issues.length?issues[(issues.indexOf(lastIssue.current)+1)%issues.length]:null;
+          lastIssue.current=field;
           if(field){const details=field.closest('details');if(details)details.open=true;field.focus();field.scrollIntoView({block:'center'});}
           else setNotice('本页显示的字段已核对完成。');
         }},'定位本页待核项'):null,
         !readOnly&&canConfirm?btn(customerChanged?'更新客户并重新核对':dirty?'保存更改并建单':'确认建单',customerChanged?save:confirmOrder,inactive,true):null,
         !readOnly&&!canConfirm?btn('保存更正',save,inactive||!dirty,true):null,
-        !readOnly&&dirty?btn('撤销本次修改',()=>{setLayout(lines.map((_,i)=>({key:'s'+i,source:i})));setChanges({});setNotice('');},inactive):null,
+        !readOnly&&dirty?btn('撤销本次修改',()=>{setLayout(lines.map((_,i)=>({key:'s'+i,source:i})));setChanges({});setFreeCompany(false);setNotice('');},inactive):null,
         !readOnly&&!canConfirm&&prepare?btn('预览订单',()=>invoke('prepare',prepare.arguments),inactive||dirty):null,
         !readOnly&&submit?btn('确认创建 Oracle 订单',()=>invoke('submit',submit.arguments),inactive||dirty,true):null,
         !readOnly?btn('读取最新草稿',()=>invoke('review',{order_id:id}),inactive):null,

@@ -2,12 +2,12 @@
 import {join} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {app,shell,safeStorage} from 'electron'
-import type {DesktopHostReady,DesktopQuitInspection} from './host-process.ts'
+import {DesktopHostUncleanExitError, type DesktopHostReady, type DesktopQuitInspection} from './host-process.ts'
 
 type AuthorizedDrag = {path:string;size:number;sha256:string} | null;
 interface CompanySession extends DesktopHostReady {
  resolveDragResource(address:string,signal?:AbortSignal):Promise<AuthorizedDrag>
- stop():Promise<void>
+ stop():Promise<boolean>
  selfCheck():Promise<string>
  inspectQuit():Promise<DesktopQuitInspection>
  updateTasks(action:'inspect'|'lock'|'unlock'):Promise<boolean>
@@ -17,7 +17,7 @@ interface CompanySession extends DesktopHostReady {
  deviceStatus():{remembered:boolean;storageAvailable:boolean;pendingRevocation:boolean}
 }
 interface CompanyAdapter {
- signInAndStartCompanyNativeSession(options:{runtimeRoot:string;stateRoot:string;safeStorage:typeof safeStorage;primaryRuntime?:string;packageManager?:{pnpm:string;nodeBin:string};signal:AbortSignal;onFailure:(error:Error)=>void;openBrowser:(url:string,details?:{verificationCode?:string})=>Promise<void>}):Promise<CompanySession>
+ signInAndStartCompanyNativeSession(options:{runtimeRoot:string;stateRoot:string;safeStorage:typeof safeStorage;primaryRuntime?:string;packageManager?:{pnpm:string;nodeBin:string};signal:AbortSignal;onFailure:(error:Error)=>void;onProfileReady?:(profile:string)=>void;openBrowser:(url:string,details?:{verificationCode?:string})=>Promise<void>}):Promise<CompanySession>
 }
 
 /** Fixed at build time. This candidate never joins the official account/update channel. */
@@ -27,12 +27,12 @@ export class CompanyNativeDesktopHost {
  private operation:Promise<CompanySession>|undefined
  private active:CompanySession|undefined
  private readonly abort=new AbortController()
- constructor(private readonly runtimeRoot:string,private readonly onFailure:(error:Error)=>void,private readonly confirmBrowser:(code:string,signal:AbortSignal)=>Promise<boolean>,private readonly primaryRuntime?:string,private readonly packageManager?:{pnpm:string;nodeBin:string}){}
+ constructor(private readonly runtimeRoot:string,private readonly onFailure:(error:Error)=>void,private readonly confirmBrowser:(code:string,signal:AbortSignal)=>Promise<boolean>,private readonly primaryRuntime?:string,private readonly packageManager?:{pnpm:string;nodeBin:string},private readonly onProfileReady?:(profile:string)=>void){}
  async start():Promise<DesktopHostReady>{
   const entry=pathToFileURL(join(app.getAppPath(),'maimi','company-desktop-session.mjs')).href
   const adapter=await import(entry) as CompanyAdapter
   this.operation??=adapter.signInAndStartCompanyNativeSession({
-   runtimeRoot:this.runtimeRoot,stateRoot:join(app.getPath('userData'),'native-company-state'),safeStorage,...(this.primaryRuntime===undefined?{}:{primaryRuntime:this.primaryRuntime}),...(this.packageManager===undefined?{}:{packageManager:this.packageManager}),signal:this.abort.signal,onFailure:this.onFailure,
+   runtimeRoot:this.runtimeRoot,stateRoot:join(app.getPath('userData'),'native-company-state'),safeStorage,...(this.primaryRuntime===undefined?{}:{primaryRuntime:this.primaryRuntime}),...(this.packageManager===undefined?{}:{packageManager:this.packageManager}),signal:this.abort.signal,onFailure:this.onFailure,onProfileReady:this.onProfileReady,
    openBrowser:async(url,details)=>{
     const parsed=new URL(url)
     const code=details?.verificationCode??''
@@ -51,7 +51,13 @@ export class CompanyNativeDesktopHost {
   const module=await import(url) as {desktopSelfCheck:()=>Promise<string>}
   return module.desktopSelfCheck()
  }
- async stop(_requireCleanStop=false):Promise<void>{this.abort.abort();const session=await this.operation?.catch(()=>undefined);await session?.stop();this.active=undefined}
+ async stop(requireCleanStop=false):Promise<void>{
+  this.abort.abort()
+  const session=await this.operation?.catch(()=>undefined)
+  try {
+   if(session && !await session.stop() && requireCleanStop)throw new DesktopHostUncleanExitError('Company Host exited without a clean shutdown.')
+  } finally {this.active=undefined}
+ }
  async blockResume():Promise<void>{const session=await this.operation;if(!session)throw Error('COMPANY_SESSION_NOT_READY');await session.blockResume()}
  async signOut():Promise<boolean>{this.abort.abort();const session=await this.operation?.catch(()=>undefined);try{return session?await session.signOut():true}finally{this.active=undefined}}
  async resolveDragResource(address:string,signal?:AbortSignal):Promise<AuthorizedDrag>{

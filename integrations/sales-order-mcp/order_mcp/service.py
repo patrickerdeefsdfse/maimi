@@ -389,8 +389,11 @@ class OrderService:
         record.pop("confirmation", None)
         record.pop("submission_error", None)
         record["status"] = "review"
-        self.store.save(record, "revised", {"changes": changes, "reason": reason})
-        return self.review(rid)
+        saved = self.store.save(record, "revised", {"changes": changes, "reason": reason})
+        view = self.review(rid)
+        if view["revision"] != saved["revision"]:
+            raise ValueError("订单已更新，请核对最新复核表后再次确认。")
+        return view
 
     def generate_po(self, rid, revision):
         record = self.store.get(rid)
@@ -602,7 +605,7 @@ class OrderService:
                 raise ValueError("复核价格信息无效，请重新打开复核表。")
             if changes:
                 edited=await asyncio.to_thread(self.revise,rid, revision, changes, "提交人在复核表中修改并确认", human=True)
-                revision += 1
+                revision = edited["revision"]
                 def displayed(order):
                     fields={k:v for k,v in order.items() if k not in {"lines","evidence"}}
                     for i,line in enumerate(order.get("lines",[])):

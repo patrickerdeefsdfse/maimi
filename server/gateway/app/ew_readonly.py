@@ -117,6 +117,8 @@ EW_ACTIONS = {
 
 _ERRORS = {
     "ew_configuration_missing": (503, "企业数据服务尚未配置只读接口或凭据，请联系管理员。"),
+    "ew_user_key_missing": (409, "请在麦米的「EW 个人密钥」中绑定这个平台的 API Key。"),
+    "ew_user_key_invalid": (409, "EW 拒绝了当前绑定的个人 API Key，请检查有效期和平台，再到「EW 个人密钥」更换。"),
     "ew_public_scope_missing": (503, "尚未配置企业允许检索的公共知识库，请联系管理员。"),
     "ew_unknown_action": (404, "该技能未提供这项操作。"),
     "ew_invalid_arguments": (400, "查询参数不符合接口要求，请核对后重试。"),
@@ -139,9 +141,15 @@ class EwFailure(Exception):
         super().__init__(code)
 
 
-def _configuration(plugin):
+def _configuration(plugin, personal_key=None):
     try:
         origin = origin_for(plugin)
+        if not origin:
+            raise ValueError()
+        if personal_key is not None:
+            if not valid_personal_key(personal_key):
+                raise EwFailure("ew_user_key_invalid")
+            return origin, personal_key
         path = Path(os.environ.get(KEY_FILES[plugin], ""))
         if not origin or not path.is_absolute() or not path.is_file():
             raise ValueError()
@@ -156,14 +164,26 @@ def _configuration(plugin):
         raise EwFailure("ew_configuration_missing") from None
 
 
-def setup_issue(plugin):
+def valid_personal_key(key):
+    return isinstance(key, str) and re.fullmatch(r"[!-~]{8,4096}", key) is not None
+
+
+def setup_issue(plugin, *, personal=False, bound=False):
     """Project only a fixed configuration message into an authorized employee's catalog."""
     try:
-        _configuration(plugin)
+        if personal:
+            if not origin_for(plugin):
+                raise EwFailure("ew_configuration_missing")
+            if not bound:
+                raise EwFailure("ew_user_key_missing")
+        else:
+            _configuration(plugin)
         if plugin == KNOWLEDGE:
-            _public_codes()
+            _public_codes(optional=personal)
     except EwFailure as exc:
         return exc.message
+    except ValueError:
+        return _ERRORS["ew_configuration_missing"][1]
     return ""
 
 
@@ -215,8 +235,9 @@ async def _response_body(response):
 
 
 class _Reader:
-    def __init__(self, plugin, trace_id):
-        self.origin, self.key = _configuration(plugin)
+    def __init__(self, plugin, trace_id, personal_key=None):
+        self.personal = personal_key is not None
+        self.origin, self.key = _configuration(plugin, personal_key)
         self.headers = {"X-API-Key": self.key, "Accept": "application/json", "Accept-Encoding": "identity"}
         if re.fullmatch(r"[0-9a-fA-F]{32}", trace_id or ""):
             self.headers.update({"X-Trace-Id": trace_id, "X-Maimi-Trace-Id": trace_id})
@@ -228,6 +249,8 @@ class _Reader:
         response = await _pool().send(request, stream=True, follow_redirects=False)
         try:
             if response.status_code != 200:
+                if self.personal and response.status_code == 401:
+                    raise EwFailure("ew_user_key_invalid")
                 _raise_status(response.status_code)
             media_type = response.headers.get("content-type", "").partition(";")[0].strip().lower()
             if not (media_type == "application/json" or (media_type.startswith("application/") and media_type.endswith("+json"))):
@@ -240,6 +263,8 @@ class _Reader:
             if not isinstance(envelope, dict) or type(envelope.get("code")) is not int:
                 raise EwFailure("ew_invalid_response")
             if envelope["code"]:
+                if self.personal and envelope["code"] // 100 == 401:
+                    raise EwFailure("ew_user_key_invalid")
                 _raise_status(envelope["code"] // 100)
             if not isinstance(envelope.get("data"), (list, dict)):
                 raise EwFailure("ew_invalid_response")
@@ -345,15 +370,18 @@ def _published_row(row):
     return result
 
 
-def _public_codes():
-    values = {s.strip() for s in os.getenv("MAIMI_EW_KB_PUBLIC_CODES", "").split(",") if s.strip()}
+def _public_codes(*, optional=False):
+    configured = os.getenv("MAIMI_EW_KB_PUBLIC_CODES", "").strip()
+    if optional and not configured:
+        return None
+    values = {s.strip() for s in configured.split(",") if s.strip()}
     if not values or len(values) > 500 or not all(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}", x) for x in values):
         raise EwFailure("ew_public_scope_missing")
     return values
 
 
 async def _public_repos(reader):
-    approved = _public_codes()
+    approved = _public_codes(optional=reader.personal)
     data = await reader.fetch("GET", "kb/my-repos")
     if not isinstance(data, dict) or not isinstance(data.get("public"), list):
         raise EwFailure("ew_invalid_response")
@@ -361,7 +389,9 @@ async def _public_repos(reader):
     for row in data["public"]:
         if not isinstance(row, dict) or not isinstance(row.get("code"), str):
             continue
-        if row["code"] not in approved or row.get("visibility", "public") != "public" or row.get("status", "published") != "published":
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}", row["code"]):
+            continue
+        if (approved is not None and row["code"] not in approved) or row.get("visibility", "public") != "public" or row.get("status", "published") != "published":
             continue
         repos[row["code"]] = {k: row[k][:512] for k in ("code", "name", "description") if isinstance(row.get(k), str)}
     return repos
@@ -438,7 +468,7 @@ async def _material(reader, action, args):
     return projected
 
 
-async def invoke_ew(connector: str, action: str, validated_args: dict, *, trace_id="") -> dict:
+async def invoke_ew(connector: str, action: str, validated_args: dict, *, trace_id="", personal_key=None) -> dict:
     spec = EW_ACTIONS.get(connector, {}).get(action)
     if not spec:
         raise EwFailure("ew_unknown_action")
@@ -446,7 +476,7 @@ async def invoke_ew(connector: str, action: str, validated_args: dict, *, trace_
         args = spec[0].model_validate(validated_args).model_dump(exclude_none=True)
     except ValidationError:
         raise EwFailure("ew_invalid_arguments") from None
-    reader = _Reader(connector, trace_id)
+    reader = _Reader(connector, trace_id, personal_key)
     operation = _knowledge if connector == KNOWLEDGE else _material
     try:
         data = await asyncio.wait_for(operation(reader, action, args), timeout=15)

@@ -8,6 +8,9 @@
   "maimi-production-execution/ConfigMap/maimi-production-db-ca": [
     "/data"
   ],
+  "maimi-production-execution/ConfigMap/sr-execution-manag-08e8632ed9e8": [
+    "/data"
+  ],
   "maimi-production-execution/Deployment/execution-manager": [
     "/spec/template/metadata/annotations",
     "/spec/template/spec/containers/0/command",
@@ -65,9 +68,6 @@
     "/spec/egress/2/to/0/ipBlock/cidr",
     "/spec/egress/2/to/1/ipBlock/cidr"
   ],
-  "maimi-production-execution/NetworkPolicy/ordinary-worker-services": [
-    "/spec/podSelector/matchExpressions/0/key"
-  ],
   "maimi-production-execution/NetworkPolicy/public-worker-web-egress": [
     "/spec/egress/0/to/0/ipBlock/cidr",
     "/spec/egress/0/to/0/ipBlock/except"
@@ -82,6 +82,9 @@
   "maimi-production/ConfigMap/maimi-native-chat-1d6caf2ee9e5f89f": [
     "/data"
   ],
+  "maimi-production/ConfigMap/maimi-native-chat-418aa4e3f700e6ea": [
+    "/data"
+  ],
   "maimi-production/ConfigMap/maimi-native-chat-9a0f56b47010013f": [
     "/data"
   ],
@@ -92,6 +95,9 @@
     "/data"
   ],
   "maimi-production/ConfigMap/maimi-production-db-ca": [
+    "/data"
+  ],
+  "maimi-production/ConfigMap/sr-personal-cloud--3f02f2b74b50": [
     "/data"
   ],
   "maimi-production/Deployment/gateway": [
@@ -162,6 +168,7 @@
     "/spec/template/spec/containers/0/env/71/value",
     "/spec/template/spec/containers/0/env/77/value",
     "/spec/template/spec/containers/0/env/78/value",
+    "/spec/template/spec/containers/0/env/79/value",
     "/spec/template/spec/containers/0/env/8/value",
     "/spec/template/spec/containers/0/env/9/value",
     "/spec/template/spec/hostAliases/0/hostnames/0",

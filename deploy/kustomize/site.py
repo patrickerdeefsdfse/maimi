@@ -55,6 +55,8 @@ def redact(value, parts, bindings):
         for service in ('material','kb')
     ):
         return value  # Constant projected mount paths contain no site addresses or key material.
+    if len(parts) >= 3 and parts[-3] == 'matchExpressions' and key == 'key' and value == 'maimi.megmeet.com/network-mode':
+        return value
     if key in ('data','binaryData') and len(parts)==1:
         shape = {}
     elif key in ('command','args') and isinstance(value,list):

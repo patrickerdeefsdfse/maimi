@@ -263,6 +263,10 @@ class BlobStore:
             require(len(data) == size and hashlib.sha256(data).hexdigest() == sha, 'storage_blob_changed')
             return data
 
+    def verify(self, owner, file_id, size, sha):
+        with self.directory(owner) as directory:
+            self._read(directory, file_uuid(file_id), size, sha, verify_only=True)
+
     def read(self, owner, file_id, size, sha):
         with self.directory(owner) as directory:
             return self._read(directory, file_uuid(file_id), size, sha)
@@ -407,7 +411,7 @@ class Storage:
             require(isinstance(data, bytes) and len(data) == row['expected_bytes'] and hashlib.sha256(data).hexdigest() == row['sha256'],
                     'storage_content_mismatch', 400)
             if row['status'] == 'active':
-                self.blobs.read(owner, file_id, len(data), row['sha256'])
+                self.blobs.verify(owner, file_id, len(data), row['sha256'])
                 return self.public(row)
             # Holding admission through disk commit makes reserve/commit/cleanup
             # serializable per owner. A failed transaction leaves charged intent.

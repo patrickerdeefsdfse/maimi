@@ -37,6 +37,8 @@ frontend maimi_public_https
     http-request set-header X-Forwarded-Port 443
     http-request set-header X-Forwarded-For %[src]
     http-request set-header X-Real-IP %[src]
+    http-after-response del-header Server
+    http-after-response set-header Strict-Transport-Security "max-age=31536000"
     http-response set-header X-Maimi-Entry {{ROLE}}
     default_backend maimi_balanced_gateways
 
@@ -50,7 +52,6 @@ backend maimi_balanced_gateways
     retries 1
     retry-on conn-failure
     option redispatch 1
-    http-request set-header X-Real-IP {{NODE_IP}}
     http-response set-header X-Maimi-Backend %[srv_name]
     server A1 {{A1_GATEWAY_BACKEND}} source {{NODE_IP}} check inter 3400ms fastinter 250ms fall 2 rise 2
     server A2 {{A2_GATEWAY_BACKEND}} source {{NODE_IP}} check inter 3400ms fastinter 250ms fall 2 rise 2
@@ -64,7 +65,7 @@ frontend maimi_trusted_local_adapter
     http-request del-header Forwarded
     # X-Forwarded-For is set by the TLS entry above, trusted only from two APs.
     http-request set-header X-Forwarded-For %[src] unless { req.hdr(X-Forwarded-For) -m found }
-    http-request del-header X-Real-IP
+    http-request set-header X-Real-IP %[req.hdr_ip(X-Forwarded-For,-1)]
     http-request set-header Host {{HOSTNAME}}
     http-request set-header X-Forwarded-Host {{HOSTNAME}}
     http-request set-header X-Forwarded-Proto https

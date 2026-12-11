@@ -110,7 +110,7 @@ def base():
     shutil.copy2(icon, RESOURCE / "icon.png")
     shutil.copy2(REPO / "assets/icon.ico", RESOURCE / "tray.ico")
     (RESOURCE / "app-update.yml").write_text(
-        f"provider: generic\nurl: {FEED}\nchannel: latest\nuseMultipleRangeRequest: false\nupdaterCacheDirName: maimi-desktop-updater\n", encoding="utf-8")
+        f"provider: generic\nurl: {FEED}\nchannel: stable\nuseMultipleRangeRequest: false\nupdaterCacheDirName: maimi-desktop-updater\n", encoding="utf-8")
     # The updater requires this helper for an NSIS elevation handoff.
     shutil.copy2(PREPARED / "elevate.exe", RESOURCE)
     print("BASE_READY", flush=True)

@@ -124,6 +124,7 @@ def inventory(employee,preview_employees=()):
             cur.execute("""WITH counts AS (
                 SELECT plugin_key,version,count(*) FILTER (WHERE enabled) AS granted,
                        count(*) FILTER (WHERE NOT enabled) AS revoked,
+                       count(*) FILTER (WHERE enabled AND user_no=ANY(%s)) AS eligible_granted,
                        count(*) FILTER (WHERE NOT enabled AND user_no=ANY(%s)) AS eligible_revoked
                 FROM platform.enterprise_plugin_grants WHERE user_no=ANY(%s)
                 GROUP BY plugin_key,version
@@ -132,13 +133,14 @@ def inventory(employee,preview_employees=()):
                    CASE WHEN NOT p.enabled AND counts.granted>0 THEN true END AS enabled,
                    COALESCE(counts.granted,0) AS explicit_grants,
                    COALESCE(counts.revoked,0) AS explicit_revokes,
-                   COALESCE(counts.eligible_revoked,0) AS eligible_revoked
+                   COALESCE(counts.eligible_revoked,0) AS eligible_revoked,
+                   COALESCE(counts.eligible_granted,0) AS eligible_granted
             FROM platform.enterprise_plugin_catalog p
             LEFT JOIN platform.plugin_releases r USING(plugin_key,version)
             LEFT JOIN counts USING(plugin_key,version)
             WHERE (p.enabled OR (r.state='withdrawn' AND counts.granted>0))
               AND p.plugin_key <> 'employee-cards' AND p.runner NOT LIKE 'synthetic-%%'
-            ORDER BY p.name,p.version""",(sorted(SERVICE_USERS),preview_employees))
+            ORDER BY p.name,p.version""",(sorted(SERVICE_USERS),sorted(SERVICE_USERS),preview_employees))
         else:
             cur.execute("""SELECT p.plugin_key,p.version,p.name,g.enabled,r.kind,r.state,p.enabled AS catalog_enabled,
 GREATEST(g.changed_at,r.updated_at,history.changed_at) AS effective_since FROM platform.enterprise_plugin_catalog p
@@ -206,6 +208,7 @@ WHERE (p.enabled OR (g.enabled AND r.state='withdrawn'))
             granted_count = row.pop('explicit_grants',0)
             revoked_count = row.pop('explicit_revokes',0)
             eligible_revoked = row.pop('eligible_revoked',0)
+            eligible_granted = row.pop('eligible_granted',0)
             if row.get('state') == 'withdrawn':
                 row['grant_totals'] = {'on':0,'off':0,'retained':granted_count}
             else:
@@ -213,7 +216,8 @@ WHERE (p.enabled OR (g.enabled AND r.state='withdrawn'))
                     granted_count = len(preview_employees) - revoked_count
                 row['grant_totals'] = {'on':granted_count,'off':len(preview_employees)-granted_count,'retained':0}
                 if row['restricted'] and row['version']==VERSION:
-                    eligible = len(SERVICE_USERS.intersection(preview_employees)) - eligible_revoked
+                    eligible = (len(SERVICE_USERS.intersection(preview_employees)) - eligible_revoked
+                                if default_enabled else eligible_granted)
                     row['grant_totals'].update(on=eligible,off=len(preview_employees)-eligible,
                                                job_limited=granted_count-eligible)
         row.pop('effective_since',None)
@@ -255,6 +259,10 @@ def receipt_state(report,effective_since,distributable):
 
 def change(body, admin=None):
     with _connect() as conn,conn.cursor() as cur:
+        if admin:
+            lock_role(cur,admin,shared=True)
+            if role_in_transaction(cur,admin)['role']=='reader':
+                raise HTTPException(403,'plugin_admin_required')
         return change_in_transaction(cur,body,admin)
 
 def change_in_transaction(cur,body,admin=None,decision_at=None):
@@ -306,7 +314,7 @@ def change_in_transaction(cur,body,admin=None,decision_at=None):
 
 @router.api_route('/maimi/plugins/',methods=['GET','HEAD'],include_in_schema=False)
 def admin_bookmark():
-    return RedirectResponse('/maimi/admin/#skills', status_code=307, headers={'Cache-Control':'no-store'})
+    return RedirectResponse('/maimi/admin/?view=skills', status_code=307, headers={'Cache-Control':'no-store'})
 
 @router.api_route('/maimi/plugins/assets/{name}',methods=['GET','HEAD'],include_in_schema=False)
 def page(request:Request, name='index.html'):
@@ -354,7 +362,7 @@ def change_employee_role(body:RoleChange,request:Request):
 
 @router.post('/v1/plugin-admin/catalog-preview')
 async def preview(body:CatalogPreview,request:Request):
-    configured_admin(request)
+    await asyncio.to_thread(configured_admin,request)
     employees = list(dict.fromkeys(body.employees))
     if any(not USER.fullmatch(employee) for employee in employees):
         raise HTTPException(422,'invalid_employee')
@@ -362,7 +370,7 @@ async def preview(body:CatalogPreview,request:Request):
 
 @router.post('/v1/plugin-admin/grants')
 async def update(body:Change,request:Request):
-    admin=configured_admin(request)
+    admin=await asyncio.to_thread(configured_admin,request)
     await asyncio.to_thread(change,body,admin)
     logging.getLogger(__name__).info('plugin grant changed admin=%s employee=%s plugin=%s enabled=%s',admin,body.employee,body.plugin,body.enabled)
     return {'saved':True}

@@ -1,0 +1,10 @@
+{
+  "apiVersion": "v1",
+  "data": {},
+  "immutable": true,
+  "kind": "ConfigMap",
+  "metadata": {
+    "name": "maimi-native-chat-418aa4e3f700e6ea",
+    "namespace": "maimi-production"
+  }
+}

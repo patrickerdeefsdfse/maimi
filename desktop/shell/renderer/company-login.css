@@ -12,7 +12,7 @@ body {
               radial-gradient(ellipse at 8% 15%, #edf4dd 0%, transparent 45%), #eef4ed;
 }
 header, footer { display: flex; align-items: center; padding: 20px clamp(20px, 4vw, 54px); }
-header { gap: 10px; font-size: 15px; font-weight: 650; }
+header { -webkit-app-region: drag; padding-right: max(150px, 4vw); gap: 10px; font-size: 15px; font-weight: 650; }
 footer { justify-content: flex-end; }
 main { display: grid; place-items: center; padding: 20px; }
 .panel, dialog {
@@ -26,7 +26,7 @@ h1 { font-size: clamp(24px, 3vw, 32px); font-weight: 650; }
 h2 { font-size: 24px; }
 p { margin: 12px 0 0; line-height: 1.75; color: #506659; font-size: 15px; }
 button {
-  font: inherit; font-weight: 600; padding: 10px 17px; font-size: 14px; line-height: 1.4;
+  -webkit-app-region: no-drag;  font: inherit; font-weight: 600; padding: 10px 17px; font-size: 14px; line-height: 1.4;
   cursor: pointer; border: 1px solid transparent; border-radius: 10px;
 }
 button:focus-visible { outline: 3px solid #5b946f; outline-offset: 3px; }

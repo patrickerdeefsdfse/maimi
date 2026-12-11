@@ -3,6 +3,11 @@ const element = (id) => document.getElementById(id);
 const dialog = element('confirmation');
 const phase = new URL(location.href).searchParams.get('state');
 const retry = element('retry');
+if (phase === 'expired') {
+  element('title').textContent = '公司登录已过期';
+  element('detail').textContent = '请重新登录，继续使用你的工作区。';
+  retry.hidden = false;
+}
 if (phase === 'unavailable' || phase === 'cancelled') {
   element('title').textContent = phase === 'cancelled' ? '已取消登录' : '暂时无法连接公司登录';
   element('detail').textContent = phase === 'cancelled' ? '准备好后，可在这里重新打开公司登录页。' : '请检查公司网络连接，然后重新登录。';

@@ -69,14 +69,14 @@ export function setup(ctx, base, createDefinition, Loader) {
   const selected = new WeakMap();
   const offered = new Map();
   const definitions = [
-    ['enterprise_tool_catalog','查询本人工号可用的企业只读技能及其参数。',shape({}), async (_args,exec) => ({items:await authorized(exec.signal)})],
-    ['enterprise_skill_select','为当前任务选择目录中的只读技能。',shape({plugins:{type:'array',items:{type:'string'},uniqueItems:true,maxItems:2}}), async ({plugins},exec) => {
+    ['enterprise_tool_catalog','查询本人可用的企业技能、当前操作和参数。',shape({}), async (_args,exec) => ({items:await authorized(exec.signal)})],
+    ['enterprise_skill_select','为当前任务选择目录中的企业技能。',shape({plugins:{type:'array',items:{type:'string'},uniqueItems:true,maxItems:2}}), async ({plugins},exec) => {
       const allowed = new Set((await authorized(exec.signal)).map(x=>x.plugin_key));
       if (!Array.isArray(plugins) || plugins.some(x=>!allowed.has(x))) throw Error('未获此技能的使用权限');
       selected.set(exec.agent,new Set(plugins));
       return {selected:plugins};
     }],
-    ['enterprise_tool_call','按目录执行当前任务已选中的企业只读技能。',shape({connector:{type:'string'},action:{type:'string'},arguments:{type:'object',additionalProperties:true}}), async (args,exec) => {
+    ['enterprise_tool_call','按目录参数执行查询或准备知识库草稿。将返回的复核链接展示给员工本人确认。',shape({connector:{type:'string'},action:{type:'string'},arguments:{type:'object',additionalProperties:true}}), async (args,exec) => {
       if (!selected.get(exec.agent)?.has(args.connector)) throw Error('请先选择本任务所需技能');
       return query(args,exec.signal);
     }],
@@ -85,5 +85,5 @@ export function setup(ctx, base, createDefinition, Loader) {
     offered.set(tool,createDefinition(ctx,{name:tool,rawName:tool,description,inputSchema,call:async(args,exec)=>render(await call(args,exec))}));
   }
   const loader = new Loader(ctx,'maimi',96,{register:(scope,def)=>scope.tools.register(def)});
-  ctx.effect(()=>loader.publish(offered),'麦米企业只读工具');
+  ctx.effect(()=>loader.publish(offered),'麦米企业工具');
 }

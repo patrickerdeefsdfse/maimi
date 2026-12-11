@@ -200,15 +200,13 @@ class ArchiveService:
                 raise ValueError("档案收集回执状态待核查。")
             state = stages.get(outcome,"ecm_uploaded")
             record.update(archive_status=state, archive_result=result)
-            store.save(record, state, result)
-            store.submission("archive:" + key, state, result)
+            store.save(record, state, result, submission=("archive:" + key, state, result))
             return {**result,"archive_status":state}
         except BaseException:
             if not claimed:
                 raise
             record["archive_status"] = "archive_unknown"
-            store.save(record, "archive_unknown")
-            store.submission("archive:" + key, "unknown", {})
+            store.save(record, "archive_unknown", submission=("archive:" + key, "unknown", {}))
             raise ValueError("归档结果待核查，未标记成功；请按 archive_key 查询 ECM。")
 
     async def _archive_many(self,record,sources,values,hongyi):
@@ -236,12 +234,12 @@ class ArchiveService:
             result=await hongyi.archive_many(sources,values,key,progress,checkpoint)
         except BaseException:
             if record["archive_status"]=="archiving":
-                store.save({**record,"archive_status":"archive_unknown"},"archive_unknown")
-                store.submission("archive:"+key,"unknown",{})
+                store.save({**record,"archive_status":"archive_unknown"},"archive_unknown",
+                           submission=("archive:"+key,"unknown",{}))
             raise
         state={"accepted":"collection_accepted","duplicate":"collection_duplicate","archived":"archived"}[result["collection_status"]]
-        store.save({**record,"archive_status":state,"archive_result":result},"archive_completed",{"status":state,"files":len(sources)})
-        store.submission("archive:"+key,state,result)
+        store.save({**record,"archive_status":state,"archive_result":result},"archive_completed",
+                   {"status":state,"files":len(sources)}, submission=("archive:"+key,state,result))
         return {**result,"archive_status":state}
 
     async def query(self, rid):

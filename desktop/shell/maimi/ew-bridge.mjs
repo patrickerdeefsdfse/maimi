@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {ewPageLink} from './ew-links.mjs';
 
 export const EW_KEYS = new Set(['material-selection', 'enterprise-knowledge']);
 const catalog = '/v1/ew/catalog', invoke = '/v1/ew/invoke';
@@ -29,7 +30,7 @@ export async function forwardEw({req,res,owner,getAuthorization,gatewayOrigin,fe
   let payload;
   if (!listing) {
     let body;
-    try { body = await bounded(req, 24576); } catch { return reply(res,400,{error:'INVALID_REQUEST'}); }
+    try { body = await bounded(req, 2 * 1024 * 1024 + 4096); } catch { return reply(res,400,{error:'INVALID_REQUEST'}); }
     if (!body || Object.keys(body).sort().join(',') !== 'action,arguments,connector' ||
         !EW_KEYS.has(body.connector) || !/^[a-z_]{1,50}$/.test(body.action) ||
         !body.arguments || typeof body.arguments !== 'object' || Array.isArray(body.arguments)) return reply(res,400,{error:'INVALID_REQUEST'});
@@ -46,7 +47,22 @@ export async function forwardEw({req,res,owner,getAuthorization,gatewayOrigin,fe
     const detail = typeof value.detail==='string' && value.detail.length<=140 ? value.detail : '企业查询暂不可用';
     return reply(res,response.status,{detail});
   }
-  if (listing) return reply(res,200,{items:value.items.filter(item => EW_KEYS.has(item.plugin_key))});
+  if (listing) {
+    if (!Array.isArray(value.items)) return reply(res,502,{error:'COMPANY_RESPONSE_INVALID'});
+    const items = value.items.filter(item => EW_KEYS.has(item.plugin_key)).map(item => {
+      if (!item.settings_url) return item;
+      const url = ewPageLink(item.settings_url,gatewayOrigin,'credentials');
+      return {...item,settings_url:url};
+    });
+    return reply(res,200,{items});
+  }
+  const draft = value.status === 'needs_confirmation' ? value : value.result;
+  if (draft?.status === 'needs_confirmation') {
+    const review = ewPageLink(draft.review_url,gatewayOrigin,'review/'+draft.draft_id);
+    const list = ewPageLink(draft.review_list_url,gatewayOrigin,'reviews');
+    if (!review || !list) return reply(res,502,{error:'COMPANY_RESPONSE_INVALID'});
+    return reply(res,200,{status:'needs_confirmation',draft_id:draft.draft_id,review_url:review,review_list_url:list});
+  }
   if (value.status!=='completed') return reply(res,502,{error:'COMPANY_RESPONSE_INVALID'});
   reply(res,200,value);
 }

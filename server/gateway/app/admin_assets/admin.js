@@ -3,6 +3,7 @@
   const $ = id => document.getElementById(id);
   const tab = document.body.dataset.tab;
   const requested = location.hash.slice(1);
+  if (requested === 'activity') { location.replace('/maimi/admin/?view=logs#audit'); return; }
   if (requested && requested !== tab && !location.search) {
     const target = Array.from(document.querySelectorAll('.admin-menu a')).find(link => link.dataset.tab === requested);
     if (target) { location.replace(target.href); return; }
@@ -29,16 +30,27 @@
     return tr;
   }
   if (tab === 'system') {
+    let ended = false;
+    const controller = new AbortController();
+    const read = url => get(url, {signal:controller.signal});
+    window.addEventListener('maimi:web-session-ended', () => {
+      ended = true; controller.abort();
+      $('device-rows').replaceChildren(); $('outcome-rows').replaceChildren();
+      for (const id of ['release-version','release-status','device-note','outcome-status']) $(id).textContent='';
+      $('system-refresh').disabled = true;
+    }, {once:true});
     async function refreshSystem() {
       $('system-refresh').disabled = true;
       const devices = document.body.dataset.monitor === 'true';
       $('device-versions').hidden = !devices;
       $('desktop-outcomes').hidden = !devices;
-      const release = get('/v1/personal-cloud/web/navigation').then(({windows}) => {
+      const release = read('/v1/personal-cloud/web/navigation').then(({windows}) => {
+        if (ended) return;
         $('release-version').textContent = windows?.version || '版本尚未登记';
         $('release-status').textContent = windows?.bytes ? 'Windows x64 · ' + (windows.bytes / 1048576).toFixed(1) + ' MiB' : 'Windows x64';
-      }).catch(error => { $('release-version').textContent = '发布信息暂未取得'; $('release-status').textContent = error.message; });
-      const history = devices && get('/v1/developer-monitor/history/day').then(data => {
+      }).catch(error => { if (!ended) { $('release-version').textContent = '发布信息暂未取得'; $('release-status').textContent = error.message; } });
+      const history = devices && read('/v1/developer-monitor/history/day').then(data => {
+        if (ended) return;
         const items = data.status === 'available' ? data.devices || [] : [];
         const outcomes = data.desktop_outcomes || [];
         const names = {runtime_main:'主程序异常',runtime_renderer:'界面异常',runtime_host:'工作区异常',
@@ -54,8 +66,8 @@
         $('device-rows').replaceChildren(...items.map(item => row('td', [item.version, item.devices, item.recently_online])));
         $('device-note').textContent = data.status !== 'available' ? '设备采样暂不可用。' :
           items.length ? '按设备最近一次回执统计版本，保留期为 30 天。' : '保留期内尚无设备回执。';
-      }).catch(error => { $('device-rows').replaceChildren(); $('outcome-rows').replaceChildren(); $('device-note').textContent = error.message; $('outcome-status').textContent = error.message; });
-      await Promise.all([release, history]); $('system-refresh').disabled = false;
+      }).catch(error => { if (!ended) { $('device-rows').replaceChildren(); $('outcome-rows').replaceChildren(); $('device-note').textContent = error.message; $('outcome-status').textContent = error.message; } });
+      await Promise.all([release, history]); $('system-refresh').disabled = ended;
     }
     $('system-refresh').addEventListener('click', refreshSystem); void refreshSystem(); return;
   }
@@ -169,10 +181,18 @@
       }
       $('prev').disabled = page <= 1; $('next').disabled = page >= pages;
     } catch (error) {
-      if (revision === generation) $('log-status').textContent = error.message || unavailable;
+      if (revision === generation) { $('log-status').textContent = error.message || unavailable; $('prev').disabled = page <= 1; }
     }
   }
   type.addEventListener('change', () => { page = 1; void load(); });
+  function invalidateExport(event) {
+    if (event.target === type) return;
+    ++generation; active?.abort(); $('export').removeAttribute('href');
+    $('prev').disabled = $('next').disabled = true;
+    $('log-status').textContent = '筛选条件已更改，点击查询查看结果。';
+  }
+  $('log-form').addEventListener('input', invalidateExport);
+  $('log-form').addEventListener('change', invalidateExport);
   $('log-form').addEventListener('submit', event => { event.preventDefault(); page = 1; void load(); });
   $('prev').addEventListener('click', () => { page--; void load(); });
   $('next').addEventListener('click', () => { page++; void load(); });

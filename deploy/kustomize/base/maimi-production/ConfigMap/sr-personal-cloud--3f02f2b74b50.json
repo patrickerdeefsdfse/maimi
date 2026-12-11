@@ -1,0 +1,10 @@
+{
+  "apiVersion": "v1",
+  "data": {},
+  "immutable": true,
+  "kind": "ConfigMap",
+  "metadata": {
+    "name": "sr-personal-cloud--3f02f2b74b50",
+    "namespace": "maimi-production"
+  }
+}

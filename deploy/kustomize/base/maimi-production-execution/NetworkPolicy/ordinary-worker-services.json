@@ -59,7 +59,7 @@
     "podSelector": {
       "matchExpressions": [
         {
-          "key": "site-value",
+          "key": "maimi.megmeet.com/network-mode",
           "operator": "NotIn",
           "values": [
             "confidential"

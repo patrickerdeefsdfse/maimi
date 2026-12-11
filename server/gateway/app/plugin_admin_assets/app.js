@@ -1,6 +1,7 @@
 'use strict';
 
 const employeePattern = /^M[0-9]{8}$/;
+window.addEventListener('maimi:web-session-ended', () => accessError({status:401}));
 function parseEmployees(text) {
   const tokens = String(text ?? '').trim().split(/[\s,;，；、]+/u).filter(Boolean);
   const employees = new Set();

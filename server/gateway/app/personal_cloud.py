@@ -676,6 +676,7 @@ async def native_http(request:Request,path:str):
     # Reuse this request's issued lease, but revalidate it after request-body
     # reading. Logout/grant revocation still stops the worker request.
     fresh=await lease_actor(client_lease)
+    lease_checked_at=time.monotonic()
     if replace(fresh,task_network_mode='public',task_session_id=None)!=actor:
         raise IAMFailure(401,'personal_cloud_identity_changed')
     timing.mark('lease')
@@ -735,7 +736,7 @@ async def native_http(request:Request,path:str):
     timing.emit()
     out.update(timing.headers())
     async def chunks():
-        checked=0
+        checked=lease_checked_at
         try:
             async for chunk in response.aiter_raw():
                 if time.monotonic()-checked>5:await actor_for(request);checked=time.monotonic()

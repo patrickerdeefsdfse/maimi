@@ -7,6 +7,7 @@ Legacy directory sessions remain provider-bound.
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import json
@@ -16,6 +17,7 @@ import re
 import secrets
 import stat
 import time
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from time import monotonic
@@ -34,6 +36,10 @@ if TYPE_CHECKING:
 SESSION_COOKIE = "megmeet_iam_session"
 BINDING_COOKIE = "megmeet_iam_oauth_bind"
 WEB_DESTINATION_COOKIE = "megmeet_iam_web_destination"
+ADMIN_RETURNS = {f'/maimi/admin/?view={view}': f'admin-{view}.'
+                 for view in ('skills', 'logs', 'monitor', 'system')}
+FIXED_RETURNS = {**ADMIN_RETURNS, '/v1/connectors/ew/credentials':'ew-settings.',
+                 '/v1/connectors/ew/reviews':'ew-reviews.'}
 OPAQUE = re.compile(r"^[A-Za-z0-9_-]{40,128}$")
 LOGIN_PATH = "/v1/iam/login"
 CALLBACK_PATH = "/v1/iam/callback"
@@ -705,23 +711,70 @@ def _headers():
     return {"Cache-Control": "no-store", "Pragma": "no-cache", "Referrer-Policy": "no-referrer"}
 
 
+@dataclass
+class _IAMStoreGeneration:
+    store: RedisIAMStore
+    created: float
+    leases: int = 0
+
+
+# Only the synchronous, PostgreSQL-fenced Sentinel transport is shared. Its
+# clients are thread-safe. IAM credentials, actors and sessions are never cached.
+_fenced_store = None
+_fenced_store_lock = asyncio.Lock()
+
+
+async def close_shared_iam():
+    global _fenced_store
+    async with _fenced_store_lock:
+        previous, _fenced_store = _fenced_store, None
+    if previous and not previous.leases:
+        await previous.store.close()
+
+
+@asynccontextmanager
+async def _iam_store(config):
+    global _fenced_store
+    if (os.getenv("MAIMI_REDIS_MODE") != "sentinel"
+            or os.getenv("MAIMI_REDIS_SECURITY_FENCE") != "postgres-v1"):
+        store = RedisIAMStore(config.redis_url)
+        try:
+            yield store
+        finally:
+            try:
+                await store.close()
+            except Exception:
+                pass
+        return
+    previous = None
+    async with _fenced_store_lock:
+        generation = _fenced_store
+        # Reopen on a bounded interval so projected credentials and CA changes
+        # take effect. Older in-flight requests keep their original transport.
+        if generation is None or monotonic() - generation.created >= 60:
+            store = await asyncio.to_thread(RedisIAMStore, config.redis_url)
+            previous = generation
+            generation = _fenced_store = _IAMStoreGeneration(store, monotonic())
+        generation.leases += 1
+    try:
+        if previous is not None and not previous.leases:
+            await previous.store.close()
+        yield generation.store
+    finally:
+        generation.leases -= 1
+        if not generation.leases and generation is not _fenced_store:
+            await generation.store.close()
+
+
 async def _with_service(action: Callable[[IAMService], Awaitable[Any]]):
     config = IAMConfig.from_env()
     try:
-        store = RedisIAMStore(config.redis_url)
-    except Exception as exc:
-        raise IAMFailure(503, "iam_session_store_unavailable") from exc
-    try:
-        return await action(IAMService(config, store))
+        async with _iam_store(config) as store:
+            return await action(IAMService(config, store))
     except IAMFailure:
         raise
     except Exception as exc:
         raise IAMFailure(503, "iam_session_store_unavailable") from exc
-    finally:
-        try:
-            await store.close()
-        except Exception:
-            pass
 
 
 async def authenticate_request(request: Request) -> dict | None:
@@ -748,7 +801,7 @@ async def login(request: Request):
         destination=request.query_params.get('return_to')
         if destination=='/maimi/confidential':
             destination='/maimi/web/'
-        allowed_destinations={'/maimi/web/','/maimi/plugins/','/maimi/admin/'}
+        allowed_destinations={'/maimi/web/','/maimi/plugins/','/maimi/admin/',*FIXED_RETURNS}
         if os.getenv('MAIMI_CLUSTER_MONITOR_ENABLED') == 'true':
             allowed_destinations.add('/maimi/monitor/')
         if destination is not None and (destination not in allowed_destinations or len(request.query_params.getlist('return_to'))!=1):
@@ -761,7 +814,7 @@ async def login(request: Request):
         # Only a fixed local product destination is supported. Binding the
         # marker to this OAuth flow prevents stale/cross-flow redirect changes.
         if destination:
-            marker=({'/maimi/admin/':'admin.','/maimi/monitor/':'monitor.','/maimi/plugins/':'plugins.'}.get(destination,''))+_digest(binding)
+            marker=({'/maimi/admin/':'admin.','/maimi/monitor/':'monitor.','/maimi/plugins/':'plugins.',**FIXED_RETURNS}.get(destination,''))+_digest(binding)
             response.set_cookie(WEB_DESTINATION_COOKIE,marker,max_age=service.config.state_ttl,
                 httponly=True,secure=service.config.secure_cookie,samesite='lax',path='/v1/iam')
         else:
@@ -808,6 +861,11 @@ async def callback(request: Request):
             destination='/maimi/plugins/'
         elif binding and hmac.compare_digest(web_marker,'confidential.'+_digest(binding)):
             destination='/maimi/web/'
+        elif binding:
+            for path, prefix in FIXED_RETURNS.items():
+                if hmac.compare_digest(web_marker, prefix+_digest(binding)):
+                    destination=path
+                    break
         if destination == '/maimi/web/':
             destination += '#maimi-workspace-return'
         response = RedirectResponse(service.config.public_origin + destination,

@@ -2,6 +2,7 @@ from dataclasses import replace
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
+from cryptography.fernet import Fernet
 
 from app import enterprise_connectors as connectors, builtin_skill_grants as grants
 from app.desktop_auth import TrustedActor
@@ -14,6 +15,10 @@ class ReadonlyConnectorAccess(unittest.IsolatedAsyncioTestCase):
         self.actor = TrustedActor('fixture-employee', 'fixture', 'fixture', (), 'fixture-session')
         self.service = connectors.ConnectorService.__new__(connectors.ConnectorService)
         self.service.store = AsyncMock()
+        self.service.cipher = Fernet(Fernet.generate_key())
+        self.fixture_key = 'synthetic-material-key'
+        self.service.store.ew_binding.return_value = self.service.seal(self.actor.user_no,
+            {'purpose':'ew-api-key','connector':'material-selection','key':self.fixture_key})
         self.body = connectors.InvokeRequest(connector='material-selection', action='categories', request_id=uuid4())
 
     def test_admin_registration_and_positive_grants(self):
@@ -34,7 +39,9 @@ class ReadonlyConnectorAccess(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([x['plugin_key'] for x in first['items']], ['web-search'])
             second = await self.service.catalog(self.actor)
         self.assertEqual([x['plugin_key'] for x in second['items']], ['web-search', 'enterprise-knowledge'])
-        self.assertEqual({t['name'] for t in second['items'][1]['tools']}, {'search_kb','list_repos'})
+        self.assertEqual({t['name'] for t in second['items'][1]['tools']},
+                         {'search_kb','list_repos','list_write_targets','prepare_basic_document',
+                          'prepare_insert_rows','prepare_blueprint'})
 
     async def test_denied_modes_and_revocation_without_upstream(self):
         with patch.object(connectors, 'granted_readonly_connectors', return_value=set()), patch.object(connectors.ew_readonly, 'invoke_ew', new_callable=AsyncMock) as upstream:
@@ -71,7 +78,7 @@ class ReadonlyConnectorAccess(unittest.IsolatedAsyncioTestCase):
             with patch.object(connectors, 'granted_readonly_connectors', return_value={'material-selection'}), patch.object(connectors.ew_readonly, 'invoke_ew', new_callable=AsyncMock, return_value={'rows':[]}) as upstream:
                 result = await self.service.invoke(self.actor,self.body,actor_validator=validator)
                 self.assertEqual(result,{'status':'completed','result':{'rows':[]}})
-                upstream.assert_awaited_once_with('material-selection','categories',{},trace_id='a'*32)
+                upstream.assert_awaited_once_with('material-selection','categories',{},trace_id='a'*32,personal_key=self.fixture_key)
                 validator.assert_awaited_once_with(self.actor)
                 with self.assertRaises(connectors.ConnectorFailure):
                     await self.service.invoke(self.actor,self.body.model_copy(update={'action':'create_bom'}))

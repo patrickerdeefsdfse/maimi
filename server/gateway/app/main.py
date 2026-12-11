@@ -33,8 +33,8 @@ from .execution_bridge import router as execution_bridge_router
 app = FastAPI(title="Megmeet AI Gateway", version="0.1.0")
 # Read-only monitoring is opt-in and has its own exact IAM read allowlist.
 from .observability.bootstrap import install as install_monitor
-monitor_runtime = install_monitor(app)
 app.add_middleware(PlatformAuthMiddleware)
+monitor_runtime = install_monitor(app)
 from .entry_compression import EntryCompression
 app.add_middleware(EntryCompression)
 from .path_check import PathCheck
@@ -88,6 +88,8 @@ async def stop_managed_retention():
     await asyncio.gather(*app.state.managed_tasks,return_exceptions=True)
     from .ew_readonly import close_ew_readonly
     await close_ew_readonly()
+    from .iam_oauth import close_shared_iam
+    await close_shared_iam()
     from .db_pool import shutdown
     await asyncio.to_thread(shutdown)
 

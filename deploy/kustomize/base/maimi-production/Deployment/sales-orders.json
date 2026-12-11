@@ -179,7 +179,7 @@
                 "value": "site-value"
               }
             ],
-            "image": "docker.io/library/maimi-secured-sales-orders@sha256:59d8aeec364f26fdfac865fe99eb10968aeea6681231e9ab065728a354e0339a",
+            "image": "docker.io/library/maimi-secured-sales-orders@sha256:696c9c05584fb22f92b3c3dbe1386e8d0649eb616458d9c7a3eb2625eefb7a78",
             "imagePullPolicy": "Never",
             "livenessProbe": {
               "exec": {
@@ -213,10 +213,12 @@
             "resources": {
               "limits": {
                 "cpu": "2",
+                "ephemeral-storage": "1536Mi",
                 "memory": "768Mi"
               },
               "requests": {
                 "cpu": "100m",
+                "ephemeral-storage": "128Mi",
                 "memory": "128Mi"
               }
             },
@@ -291,7 +293,9 @@
         ],
         "volumes": [
           {
-            "emptyDir": {},
+            "emptyDir": {
+              "sizeLimit": "256Mi"
+            },
             "name": "tmp"
           },
           {

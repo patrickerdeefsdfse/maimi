@@ -19,7 +19,7 @@ from . import db_pool
 from .shared_redis import METHODS, SharedStateUnavailable
 
 _probes=ThreadPoolExecutor(max_workers=16,thread_name_prefix="maimi-sentinel")
-_calls=ThreadPoolExecutor(max_workers=12,thread_name_prefix="maimi-redis")
+_calls=ThreadPoolExecutor(max_workers=5,thread_name_prefix="maimi-redis")
 _pending=threading.BoundedSemaphore(32)
 _id=re.compile(r'[a-f0-9]{40}')
 _table='platform.redis_security_watermark'
@@ -165,7 +165,9 @@ class SecureRedis:
         for client in [*self.sentinels,*self.nodes.values()]:client.close()
 
 class AsyncSecureRedis:
-    def __init__(self,client):self.client=client
+    def __init__(self,client):
+        self.client=client
+        self.pending=set()
 
     def __getattr__(self,name):
         if name not in METHODS:raise AttributeError(name)
@@ -181,8 +183,13 @@ class AsyncSecureRedis:
                 raise
             # The operation owns its slot through completion even if the HTTP
             # request is cancelled; the connection cannot be reused in flight.
-            return await asyncio.shield(asyncio.wrap_future(future))
+            wrapped = asyncio.wrap_future(future)
+            self.pending.add(wrapped)
+            wrapped.add_done_callback(self.pending.discard)
+            return await asyncio.shield(wrapped)
         return call
 
     async def aclose(self):
+        if self.pending:
+            await asyncio.gather(*tuple(self.pending),return_exceptions=True)
         await asyncio.to_thread(self.client.close)

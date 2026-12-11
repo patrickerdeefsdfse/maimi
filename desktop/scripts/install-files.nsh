@@ -12,7 +12,7 @@
     Goto MaimiWriteRetry
   MaimiInstallWith7zip:
     IntOp $R1 $R1 + 1
-    nsExec::Exec '"$PLUGINSDIR\maimi-7za.exe" x "$PLUGINSDIR\app-$packageArch.7z" "-o$OUTDIR" -y -bd -bso0 -bsp0'
+    nsExec::Exec '"$PLUGINSDIR\maimi-7za.exe" x "$PLUGINSDIR\app-$packageArch.7z" "-o$OUTDIR\." -y -bd -bso0 -bsp0'
     Pop $R2
     StrCmp $R2 "0" MaimiInstalledFiles
   MaimiWriteRetry:

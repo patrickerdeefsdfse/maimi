@@ -451,6 +451,10 @@
               {
                 "name": "MAIMI_DSH_BASELINE",
                 "value": "site-value"
+              },
+              {
+                "name": "MAIMI_EW_PORTAL_URL",
+                "value": "site-value"
               }
             ],
             "envFrom": [
@@ -460,7 +464,7 @@
                 }
               }
             ],
-            "image": "docker.io/library/maimi-secured-gateway@sha256:cd9d8717dcc58dbe34a5ae1b4cdc3fad7a27555abfec7c0420ed103569f1d02e",
+            "image": "docker.io/library/maimi-secured-gateway@sha256:14a950aeed152bcf401d96b48c2f749307c0bd7d88648963c7c9384a4cb19b31",
             "imagePullPolicy": "Never",
             "livenessProbe": {
               "failureThreshold": 6,
@@ -592,9 +596,9 @@
               },
               {
                 "mountPath": "/app/app/iam_oauth.py",
-                "name": "round6-gateway-site",
+                "name": "ew-review-site",
                 "readOnly": true,
-                "subPath": "site-0"
+                "subPath": "code-0"
               },
               {
                 "mountPath": "/app/app/maintenance_metrics.py",
@@ -628,9 +632,9 @@
               },
               {
                 "mountPath": "/app/app/personal_cloud_web.py",
-                "name": "round6-gateway-site",
+                "name": "system-review-site",
                 "readOnly": true,
-                "subPath": "site-1"
+                "subPath": "code-1"
               },
               {
                 "mountPath": "/app/app/personal_model_proxy.py",
@@ -640,9 +644,9 @@
               },
               {
                 "mountPath": "/app/app/plugin_admin.py",
-                "name": "ew-site-registry",
+                "name": "system-review-site",
                 "readOnly": true,
-                "subPath": "registry.py"
+                "subPath": "code-2"
               },
               {
                 "mountPath": "/app/app/project_platform.py",
@@ -978,6 +982,20 @@
               ],
               "optional": true,
               "secretName": "maimi-ew-kb-readonly"
+            }
+          },
+          {
+            "name": "system-review-site",
+            "secret": {
+              "defaultMode": 292,
+              "secretName": "maimi-system-code-85a8425e5f890dd4"
+            }
+          },
+          {
+            "name": "ew-review-site",
+            "secret": {
+              "defaultMode": 292,
+              "secretName": "maimi-system-code-1d3e3324d581275b"
             }
           }
         ]

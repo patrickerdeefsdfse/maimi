@@ -872,6 +872,8 @@ try {
   }catch(error){
    if(visionPreparation)pendingVision.delete(visionPreparation);
    if(dispatch)authority.finishDispatch(dispatchTask);
+   if(res.destroyed||res.writableEnded)return;
+   if(res.headersSent){res.destroy();return;}
    res.writeHead(envelope?.rpcId?200:409,{'Content-Type':'application/json','Cache-Control':'no-store'});
    res.end(JSON.stringify(envelope?.rpcId?{type:'server-response',rpcId:envelope.rpcId,result:{ok:false,error:{code:error.nativeCode||'session/agent-busy',message:error.message,details:error.reason?{reason:error.reason}:{}}}}:{detail:'personal_cloud_task_busy'}));
   }

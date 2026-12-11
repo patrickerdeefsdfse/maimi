@@ -55,7 +55,7 @@ class AdminViews(unittest.IsolatedAsyncioTestCase):
         for old, view in (('plugins','skills'), ('monitor','monitor')):
             result = await self.fetch(f'/maimi/{old}/?value=discard')
             self.assertEqual(result.status_code, 307)
-            self.assertEqual(result.headers['location'], '/maimi/admin/#' + view)
+            self.assertEqual(result.headers['location'], '/maimi/admin/?view=' + view)
 
     async def test_only_current_roles_get_their_tabs_and_log_streams(self):
         for skills, monitor in ((False,False), (True,False), (False,True), (True,True)):

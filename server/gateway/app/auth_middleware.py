@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 from typing import Any, Awaitable, Callable
 
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -13,6 +14,8 @@ from .desktop_auth import PUBLIC_PATHS as DESKTOP_PUBLIC_PATHS, BEARER_SCOPES, a
 
 
 _BROWSER_ENTRIES = {
+    "/v1/connectors/ew/credentials": "/v1/iam/login?return_to=%2Fv1%2Fconnectors%2Few%2Fcredentials",
+    "/v1/connectors/ew/reviews": "/v1/iam/login?return_to=%2Fv1%2Fconnectors%2Few%2Freviews",
     "/maimi/web": "/maimi/web/",
     "/maimi/web/chat": "/maimi/web/",
     "/maimi/web/chat/": "/maimi/web/",
@@ -25,6 +28,8 @@ _BROWSER_ENTRIES = {
 
 def login_required(request: Request, detail: str) -> Response:
     destination = _BROWSER_ENTRIES.get(request.url.path)
+    if re.fullmatch(r"/v1/connectors/ew/review/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", request.url.path):
+        destination = _BROWSER_ENTRIES["/v1/connectors/ew/reviews"]
     if (destination and request.method in {"GET", "HEAD"}
             and not request.headers.get("authorization")
             and request.headers.get("sec-fetch-mode", "navigate") == "navigate"

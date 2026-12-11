@@ -163,8 +163,9 @@ def create_app(settings=None, *, auth_key=None, provider=None, oracle=None, arch
         if action == "revise":
             return await asyncio.to_thread(service.revise,rid,arguments["revision"],arguments["changes"],arguments["reason"],human=role=="human")
         if action == "prepare" and role=="human":
-            preview=service.prepare_submission(rid, arguments["revision"])
-            preview["oracle_xml"]=service.export(rid, expected_revision=preview["revision"])["xml"]
+            preview=await asyncio.to_thread(service.prepare_submission,rid,arguments["revision"])
+            exported=await asyncio.to_thread(service.export,rid,expected_revision=preview["revision"])
+            preview["oracle_xml"]=exported["xml"]
             from .oracle import OracleGateway
             preview["oracle_target"]=OracleGateway(scoped).target_status()
             return preview
@@ -175,12 +176,12 @@ def create_app(settings=None, *, auth_key=None, provider=None, oracle=None, arch
         if action == "archive":
             return await archive.sync(rid)
         if action == "query":
-            record = store.get(rid)
+            record = await asyncio.to_thread(store.get,rid)
             if record.get("status") in {"submitting","submission_unknown","cancelled"}:
                 return await service.query_submission(rid)
             result = await archive.query(rid)
             if record.get("status") == "submitted":
-                result = {**service.confirmation_result(rid), **result}
+                result = {**await asyncio.to_thread(service.confirmation_result,rid), **result}
             return result
         raise ValueError("当前请求未获准执行此操作。")
 

@@ -59,26 +59,26 @@ test('installation success requires a confirmed handoff and a launch at that ver
   assert.equal(open('1.2.3-unverified'),undefined);
 });
 
-test('retry preserves ID; a version-only success never discards a pending event',async t=>{
+test('transient failure retains event; rejected outcome does not block the heartbeat or the next event',async t=>{
   const queue=openDesktopOutcomes(fixture(t),'1.1.0');
   queue.fatal('renderer',new Error('example'));
   const id=queue.peek().id, requests=[];
   let tick;
   const responses=[
-    {status:503},{status:422},{status:200,value:{status:'recorded'}},
+    {status:503},Object.assign(Error('schema rejected'),{status:422}),{status:200,value:{status:'recorded'}},
     {status:200,value:{status:'recorded',outcome_id:id}},{status:200,value:{status:'recorded'}}
   ];
   const client=startDesktopTelemetry({
     version:queue.version, outcomes:queue, getAuthorization:()=>({token:'sample',expiresAt:Date.now()+86400e3}),
     setTimer:(fn,delay)=>{if(delay!==5000)tick=fn;return{};},clearTimer:()=>{},
-    request:async(_url,{body})=>{requests.push(body);return responses.shift();}
+    request:async(_url,{body})=>{requests.push(body);const reply=responses.shift();if(reply instanceof Error)throw reply;return reply;}
   });
   try {
-    await tick();await tick();
+    await tick();
     assert.equal(queue.peek().id,id);
-    await tick();await tick();
+    await tick();await tick();await tick();
     assert.equal(queue.peek(),undefined);
-    assert.deepEqual(requests.map(r=>r.outcome?.id??null),[id,id,null,id,null]);
+    assert.deepEqual(requests.map(r=>r.outcome?.id??null),[id,id,null,null,null]);
     assert.deepEqual(requests.at(-1),{version:'1.1.0'});
   } finally { client.stop(); }
 });

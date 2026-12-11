@@ -7,6 +7,8 @@
   const passivePage = ['/maimi/', '/maimi/plugins/', '/maimi/monitor/'].includes(location.pathname);
   function expired() {
     if (dialog || (!confirmed && passivePage)) return;
+    clearTimeout(timer);
+    clearTimeout(trailing);
     window.dispatchEvent(new Event('maimi:web-session-ended'));
     dialog = document.createElement('dialog');
     dialog.setAttribute('aria-labelledby', 'maimi-idle-title');
@@ -17,8 +19,10 @@
     const button = document.createElement('button');
     button.type = 'button'; button.autofocus = true; button.textContent = '重新加载';
     button.onclick = () => {
-      const dest = ['/maimi/monitor/', '/maimi/plugins/', '/maimi/admin/'].includes(location.pathname)
+      let dest = ['/maimi/monitor/', '/maimi/plugins/', '/maimi/admin/'].includes(location.pathname)
         ? location.pathname : '/maimi/web/';
+      if (dest === '/maimi/admin/' && ['skills','logs','monitor','system'].includes(document.body.dataset.tab))
+        dest += '?view=' + document.body.dataset.tab;
       location.assign('/v1/iam/login?return_to=' + encodeURIComponent(dest));
     };
     dialog.style.cssText = 'position:fixed;inset:0;margin:auto;width:min(24rem,80vw);padding:1.6rem;color:#17352d;background:#fff;border:1px solid #cbdad5;border-radius:16px;box-shadow:0 12px 60px #092f3430;font:16px/1.6 system-ui';
@@ -30,6 +34,7 @@
   async function check() {
     if (dialog || inFlight) return;
     clearTimeout(timer);
+    clearTimeout(trailing);
     inFlight = true;
     const active = touched;
     if (active) lastSent = Date.now();

@@ -64,8 +64,11 @@ async def _rpc(action, arguments, *, source, employee="", conversation="", displ
                     body.extend(chunk)
                 if "id" not in message:
                     return None
-                payload = json.loads(body)
-                if payload.get("id")!=message["id"] or "result" not in payload:
+                try:
+                    payload = json.loads(body)
+                except (UnicodeDecodeError, ValueError):
+                    raise OrderCallFailed("订单 MCP 协议返回异常。") from None
+                if not isinstance(payload,dict) or payload.get("id")!=message["id"] or not isinstance(payload.get("result"),dict):
                     raise OrderCallFailed("订单 MCP 协议返回异常。")
                 return payload["result"]
         init = await send({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25",
@@ -81,7 +84,10 @@ async def _rpc(action, arguments, *, source, employee="", conversation="", displ
                              "params":{"name":"sales_order","arguments":{"action":action,"arguments":arguments}}})
         if result.get("isError"):
             # MCP may embed driver/model/validation errors. Never relay raw bodies.
-            candidate = result.get("content",[{}])[0].get("text","")
+            parts = result.get("content")
+            candidate = parts[0].get("text") if isinstance(parts,list) and parts and isinstance(parts[0],dict) else ""
+            if not isinstance(candidate,str):
+                candidate = ""
             known = ("当前会话中没有这份订单","字段或金额校验失败","确认凭据失效","必填字段或金额校验尚未通过",
                      "请由麦米注入","Oracle 写入未配置启用","Oracle 连接尚未配置","Oracle 多行 XML 合同尚未确认",
                      "同一业务单据已提交或正在核查","Oracle 结果待核查","归档结果待核查","销售订单 FastAPI 尚未配置平台认证","销售订单识别未返回有效订单行","销售订单识别未完成","销售订单上传接口返回 HTTP 401",
@@ -101,8 +107,11 @@ async def _rpc(action, arguments, *, source, employee="", conversation="", displ
         data = result.get("structuredContent")
         if data is None:
             parts = result.get("content")
-            if isinstance(parts,list) and len(parts)==1 and parts[0].get("type")=="text":
-                data = json.loads(parts[0]["text"])
+            if isinstance(parts,list) and len(parts)==1 and isinstance(parts[0],dict) and parts[0].get("type")=="text":
+                try:
+                    data = json.loads(parts[0].get("text"))
+                except (ValueError, TypeError):
+                    raise OrderCallFailed("订单 MCP 数据格式异常。") from None
         if not isinstance(data,dict):
             raise OrderCallFailed("订单 MCP 数据格式异常。")
         return data

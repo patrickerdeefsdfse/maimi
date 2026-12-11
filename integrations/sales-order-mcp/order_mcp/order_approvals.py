@@ -55,8 +55,8 @@ class OrderApprovals:
             raise ValueError("审核分页参数无效。")
         # Select only routing keys until Oracle has confirmed the reviewer.
         items = []
-        with self.store.connect() as db:
-            while len(items) <= self.page_size:
+        while len(items) <= self.page_size:
+            with self.store.connect() as db:
                 rows = db.execute("""SELECT id, json_extract(data,'$.oracle_result.order_number'),
                     json_extract(data,'$.order.business_entity'), json_extract(data,'$.booking_attempt.state'),
                     json_type(data,'$.approval_decision') FROM records WHERE id > ?
@@ -64,18 +64,18 @@ class OrderApprovals:
                     AND coalesce(json_extract(data,'$.approval_decision.oracle_status'),'')!='S'
                     AND coalesce(json_extract(data,'$.archive_status'),'awaiting_approval') IN ('awaiting_approval','awaiting_archive')
                     ORDER BY id LIMIT 64""", (after,)).fetchall()
-                if not rows:
-                    break
-                keys = [(str(number), entity) for _, number, entity, _, _ in rows if number is not None and entity]
-                assigned = self.assignments.for_employee(self.actor, keys) if keys else {}
-                for rid, number, entity, attempt, previous in rows:
-                    if assigned.get((str(number), entity)):
-                        state = attempt or ("legacy_unverified" if previous else "pending")
-                        items.append({"order_id": rid, "order_number": str(number), "business_entity": entity,
-                                      "booking_state":state, "message":review_message(state)})
-                after = rows[-1][0]
-                if len(rows) < 64:
-                    break
+            if not rows:
+                break
+            keys = [(str(number), entity) for _, number, entity, _, _ in rows if number is not None and entity]
+            assigned = self.assignments.for_employee(self.actor, keys) if keys else {}
+            for rid, number, entity, attempt, previous in rows:
+                if assigned.get((str(number), entity)):
+                    state = attempt or ("legacy_unverified" if previous else "pending")
+                    items.append({"order_id": rid, "order_number": str(number), "business_entity": entity,
+                                  "booking_state":state, "message":review_message(state)})
+            after = rows[-1][0]
+            if len(rows) < 64:
+                break
         page = items[:self.page_size]
         return {"configured": True, "items": page,
                 "next": page[-1]["order_id"] if len(items) > len(page) else ""}
@@ -87,12 +87,19 @@ class OrderApprovals:
         with self.store.connect() as db:
             row = db.execute("""SELECT json_extract(data,'$.oracle_result.order_number'),json_extract(data,'$.order.business_entity')
                 FROM records WHERE id=? AND json_extract(data,'$.kind')='order' AND json_extract(data,'$.status')='submitted'""",(rid,)).fetchone()
-            if not row:
-                raise ValueError(denied)
-            assignment = self.assignments.get(self.actor, str(row[0]), row[1])
-            if not assignment:
-                raise ValueError(denied)
-            record = json.loads(db.execute("SELECT data FROM records WHERE id=?", (rid,)).fetchone()[0])
+        if not row:
+            raise ValueError(denied)
+        assignment = self.assignments.get(self.actor, str(row[0]), row[1])
+        if not assignment:
+            raise ValueError(denied)
+        with self.store.connect() as db:
+            detail = db.execute("""SELECT data FROM records WHERE id=?
+                AND json_extract(data,'$.kind')='order' AND json_extract(data,'$.status')='submitted'
+                AND json_extract(data,'$.oracle_result.order_number')=?
+                AND json_extract(data,'$.order.business_entity')=?""", (rid, row[0], row[1])).fetchone()
+        if not detail:
+            raise ValueError(denied)
+        record = json.loads(detail[0])
         if record.get("archive_status") not in {"awaiting_approval","awaiting_archive"} or local_decision(record)["approved"]:
             raise ValueError(denied)
         return record, digest(assignment)
@@ -135,7 +142,8 @@ class OrderApprovals:
                                      "started_at":now(),"batch_number":batch, "assignment":assignment, "snapshot":snapshot}
         # Reserve the batch durably before touching ERP, including across concurrent clients and restarts.
         environment = getattr(self.assignments, "environment", "")
-        record = self.store.begin_unique("book:"+digest([environment,batch]), record, "oracle_booking_started")
+        claim_key = "book:"+digest([environment,batch])
+        record = self.store.begin_unique(claim_key, record, "oracle_booking_started")
         try:
             original = record["oracle_result"]
             reply = self.assignments.gateway.book_order(batch, str(original["order_number"]),
@@ -146,8 +154,10 @@ class OrderApprovals:
             status = None
         if status != "S":
             record["booking_attempt"]["state"] = {"E":"rejected", "BATCH_REQUIRES_CHECK":"batch_requires_check"}.get(status, "unknown")
-            saved = self.store.save(record, "oracle_booking_"+record["booking_attempt"]["state"],
-                                    {"actor":self.actor,"review_id":review_id,"batch_number":batch})
+            state = record["booking_attempt"]["state"]
+            saved = self.store.save(record, "oracle_booking_"+state,
+                                    {"actor":self.actor,"review_id":review_id,"batch_number":batch},
+                                    submission=(claim_key, state, {"batch_number":batch}))
             return self._receipt(saved)
         approved_at = now()
         record["booking_attempt"]["state"] = "succeeded"
@@ -156,7 +166,8 @@ class OrderApprovals:
                                        "oracle_status":"S","batch_number":batch}
         record["archive_status"] = "awaiting_archive"
         saved = self.store.save(record, "business_approved", {"actor":self.actor,"snapshot":snapshot,
-                                                              "review_id":review_id,"batch_number":batch,"oracle_status":"S"})
+                                                              "review_id":review_id,"batch_number":batch,"oracle_status":"S"},
+                                submission=(claim_key,"succeeded",{"batch_number":batch,"oracle_status":"S"}))
         return self._receipt(saved)
 
     @staticmethod

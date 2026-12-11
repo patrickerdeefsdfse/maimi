@@ -75,7 +75,7 @@ class Store:
             raise ValueError("记录不存在。")
         return json.loads(row[0])
 
-    def save(self, data, event, details=None):
+    def save(self, data, event, details=None, *, submission=None):
         old = data["revision"]
         updated = {**data, "revision": old + 1}
         with self.connect() as c:
@@ -85,6 +85,13 @@ class Store:
                 raise ValueError("记录已被另一操作修改，请重新获取后再操作。")
             c.execute("INSERT INTO audit(record_id,at,event,data) VALUES(?,?,?,?)",
                       (data["id"], now(), event, json.dumps(details or {}, ensure_ascii=False)))
+            if submission is not None:
+                key, state, receipt = submission
+                changed = c.execute("""UPDATE submissions SET state=?,data=?
+                    WHERE business_key=? AND record_id=? AND state='submitting'""",
+                    (state, json.dumps(receipt, ensure_ascii=False), key, data["id"])).rowcount
+                if changed != 1:
+                    raise ValueError("提交状态已变化，请重新查询回执。")
         return updated
 
     def claim(self, key, rid):

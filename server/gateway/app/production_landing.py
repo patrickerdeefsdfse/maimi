@@ -93,7 +93,7 @@ def download(request: Request):
         '<li><strong>终端与插件</strong><span>在本机工作区运行命令，按需启用桌面插件。</span></li></ul>'
         + action + '<a class="back" href="/maimi/web/">返回麦米对话</a>'
         + ('<p class="download-note">下载后可在安装包属性中查看产品版本，与公司发布记录核对。</p>' if info['url'] else '')
-        + '<p><a href="?view=guide">员工使用指南</a> · <a href="?view=check">环境自检</a></p>'
+        + '<p><a href="?view=guide">员工使用指南</a> · <a href="?view=check">环境自检</a> · <a href="/v1/connectors/ew/credentials">EW 个人密钥</a></p>'
         + '</main></body></html>')
     return HTMLResponse(body if request.method == 'GET' else '', headers={'Cache-Control':'no-store',
         'Content-Length':str(len(body.encode())), 'Referrer-Policy':'no-referrer',

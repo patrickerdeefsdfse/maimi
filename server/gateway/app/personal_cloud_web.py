@@ -442,7 +442,7 @@ async def chat(request:Request):
     # Install the standard upload adapter before native transport creation.
     html = html.replace('</head>', '<script src="' + _ACTIVE_WORKSPACE_URL + '"></script></head>', 1)
     # Validate the ordinary route before its image bridge can upload prompt parts.
-    return HTMLResponse(html,headers={**HEADERS,**{
+    return HTMLResponse(html,headers={**HEADERS,'Content-Security-Policy':"object-src 'none'; base-uri 'self'; frame-ancestors 'none'",**{
         key:value for key,value in upstream.headers.items() if key.lower()=='server-timing'}})
 
 @router.head('/maimi/web/upload.js', include_in_schema=False)

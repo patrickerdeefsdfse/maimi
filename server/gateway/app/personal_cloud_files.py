@@ -5,7 +5,9 @@ public file URLs, conversion service, or model task authorization are used.
 """
 import base64
 import binascii
+import io
 import json
+import time
 import hashlib
 import re
 import secrets
@@ -212,10 +214,13 @@ class NativeFileReader:
 
     async def chunks(self):
         offset = 0
+        last_checked = time.monotonic()
         try:
             while offset < self.info['bytes']:
-                await self.authorize()
-                await cloud.touch_host(self.request, self.actor, activity=self.activity)
+                if time.monotonic() - last_checked >= 5:
+                    await self.authorize()
+                    await cloud.touch_host(self.request, self.actor, activity=self.activity)
+                    last_checked = time.monotonic()
                 length = min(CHUNK_BYTES, self.info['bytes'] - offset)
                 value = await self.rpc('workspaceFiles/readBytes', {**self.args(), 'options': {'range': {'offset': offset, 'length': length}}})
                 self.check_info(value)
@@ -232,7 +237,8 @@ class NativeFileReader:
                     # Native readBytes reports its pre-read stat. Recheck after
                     # the final read as well, including a one-chunk file.
                     self.check_info(await self.rpc('workspaceFiles/stat', self.args()))
-                await self.authorize()
+                if offset == 0 or offset + length == self.info['bytes'] or time.monotonic() - last_checked >= 5:
+                    await self.authorize()
                 yield content
                 offset += length
         finally:
@@ -317,28 +323,32 @@ async def managed_download(request, reader):
     Merely previewing a workspace file does not enter or renew this lifecycle.
     """
     from .storage_api import human_download_response, invoke
-    data = bytearray()
+    data = io.BytesIO()
+    checksum = hashlib.sha256()
     try:
         if not reader.info['absolutePath'].startswith('/workspace/'):
             raise iam.IAMFailure(400, 'personal_cloud_managed_source_required')
         async for chunk in reader.chunks():
-            if len(data) + len(chunk) > MAX_FILE_BYTES:
+            if data.tell() + len(chunk) > MAX_FILE_BYTES:
                 raise iam.IAMFailure(413, 'personal_cloud_file_too_large')
-            data.extend(chunk)
+            data.write(chunk)
+            checksum.update(chunk)
         await reader.authorize()
         store, owner = managed_storage.default_store(), cloud.owner_key(reader.actor)
         fingerprint = hashlib.sha256(reader.upstream['route_token'].encode()).hexdigest()
         source = {'path': reader.info['absolutePath'], 'version': reader.info['version'], 'runtime': fingerprint}
         request_id = managed_storage.workspace_request_id(source['path'],source['version'],fingerprint)
         record = await invoke(store.reserve, owner, reader.session_id, request_id=request_id, kind='ordinary',
-            name=source['path'].rsplit('/', 1)[-1], media_type='application/octet-stream', size=len(data), sha256=hashlib.sha256(data).hexdigest())
-        await invoke(store.commit, owner, reader.session_id, record['file_id'], bytes(data))
+            name=source['path'].rsplit('/', 1)[-1], media_type='application/octet-stream', size=data.tell(), sha256=checksum.hexdigest())
+        await invoke(store.commit, owner, reader.session_id, record['file_id'], data.getvalue())
+        data.close()
         await invoke(store.record_source_copy, owner, reader.session_id, record['file_id'], path=source['path'],
                      version=source['version'], runtime_fingerprint=fingerprint)
         return await human_download_response(request, owner=owner, session=reader.session_id, file_id=record['file_id'], store=store)
     except managed_storage.StorageError as exc:
         raise iam.IAMFailure(exc.status, exc.code) from None
     finally:
+        data.close()
         await reader.close()
 
 

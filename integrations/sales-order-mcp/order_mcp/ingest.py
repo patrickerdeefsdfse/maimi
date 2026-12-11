@@ -3,6 +3,7 @@ import base64
 import hashlib
 import io
 import json
+import math
 import os
 from tempfile import NamedTemporaryFile
 import re
@@ -72,6 +73,20 @@ def image_url(im: Image.Image) -> str:
     im.save(out, "JPEG", quality=95)
     return "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode()
 
+def embedded_image(result, source, name, read):
+    try:
+        with Image.open(io.BytesIO(read())) as im:
+            data = image_url(im)
+    except (OSError, NotImplementedError):
+        # Pillow can identify an EMF/WMF thumbnail but have no decoder for it.
+        # Keep the remaining text and images, with an explicit review warning.
+        result.warnings.append(f"{source} 的内嵌图片 {name} 无法解码，请核对原件或另存 PDF。")
+        return
+    if len(result.images) >= 30:
+        raise ValueError("内嵌图片超过 30 张，请拆分文件。")
+    result.images.append((source, data))
+
+
 def prepare(path: Path, settings: Settings, sheets: list[str] | None = None) -> Prepared:
     suffix = path.suffix.lower()
     result = Prepared(text="")
@@ -91,12 +106,16 @@ def prepare(path: Path, settings: Settings, sheets: list[str] | None = None) -> 
                 result.sources.append(source)
                 result.text += f"\n[{source}]\n{page.extract_text() or ''}\n"
                 rendered = doc[index]
-                scale = min(3, 3072 / max(rendered.get_size()))
-                bitmap = rendered.render(scale=scale)
                 try:
-                    result.images.append((source, image_url(bitmap.to_pil())))
+                    size = rendered.get_size()
+                    if not all(math.isfinite(v) and v > 0 for v in size):
+                        raise ValueError(f"PDF 第 {index + 1} 页尺寸无效，请重新导出。")
+                    bitmap = rendered.render(scale=min(3, 3072 / max(size)))
+                    try:
+                        result.images.append((source, image_url(bitmap.to_pil())))
+                    finally:
+                        bitmap.close()
                 finally:
-                    bitmap.close()
                     rendered.close()
         finally:
             doc.close()
@@ -106,19 +125,24 @@ def prepare(path: Path, settings: Settings, sheets: list[str] | None = None) -> 
                 raise ValueError("Word 解压体积过大。")
             source = "document:body"
             result.sources.append(source)
-            root = ET.fromstring(z.read("word/document.xml"))
+            try:
+                root = ET.fromstring(z.read("word/document.xml"))
+            except (KeyError, ET.ParseError):
+                raise ValueError("Word 正文缺失或损坏，请重新导出 DOCX。") from None
             ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
-            result.text = "[document:body]\n" + "\n".join(" | ".join(n.text or "" for n in p.iter(ns + "t")) for p in root.iter(ns + "p"))
+            body = "\n".join(" | ".join(n.text or "" for n in p.iter(ns + "t")) for p in root.iter(ns + "p"))
+            result.text = "[document:body]\n" + body if body.strip() else ""
             for name in z.namelist():
                 if name.startswith("word/media/") and not name.endswith("/"):
-                    with Image.open(io.BytesIO(z.read(name))) as im:
-                        result.images.append((source, image_url(im)))
+                    embedded_image(result, source, name, lambda: z.read(name))
         result.warnings.append("Word 使用正文及内嵌图片提取；复杂浮动布局请另存 PDF 复核。")
     elif suffix in {".xlsx", ".xlsm"}:
         # Bound expanded bytes before parsing XML or embedded images.
         with zipfile.ZipFile(path) as z:
             if sum(i.file_size for i in z.infolist()) > 100 * 1024 * 1024:
                 raise ValueError("Excel 解压体积过大。")
+            if any(n.startswith("xl/media/") and Path(n).suffix.lower() in {".wmf", ".emf", ".svg"} for n in z.namelist()):
+                result.warnings.append("工作簿包含矢量图片，部分图形可能未参与识别，请核对原件或另存 PDF。")
         wb = load_workbook(path, data_only=True, read_only=False)
         formulas = load_workbook(path, data_only=False, read_only=True)
         try:
@@ -127,13 +151,17 @@ def prepare(path: Path, settings: Settings, sheets: list[str] | None = None) -> 
             selected = sheets or wb.sheetnames
             for name in selected:
                 ws = wb[name]
+                if not ws._cells and not ws._images:
+                    continue
                 if ws.max_row * ws.max_column > 100_000:
                     raise ValueError("工作表过大，请仅导出订单区域。")
                 cells = []
-                for row in ws:
-                    for cell in row:
+                # Random access on a read-only worksheet reparses its XML for
+                # every cell. Explicit bounds also handle stale sheet dimensions.
+                formula_rows = formulas[name].iter_rows(min_row=1, min_col=1, max_row=ws.max_row, max_col=ws.max_column)
+                for row, formula_row in zip(ws.iter_rows(min_row=1, min_col=1, max_row=ws.max_row, max_col=ws.max_column), formula_rows, strict=True):
+                    for cell, formula in zip(row, formula_row, strict=True):
                         value = cell.value
-                        formula = formulas[name][cell.coordinate]
                         if formula.data_type == "f" and value is None:
                             result.warnings.append(f"{name}!{cell.coordinate} 公式无缓存值，请用 Excel 重算并保存。")
                         if value is None:
@@ -156,8 +184,7 @@ def prepare(path: Path, settings: Settings, sheets: list[str] | None = None) -> 
                 result.sources.append(source)
                 result.text += f"\n[{source}]\n" + json.dumps(cells, ensure_ascii=False, default=str)
                 for idx, img in enumerate(ws._images):
-                    with Image.open(io.BytesIO(img._data())) as im:
-                        result.images.append((source, image_url(im)))
+                    embedded_image(result, source, str(idx + 1), img._data)
             if len(selected) > 1:
                 result.warnings.append("包含多个工作表；每个独立 PO 分别返回，严禁合并客户、旧模板或送货单。")
         finally:
@@ -176,5 +203,5 @@ def prepare(path: Path, settings: Settings, sheets: list[str] | None = None) -> 
     if len(result.text) > 160_000 or len(result.images) > 30:
         raise ValueError("内容超出单次识别限制，请拆分文件或指定工作表；不会截断。")
     if not result.text.strip() and not result.images:
-        raise ValueError("文件为空。")
+        raise ValueError("没有可识别的正文或图片，请检查原件或另存 PDF。")
     return result

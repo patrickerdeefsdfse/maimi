@@ -260,7 +260,7 @@ def install(app, environ=None):
 
     @router.api_route('/maimi/monitor/', methods=['GET','HEAD'], include_in_schema=False)
     async def admin_bookmark():
-        return RedirectResponse('/maimi/admin/#monitor', status_code=307, headers={'Cache-Control':'no-store'})
+        return RedirectResponse('/maimi/admin/?view=monitor', status_code=307, headers={'Cache-Control':'no-store'})
 
     @router.api_route('/maimi/monitor/assets/{name}', methods=['GET','HEAD'])
     async def asset(request: Request, name: str = 'index.html'):

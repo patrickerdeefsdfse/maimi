@@ -181,7 +181,8 @@ async def native_read(file_id: str, request: Request):
         return error(exc)
     finally:
         if lease:
-            await invoke(store.abandon_download, owner, session, lease['lease_id'])
+            with anyio.move_on_after(3,shield=True):
+                await invoke(store.abandon_download, owner, session, lease['lease_id'])
 
 
 @router.get(NATIVE_PREFIX + '/events')
