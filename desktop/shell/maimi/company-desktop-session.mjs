@@ -13,7 +13,7 @@ import {startDesktopTelemetry} from './desktop-telemetry.mjs';
 import {activeDesktopOutcomes} from './desktop-outcomes.mjs';
 import {createDistributionSync} from './distributed-sync.mjs';
 import nativeDigests from './trusted-native-digests.json' with {type:'json'};
-const DESKTOP_VERSION='0.15.18';
+const DESKTOP_VERSION='0.15.19';
 const require=createRequire(import.meta.url);
 const companyAuth=require('./company-auth/auth.cjs');
 const MARKER='maimi-native-desktop-isolated-candidate-state-v1';
@@ -44,6 +44,7 @@ export async function startCompanyNativeSession({auth,models,defaultModel,runtim
  onProfileReady?.(profileRoot);
  let active=true,stopping,readyResolve,readyReject,reportedReady=false;
  let nextControl=1;const controls=new Map();
+ const desktopSecret=crypto.randomBytes(32).toString('base64url');
  const session={owner,generation:1,token:auth.token,expiresAt:auth.expiresAt,models};
  let bridge,child,telemetry,distribution;
  try{
@@ -67,7 +68,7 @@ export async function startCompanyNativeSession({auth,models,defaultModel,runtim
  // Native startup output is consumed without forwarding user paths or diagnostics.
  child.stdout.resume();child.stderr.resume();
  const ready=new Promise((resolve,reject)=>{readyResolve=resolve;readyReject=reject;});
- const startupTimeout=setTimeout(()=>readyReject(Error('NATIVE_HOST_START_TIMEOUT')),90000);startupTimeout.unref();
+ const startupTimeout=setTimeout(()=>readyReject(Error('NATIVE_HOST_START_TIMEOUT')),180_000);startupTimeout.unref();
  let shutdownComplete=false;
  const stopped=new Promise(resolve=>child.once('exit',resolve));
  const stop=()=>stopping??=(async()=>{
@@ -92,7 +93,7 @@ export async function startCompanyNativeSession({auth,models,defaultModel,runtim
  child.on('error',()=>readyReject(Error('NATIVE_HOST_START_FAILED')));
  child.on('exit',()=>{clearTimeout(startupTimeout);if(!shutdownComplete){readyReject(Error('NATIVE_HOST_EXITED'));if(reportedReady&&!stopping)onFailure(Error('NATIVE_HOST_EXITED'));}void stop();});
  child.on('message',message=>{
-  if(message?.type==='bootstrap-ready')child.send({type:'maimi-native-start',home,profileRoot,runtimeRoot,primaryRuntime,packageManager,modelBase:bridge.origin+'/v1',models:models.map(companyModelDescription),modelId:models.find(x=>x.id===defaultModel)?.id ?? models[0].id,capability:bridge.capability});
+  if(message?.type==='bootstrap-ready')child.send({type:'maimi-native-start',desktopSecret,home,profileRoot,runtimeRoot,primaryRuntime,packageManager,modelBase:bridge.origin+'/v1',models:models.map(companyModelDescription),modelId:models.find(x=>x.id===defaultModel)?.id ?? models[0].id,capability:bridge.capability});
   if(message?.type==='fatal')readyReject(Error('NATIVE_HOST_START_FAILED'));
   if(message?.type==='shutdown-complete')shutdownComplete=true;
   if(Number.isSafeInteger(message?.requestId)&&controls.has(message.requestId)){
@@ -100,7 +101,7 @@ export async function startCompanyNativeSession({auth,models,defaultModel,runtim
    if(message.type!==request.type||message.error)request.reject(Error('NATIVE_TASK_STATE_UNAVAILABLE'));else request.resolve(message);
   }
   if(message?.type==='ready'){
-   try{const url=new URL(message.url);if(url.protocol!=='http:'||url.hostname!=='127.0.0.1'||!url.port||url.username||url.password)throw Error();clearTimeout(startupTimeout);reportedReady=true;readyResolve({url:message.url,injections:message.injections});}
+   try{const url=new URL(message.url);if(url.protocol!=='http:'||url.hostname!=='127.0.0.1'||!url.port||url.username||url.password||url.pathname!=='/'||url.search||url.hash)throw Error();clearTimeout(startupTimeout);reportedReady=true;readyResolve({url:message.url,desktopCookie:'dsh-desktop-session='+desktopSecret,injections:message.injections});}
    catch{readyReject(Error('NATIVE_READY_URL_INVALID'));}
   }
  });

@@ -77,7 +77,15 @@ def save_http(histogram, *, closing=False):
         cur.executemany('''INSERT INTO maimi_monitor.series(step,bucket,metric,scope,samples,total,low,high)
           VALUES(60,%s,%s,%s,1,%s,0,%s) ON CONFLICT(step,bucket,metric,scope)
           DO UPDATE SET total=greatest(maimi_monitor.series.total,excluded.total),
-                        high=greatest(maimi_monitor.series.high,excluded.high)''', values)
+                        high=greatest(maimi_monitor.series.high,excluded.high)
+          WHERE excluded.total>maimi_monitor.series.total OR excluded.high>maimi_monitor.series.high''', values)
+        # Mark the earliest affected minute in the same transaction. A flush
+        # racing maintenance either participates now or leaves the marker for
+        # the next pass, including sparse/late batches from the other gateway.
+        c.execute("""INSERT INTO maimi_monitor.state VALUES ('rollup_from',%s)
+            ON CONFLICT(name) DO UPDATE SET value=excluded.value
+            WHERE excluded.value < maimi_monitor.state.value""",
+            (min(bucket for bucket,_ in snapshots),))
     histogram.ack(snapshots)
 
 def save_sample(view,now=None):
@@ -92,23 +100,32 @@ def save_sample(view,now=None):
         c.execute("UPDATE maimi_monitor.state SET value=greatest(value,%s) WHERE name='last_sample'",(bucket,))
         c.execute("INSERT INTO maimi_monitor.state VALUES ('last_maintenance',0) ON CONFLICT DO NOTHING")
         last=c.execute("SELECT value FROM maimi_monitor.state WHERE name='last_maintenance'").fetchone()['value']
-        if now-last>=300:
-            maintenance(c,now)
+        if now-last>=300 or now<last:
+            maintenance(c,now,last)
             c.execute("UPDATE maimi_monitor.state SET value=%s WHERE name='last_maintenance'",(now,))
     return True
 
-def maintenance(c,now):
-    # Recompute retained fine intervals before deletion; UPSERT is idempotent,
-    # includes late observations, and never sums daily distinct counts into WAU.
+def maintenance(c,now,last=0):
+    dirty=c.execute("DELETE FROM maimi_monitor.state WHERE name='rollup_from' RETURNING value").fetchone()
+    start=min(last,dirty['value']) if dirty else last
+    # Reconcile once per Beijing day and after clock rollback. Otherwise
+    # close just the affected complete intervals, always hour before day.
+    if last>now or day(last)!=day(now):
+        start=0
     for source,target,offset in ((60,3600,0),(3600,DAY,28800)):
         boundary=(now+offset)//target*target-offset
+        lower=(start+offset)//target*target-offset
+        if lower>=boundary:
+            continue
         c.execute('''INSERT INTO maimi_monitor.series(step,bucket,metric,scope,samples,total,low,high)
           SELECT %s,((bucket+%s)/%s)*%s-%s,metric,scope,sum(samples),sum(total),min(low),max(high)
-          FROM maimi_monitor.series WHERE step=%s AND bucket<%s
+          FROM maimi_monitor.series WHERE step=%s AND bucket>=%s AND bucket<%s
           GROUP BY 2,metric,scope ON CONFLICT(step,bucket,metric,scope)
           DO UPDATE SET samples=excluded.samples,total=excluded.total,low=excluded.low,high=excluded.high
-          WHERE excluded.samples>=maimi_monitor.series.samples''',
-          (target,offset,target,target,offset,source,boundary))
+          WHERE excluded.samples>=maimi_monitor.series.samples AND
+            (excluded.samples,excluded.total,excluded.low,excluded.high) IS DISTINCT FROM
+            (maimi_monitor.series.samples,maimi_monitor.series.total,maimi_monitor.series.low,maimi_monitor.series.high)''',
+          (target,offset,target,target,offset,source,lower,boundary))
     # Keep exact user-day sets for 30 days, aggregate distinct totals for 180.
     started=c.execute("SELECT value FROM maimi_monitor.state WHERE name='started_at'").fetchone()['value']
     for d in range(max(day(started),day(now)-7*DAY),day(now)+1,DAY):

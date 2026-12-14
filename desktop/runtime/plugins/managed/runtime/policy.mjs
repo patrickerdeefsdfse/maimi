@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 /** Company policy is host configuration, never a browser preference. */
 export const CONTEXT_ROUTES = Object.freeze(['detail','fleet','skills','backfill','attachment','balance'].map(x=>'/api/dsh-context/'+x));
-export const VERSIONS = Object.freeze({dsh:'0.2.3-alpha.4',sidebar:'0.28.2',genui:'0.15.0',background:'0.4.3',browser:'0.4.1',im:'5.10.0'});
+export const VERSIONS = Object.freeze({dsh:'0.3.0-rc.1',sidebar:'0.28.2',genui:'0.15.0',background:'0.4.3',browser:'0.4.1',im:'5.10.0'});
 export const PLUGIN_MANAGER_BLOCKED_METHODS=Object.freeze(['setVersionExemption','setPluginEnabled','setBundleEnabled','installBundle','cancelInstall','removeBundle','inspect']);
 export function installPluginManagerFence(ctx) {
  ctx.inject(['pluginManager'],scope=>{

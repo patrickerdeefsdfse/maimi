@@ -1,4 +1,4 @@
-// Runs against the installed alpha.4 runtime and the code in the assembled worker.
+// Runs against the installed 0.3.0-rc.1 runtime and the code in the assembled worker.
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import path from 'node:path';
@@ -31,7 +31,7 @@ await new Promise(resolve => api.listen(0,'127.0.0.1',resolve));
 const endpoint = 'http://127.0.0.1:' + api.address().port;
 const ctx = new Context();
 try {
-  for (const plugin of [SkillRegistry,(await load('dsh-session-projection')).default,(await load('dsh-system-prompt')).default,(await load('dsh-tools')).default,await load('dsh-tool-registry-native')]) {
+  for (const plugin of [SkillRegistry,(await load('dsh-session-data-persisted')).default,(await load('dsh-session-projection')).default,(await load('dsh-system-prompt')).default,(await load('dsh-tools')).default,await load('dsh-tool-registry-native')]) {
     await ctx.plugin(plugin).await();
   }
   registerGuardedProvider(ctx.skills, control => createEnterpriseSkillProvider(ctx, control), {endpoint,token});

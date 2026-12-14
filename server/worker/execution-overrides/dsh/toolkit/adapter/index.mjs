@@ -4,7 +4,7 @@ import {captureToolScope,acquireToolTicket,releaseToolTicket} from '/opt/persona
 import { createMcpToolDefinition } from '@deepseek-ai/dsh-mcp-client';
 import {connectorFailure} from '../connector-failure.mjs';
 import {requestProjectTool} from './project-tool-request.mjs';
-// The pinned alpha.4 package ships the same unbundled loader it uses for
+// The pinned 0.3.0-rc.1 package ships the same unbundled loader it uses for
 // toolLoading=on-demand. Keep the existing in-process caller and task ticket.
 const {McpToolLoader} = await import(new URL('./types/tool-loading.js',
   import.meta.resolve('@deepseek-ai/dsh-mcp-client')).href);

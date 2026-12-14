@@ -28,7 +28,8 @@ export async function startNativeCompanyHost({ runtimeRoot, profileRoot, modelBa
     {id:'system-prompt',disabled:true},
     {insert:[{id:'maimi-system-prompt',name:new URL('./company-system-prompt.mjs',import.meta.url).href,config:{personaPrefix:''}}]},
     {id:'llm-deepseek',disabled:true},{id:'llm-deepseek-account',disabled:true},
-    {id:'ui-settings-account',disabled:true},{id:'account-controller',disabled:true},
+    {id:'ui-settings-account',disabled:true},
+    {id:'authentication-token',disabled:true},
     {id:'session-log-deepseek',config:{enabled:false,maxBytes:8*1024*1024}},
     {id:'session-telemetry-otel',config:{mode:'DISABLED'}},
     {id:'desktop-product-telemetry',disabled:true},{id:'product-analytics',disabled:true},
@@ -39,8 +40,8 @@ export async function startNativeCompanyHost({ runtimeRoot, profileRoot, modelBa
     {id:'agent-default-model',config:{provider:'maimi-company',model:modelId}},
     ...(managedPlugins?managedPluginProfile({surface:'desktop',runtimeRoot,pluginRoot:managedPluginRoot,workspaceRoot:profileRoot}):[]),
   ];
-  const optionalBundles=['experimental-plugin-market-bundle','client-ui-environment','experimental-voice-input-bundle','read-aloud-bundle','cua-bundle','session-auto-resume','office-frame-forwarding-bundle','experimental-terminal-bundle'].map(x=>'@deepseek-ai/dsh-'+x);
-  prepareDesktopProfile({profileRoot,bundles:['@deepseek-ai/dsh-base','@deepseek-ai/dsh-web-app'],optionalBundles,patch});
+  const optionalBundles=['experimental-plugin-market-bundle','experimental-voice-input-bundle','read-aloud-bundle','cua-bundle','session-auto-resume','office-frame-forwarding-bundle','experimental-terminal-bundle'].map(x=>'@deepseek-ai/dsh-'+x);
+  prepareDesktopProfile({profileRoot,bundles:['@deepseek-ai/dsh-base','@deepseek-ai/dsh-web-app'],optionalBundles,retiredOptionalBundles:['@deepseek-ai/dsh-client-ui-environment'],patch});
   const load=p=>import(pathToFileURL(path.join(runtimeRoot,'node_modules/@deepseek-ai',p)).href);
   if (primaryRuntime !== undefined) {
     if (!path.isAbsolute(primaryRuntime) || !fs.statSync(primaryRuntime).isDirectory()) throw Error('NATIVE_PRIMARY_RUNTIME_REQUIRED');

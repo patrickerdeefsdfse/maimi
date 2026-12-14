@@ -18,6 +18,7 @@ const priorCwd=process.cwd();
 let host;
 try{
   process.env.DSH_HOME=home;
+  process.env.MAIMI_LOCAL_MODEL_TOKEN=randomUUID();
   process.chdir(home);
   prepareDesktopProfile({profileRoot,bundles:['@deepseek-ai/dsh-base','@deepseek-ai/dsh-web-app'],patch:[]});
   // The native Models page stores personal routes in this dictionary.

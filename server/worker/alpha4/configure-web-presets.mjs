@@ -13,7 +13,7 @@ const fsPlugin=await import(pathToFileURL(installed.resolve('@deepseek-ai/dsh-to
 const webFile=installed.resolve('@deepseek-ai/dsh-web-app/package.json');
 const pkg=JSON.parse(await readFile(webFile,'utf8'));
 const files=pkg.dsh.bundle.patch.filter(relative=>relative.startsWith('./presets/'));
-assert.deepEqual(files.map(f=>path.basename(f)).sort(),['cordis.patch.yml','minimal.patch.yml','ptc.patch.yml','standard.patch.yml']);
+assert.deepEqual(files.map(f=>path.basename(f)).sort(),['chat.patch.yml','cordis.patch.yml','minimal.patch.yml','ptc.patch.yml','standard.patch.yml']);
 const parse=text=>yaml.parseDocument(text,{customTags:[{tag:'tag:yaml.org,2002:js',resolve:value=>value}]});
 const blocked=new Set(['@deepseek-ai/dsh-plugin-manager/tools','@deepseek-ai/dsh-plugin-market/tools',
   '@deepseek-ai/dsh-workflow-ptc','@deepseek-ai/dsh-tool-workflow','@deepseek-ai/dsh-tool-registry-ptc']);
@@ -29,6 +29,13 @@ for(const relative of files){
   assert.equal(doc.errors.length,0);
   const expected=doc.toJS();
   const nativeFileTools=expected[0].insert[0].config.plugins.filter(item=>item.name==='@deepseek-ai/dsh-tool-fs');
+  // The native Chat preset has web access but intentionally omits file tools.
+  if (expected[0].insert[0].config.id === 'chat') {
+    assert.equal(nativeFileTools.length,0);
+    assert.equal(configureWebToolCapabilities(yaml,doc),0);
+    assert.deepEqual(doc.toJS(),expected);
+    continue;
+  }
   assert.equal(nativeFileTools.length,1);
   nativeFileTools[0].config={...nativeFileTools[0].config,applyPatch:false};
   const preset=expected[0].insert[0];
@@ -52,7 +59,7 @@ for(const relative of files){
 
 const registryFile=installed.resolve('@deepseek-ai/dsh-agent-preset-registry/package.json');
 const registry=JSON.parse(await readFile(registryFile,'utf8'));
-assert.equal(registry.version,'0.2.3-alpha.4');
+assert.equal(registry.version,'0.3.0-rc.1');
 assert.equal(registry.main,'lib/index.js');
 assert.equal(registry.exports['.'].default,'./lib/index.js');
 registry.main='lib/maimi-web.js';

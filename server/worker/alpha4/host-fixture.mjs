@@ -131,10 +131,10 @@ try{
   assert.ok(created.sessionId);console.log('SESSION_CREATE_OK');
   if(process.env.TEST_WEB_PRESETS==='1'){
    const roster=await rpc('agentPresets/list',{});
-   assert.deepEqual(roster.presets.map(p=>p.id).sort(),['cordis','minimal','standard']);
+   assert.deepEqual(roster.presets.map(p=>p.id).sort(),['chat','cordis','minimal','standard']);
    await assert.rejects(rpc('session/create',{request:{agentPreset:'ptc'}}),/agent-preset\/not-found/);
    console.log('SUPPORTED_MODE_ROSTER_AND_API_OK');
-   for(const preset of ['standard','minimal','cordis']){
+   for(const preset of ['standard','minimal','cordis','chat']){
     activePreset=preset;
     const trial=await rpc('session/create',{request:{agentPreset:preset}});
     await rpc('session/prompt',{request:{sessionId:trial.sessionId,requestId:randomUUID(),mode:'queue',content:[{type:'text',text:'验收'}]}});
@@ -149,6 +149,10 @@ try{
      assert.ok(observed.names.length>0,preset+' model tools');
      assert.equal(observed.patchListed,false,preset+' sees incomplete patch tool');
      assert.ok(!observed.names.includes('plugin_manager'),preset+' sees cloud plugin manager');
+     if(preset==='chat'){
+      assert.ok(!['bash','read','edit','write','run_code'].some(name=>observed.names.includes(name)));
+      assert.ok(observed.names.includes('web_search')&&observed.names.includes('web_fetch'));
+     }
      if(preset==='standard'||preset==='cordis')assert.ok(observed.names.includes('edit')&&observed.names.includes('write'));
      assert.ok(!observed.names.includes('workflow')&&!observed.names.includes('run_code'));
     }
@@ -229,7 +233,11 @@ try{
   assert.ok(syntheticModelCalls>=2&&stored.events.slice(before).some(e=>JSON.stringify(e).includes('验收通过')));
   if(legacySelected){
    const checkStandard=key=>{const names=presetsObserved.get(key)?.names??[];
-    for(const n of ['read','write','edit','office_document'])assert.ok(names.includes(n),key+' '+n);
+    // The production adapter discovers enterprise skills on demand. The retired
+    // office_document tool is absent. Verify the complete Standard roster after restore.
+    assert.deepEqual([...names].sort(),[...presetsObserved.get('standard').names].sort());
+    for(const n of ['read','write','edit','mcp__maimi__load_tools'])assert.ok(names.includes(n),key+' '+n);
+    assert.ok(!names.includes('office_document'));
     assert.ok(!names.includes('run_code')&&!names.includes('workflow'));};
    checkStandard('restored-header');
    assert.equal(stored.metadata.header.agentPreset,'ptc');

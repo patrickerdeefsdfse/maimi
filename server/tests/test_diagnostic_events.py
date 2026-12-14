@@ -6,6 +6,26 @@ from app.observability import diagnostic_events as events, diagnostic_store as s
 from app.observability.alert_catalog import enrich_snapshot
 
 class DiagnosticProjectionTests(unittest.TestCase):
+    def test_connector_traces_have_service_filters_in_admin(self):
+        from pathlib import Path
+        from collections import deque
+        from app import request_trace
+        ui=(Path(events.__file__).resolve().parents[1]/'admin_assets'/'logs.html').read_text('utf8')
+        token=request_trace.current.set('a'*32)
+        try:
+            with patch.object(request_trace,'_recent',deque()), patch.object(request_trace,'_budget',{}):
+                for code in ('TRACE_EW_MATERIAL','TRACE_EW_KB'):
+                    request_trace.remember(code)
+                rows=request_trace.recent(0)
+        finally:
+            request_trace.current.reset(token)
+        self.assertEqual({r[1] for r in rows},{'material-selection','enterprise-knowledge'})
+        for _,source,*_ in rows:
+            self.assertIn(source,events.SOURCES)
+            self.assertIn(source,events.GATEWAY_SOURCES)
+            self.assertEqual(events.SECTIONS[source],'service')
+            self.assertIn(f'value="{source}"',ui)
+
     def test_new_skill_samples_count_tool_calls_separately_from_rpc_health(self):
         from collections import Counter
         with patch.object(events,'_recent',Counter()), patch.object(events.time,'time',return_value=125):

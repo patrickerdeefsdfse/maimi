@@ -14,7 +14,9 @@ def request(path, headers=(), method="GET"):
 class WorkspaceProgramRollover(unittest.IsolatedAsyncioTestCase):
     async def test_previous_and_current_immutable_programs_have_their_advertised_bytes(self):
         urls = (web._PRIOR_WORKSPACE_URL, web._V1_WORKSPACE_URL, web._SITE_V1_URL, web.WORKSPACE_URL, *web._R4_REPRESENTATIONS)
-        self.assertEqual(len(set(urls)), 7)
+        self.assertEqual(len(set(urls)), 9)
+        self.assertIn(web._LEGACY_WORKSPACE_URL, urls)
+        self.assertNotEqual(web._LEGACY_WORKSPACE_URL, web.WORKSPACE_URL)
         self.assertIn('/maimi/web/static/3c70724ee8b4a45007910e0df570e60d6e4a346192a77c8ae96aed317e0ccb98-workspace.js', urls)
         for url in urls:
             self.assertIn(url, web.PUBLIC_WEB_PATHS)

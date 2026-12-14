@@ -6,6 +6,7 @@ import {DesktopHostUncleanExitError, type DesktopHostReady, type DesktopQuitInsp
 
 type AuthorizedDrag = {path:string;size:number;sha256:string} | null;
 interface CompanySession extends DesktopHostReady {
+ readonly desktopCookie:string
  resolveDragResource(address:string,signal?:AbortSignal):Promise<AuthorizedDrag>
  stop():Promise<boolean>
  selfCheck():Promise<string>
@@ -28,7 +29,7 @@ export class CompanyNativeDesktopHost {
  private active:CompanySession|undefined
  private readonly abort=new AbortController()
  constructor(private readonly runtimeRoot:string,private readonly onFailure:(error:Error)=>void,private readonly confirmBrowser:(code:string,signal:AbortSignal)=>Promise<boolean>,private readonly primaryRuntime?:string,private readonly packageManager?:{pnpm:string;nodeBin:string},private readonly onProfileReady?:(profile:string)=>void){}
- async start():Promise<DesktopHostReady>{
+ async start():Promise<DesktopHostReady & {readonly desktopCookie:string}>{
   const entry=pathToFileURL(join(app.getAppPath(),'maimi','company-desktop-session.mjs')).href
   const adapter=await import(entry) as CompanyAdapter
   this.operation??=adapter.signInAndStartCompanyNativeSession({
@@ -43,7 +44,7 @@ export class CompanyNativeDesktopHost {
   })
   this.active=await this.operation
   this.abort.signal.throwIfAborted()
-  return {url:this.active.url,injections:this.active.injections}
+  return {url:this.active.url,desktopCookie:this.active.desktopCookie,injections:this.active.injections}
  }
  static async selfCheck(host?:CompanyNativeDesktopHost):Promise<string>{
   if(host?.active)return host.active.selfCheck()

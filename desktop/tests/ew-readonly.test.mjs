@@ -62,7 +62,7 @@ test('installed DSH runtime discovers only granted slash commands, isolates agen
   const previous=process.env.MAIMI_LOCAL_MODEL_TOKEN;
   process.env.MAIMI_LOCAL_MODEL_TOKEN=bridge.capability;
   try{
-    for (const plugin of [SkillRegistry,(await load('dsh-session-projection')).default,(await load('dsh-system-prompt')).default,(await load('dsh-tools')).default,await load('dsh-tool-registry-native')]) await ctx.plugin(plugin).await();
+    for (const plugin of [SkillRegistry,(await load('dsh-session-data-persisted')).default,(await load('dsh-session-projection')).default,(await load('dsh-system-prompt')).default,(await load('dsh-tools')).default,await load('dsh-tool-registry-native')]) await ctx.plugin(plugin).await();
     await installEwTools(ctx,root,bridge.origin+'/v1');
     assert.deepEqual((await ctx.skills.list()).map(x=>x.name).sort(),[...keys].sort());
     assert.ok((await ctx.skills.get(keys[0])).content.includes('search_datasheets'));

@@ -1,7 +1,7 @@
 <main><div class="heading"><h1>日志与告警</h1><span class="pill" id="notification" hidden></span></div>
 <section class="admin-sheet"><form id="log-form" class="log-tools">
 <label>记录类型<select id="log-type"><option value="alerts">告警台账</option><option value="events">运行日志</option><option value="audit">管理审计</option></select></label>
-<label data-filter="events">来源<select id="source"><option value="all">全部来源</option><option>gateway</option><option>personal-cloud-manager</option><option>execution-manager</option><option>sales-orders</option><option>postgres</option><option>backup</option><option>monitor</option></select></label>
+<label data-filter="events">来源<select id="source"><option value="all">全部来源</option><option>gateway</option><option>personal-cloud-manager</option><option>execution-manager</option><option>sales-orders</option><option value="material-selection">物料选型</option><option value="enterprise-knowledge">企业知识库</option><option>postgres</option><option>backup</option><option>monitor</option></select></label>
 <label data-filter="alerts events">级别<select id="level"><option value="all">全部级别</option><option>ERROR</option><option>WARN</option><option>INFO</option></select></label>
 <label data-filter="alerts events">时间<select id="hours"><option value="24">近 24 小时</option><option value="168">近 7 天</option><option value="720">近 30 天</option></select></label>
 <label data-filter="alerts">状态<select id="alert-status"><option value="all">全部状态</option><option value="open">待确认</option><option value="acknowledged">已确认</option><option value="resolved">已恢复</option></select></label>

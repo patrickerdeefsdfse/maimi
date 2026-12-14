@@ -1,7 +1,7 @@
 """Shared, metadata-only log/incident ledger for the two gateway replicas."""
 import re
 import time
-from .diagnostic_events import MESSAGES, SOURCES, SECTIONS, pending
+from .diagnostic_events import MESSAGES, SOURCES, SECTIONS, GATEWAY_SOURCES, pending
 from .. import request_trace
 from .history_store import connect, owner_key
 from .alert_catalog import ALERT_TITLES, GUIDES
@@ -88,7 +88,8 @@ def collect(view, now=None):
     with connect() as c:
         add_events(c,pending(now))
         add_events(c,request_trace.recent(now))
-        for source in ('gateway','sales-orders'):
+        # Coverage measures collection of gateway events, not upstream health.
+        for source in GATEWAY_SOURCES:
             marker(c,source,now)
         if not c.execute('SELECT pg_try_advisory_xact_lock(1010626) AS held').fetchone()['held']:
             return

@@ -399,7 +399,12 @@ async def client_presence(request:Request):
         presence_id = ('visible:' if value['foreground'] else 'hidden:') + presence_id
     await touch_host(request,actor,activity=False,presence_id=presence_id,present=present)
     busy=None
-    if value['present']:
+    # A send checks only lease and reachability. Its caller does not consume
+    # the UI busy flag; polling it would lock this workspace a second time
+    # and make every message wait on a worker control request.
+    send_probe = (value.get('foreground') is True and not request.headers.get('authorization')
+                  and request.headers.get('x-maimi-presence') == 'before-send')
+    if present and not send_probe:
         try:
             activity=await manager('GET','/v1/hosts/'+owner_key(actor)+'/activity')
             if type(activity.get('busy')) is bool:busy=activity['busy']
@@ -571,6 +576,17 @@ def native_path(path):
     return '/'+path
 
 
+# DSH's document and install manifest use root-relative icons after the
+# authenticated chat shell sets its base URL. Keep the same ownership checks.
+@router.api_route('/favicon-dark.svg', methods=['GET', 'HEAD'], include_in_schema=False)
+@router.api_route('/apple-touch-icon.png', methods=['GET', 'HEAD'], include_in_schema=False)
+@router.api_route('/icon-192.png', methods=['GET', 'HEAD'], include_in_schema=False)
+@router.api_route('/icon-512.png', methods=['GET', 'HEAD'], include_in_schema=False)
+@router.api_route('/icon-maskable-512.png', methods=['GET', 'HEAD'], include_in_schema=False)
+async def native_install_icon(request: Request):
+    return await native_http(request, request.scope['path'].removeprefix('/'))
+
+
 @router.api_route(PREFIX+'/native/{path:path}',methods=['GET','POST','PUT','PATCH','DELETE','HEAD'])
 async def native_http(request:Request,path:str):
     plugins=plugin_plan(request.method,'/'+path,request.url.query,request.headers)
@@ -644,8 +660,7 @@ async def forward_native_http(request, path, plugins, timing, actor, upstream, c
         # Body and endpoint must agree before interpreting a native identity.
         envelope=None
         if upload is None and request.method=='POST' and path.startswith('/api/') and request.headers.get('content-type','').split(';',1)[0].strip().lower()=='application/json':
-            try:envelope=json.loads(body)
-            except (ValueError,TypeError):pass
+            envelope=submitted
         if isinstance(envelope,dict) and envelope.get('type')=='client-request' and envelope.get('method')==path[5:]:
             native_payload=envelope.get('payload')
             native_args=native_payload.get('args') if isinstance(native_payload,dict) else None
@@ -701,7 +716,7 @@ async def forward_native_http(request, path, plugins, timing, actor, upstream, c
     headers['X-Megmeet-Client-Lease']=client_lease
     if upload_observation is not None:
         protocol,category,result=upload_observation
-        web_upload.observe_upload(protocol,bool(request.query_params.get('filename')),bool(request.query_params.get('size')),category,result)
+        web_upload.observe_upload(protocol,bool(request.query_params.get('name') or request.query_params.get('filename')),bool(request.query_params.get('size')),category,result)
         if upload_error is not None:raise IAMFailure(upload_error.status,upload_error.code)
     from .project_platform import HUMAN_PATHS, issue_human_proof
     if path in HUMAN_PATHS:

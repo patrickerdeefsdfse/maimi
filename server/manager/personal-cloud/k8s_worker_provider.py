@@ -125,7 +125,7 @@ class ImageAdmission:
     files_image: str = ""
 
     def __post_init__(self):
-        require(self.runtime in ("0.2.1-rc.3", "0.2.1-rc.5", "0.2.2-rc.1", "0.2.2-rc.2", "0.2.2-rc.3", "0.2.2-rc.5", "0.2.3-alpha.4"), "RUNTIME_ADMISSION_REFUSED")
+        require(self.runtime in ("0.2.1-rc.3", "0.2.1-rc.5", "0.2.2-rc.1", "0.2.2-rc.2", "0.2.2-rc.3", "0.2.2-rc.5", "0.2.3-alpha.4", "0.3.0-rc.1"), "RUNTIME_ADMISSION_REFUSED")
         require(all(isinstance(v, str) and re.fullmatch(IMAGE_PATTERN, v) for v in
                     (self.worker_image, self.card_image)), "IMAGE_ADMISSION_REFUSED")
         require(isinstance(self.release_sha256, str) and re.fullmatch(r"[0-9a-f]{64}", self.release_sha256), "IMAGE_ADMISSION_REFUSED")
@@ -190,7 +190,7 @@ class Config:
             require(self.pool_role=='chat' and self.workspace_state_backend=='postgres' and self.shared_files_backend=='nfs' and bool(self.shared_files_prefix) and self.execution_pool is not None,'RELOCATABLE_STATE_SCOPE_REFUSED')
             require(self.state_storage_class=='maimi-prod-local-state-retain' and re.fullmatch(r'/data/[a-zA-Z0-9_/-]{1,200}',self.local_state_root) and '..' not in self.local_state_root,'LOCAL_STATE_ROOT_REQUIRED')
         require(self.workspace_state_backend in ('','postgres'),'WORKSPACE_STATE_BACKEND_INVALID')
-        require(not self.workspace_state_backend or (self.pool_role=='chat' and self.image_admission.runtime in ('0.2.1-rc.5','0.2.2-rc.1','0.2.2-rc.2','0.2.2-rc.3','0.2.2-rc.5','0.2.3-alpha.4')),'WORKSPACE_STATE_BACKEND_SCOPE_REFUSED')
+        require(not self.workspace_state_backend or (self.pool_role=='chat' and self.image_admission.runtime in ('0.2.1-rc.5','0.2.2-rc.1','0.2.2-rc.2','0.2.2-rc.3','0.2.2-rc.5','0.2.3-alpha.4','0.3.0-rc.1')),'WORKSPACE_STATE_BACKEND_SCOPE_REFUSED')
         require(self.shared_files_backend in ('nfs','single-node-local-test'),'SHARED_BACKEND_INVALID')
         local_test = self.shared_files_backend == 'single-node-local-test'
         if local_test:

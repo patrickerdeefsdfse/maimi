@@ -1,0 +1,26 @@
+{
+  "release": "0.3.0-rc.1",
+  "tagCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
+  "binaryCommit": "644b8bfaad077cfdef8e12e9a99185faddc444bc",
+  "officialInstaller": {
+    "url": "https://download.deepseek.com/dsh-desk/bin/win-x64/develop/deepseek-harness-0.3.0-rc.1-win-x64.exe",
+    "sha512": "LwmKd16H0UgMJM4JXpWaznxsf+oIJPBtmFItc1qEG/eA2aEzt5MjSfkFXNEeM4cwn2Y8OJx3Kd5BEDgAOQiEkg==",
+    "sha256": "d09cd20d49f632cf8b786b9635531209892cf192b6aab9f02bfc2f3e3acf76d5",
+    "bytes": 311475512
+  },
+  "previousInstaller": {
+    "version": "0.15.18",
+    "sha256": "6560a9685ede89b48d56f39598ad20a0c7bf7abcec28ea5642bf933250de1ae7"
+  },
+  "primaryRuntimeDigest": "f26c091257a7f4d68fc4a2584d7dac9f93a959b75bb95b210767628b7ba82060",
+  "removedOptionalModules": [
+    "resources/app/dsh/node_modules/@liustack/modlens/node_modules/undici"
+  ],
+  "releaseMetadata": {
+    "hostProtocolVersion": 5,
+    "nodeVersion": "24.22.3",
+    "pnpmVersion": "11.28.5",
+    "runtimeManifestSha256": "b5fc41de0022957d8349328f9edbe38e7b6d1bfef3b3e29498eaa9934667bbbb",
+    "hostManifestSha256": "e2d088845aeea24f0c9534a3363df6ef2b579d1a078c5b207e7ab7941d08e236"
+  }
+}

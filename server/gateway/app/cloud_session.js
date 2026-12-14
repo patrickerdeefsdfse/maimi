@@ -53,7 +53,7 @@
       return true;
     }
     function active() {return !disposed&&!paused&&!terminal();}
-    async function request(path, body, keepalive=false) {
+    async function request(path, body, keepalive=false, sendProbe=false) {
       if(path===options.presenceURL)body={...body,foreground:body.present===true&&foreground()};
       const controller = new AbortController();
       let timeout;
@@ -61,6 +61,7 @@
       try {return await Promise.race([expired,(async()=>{
         const headers = {'Content-Type':'application/json'};
         if (path === options.presenceURL && body.present && body.foreground) {
+          if (sendProbe) headers['X-Maimi-Presence'] = 'before-send';
           const elapsed = target.__MAIMI_TAKE_EDITOR_MS__?.();
           if (Number.isInteger(elapsed)) headers['X-Maimi-Editor-Ms'] = String(elapsed);
           else {
@@ -204,7 +205,7 @@
       if(!active()||!foreground()||options.online?.()===false)return false;
       if(pending){const ok=await pending;if(ok||state.status!=='idle_released')return ok;return recover('user_activity');}
       const sample=generation;
-      const probe=await request(options.presenceURL,{client_id:options.clientId,present:true});
+      const probe=await request(options.presenceURL,{client_id:options.clientId,present:true},false,true);
       if(!active()||!foreground()||auth(probe.status))return false;
       if(sample!==generation)return pending||sendReady();
       const released=probe.status===409&&probe.value?.detail==='personal_cloud_open_required';

@@ -294,15 +294,22 @@ BRIDGE_ASSETS[_PRIOR_WORKSPACE_URL] = (_PRIOR_WORKSPACE_PROGRAM, _PRIOR_WORKSPAC
 _previous_timing = json.loads(_gzip.decompress(Path(__file__).with_name('web_timing_r4.json.gz').read_bytes()))
 _previous_programs = {**BRIDGE_PROGRAMS, 'session':_session_prefix + _previous_timing['session']}
 _previous_workspace = "\n;\n".join([*(_previous_programs[k] for k in ("upload","session","image","files")), _previous_timing['editor']])
+# During a two-stage rollout, serve the previous session and workspace
+# by their original immutable URLs until both nodes can serve the new URLs.
+_legacy_session = _session_prefix + Path(__file__).with_name('cloud_session_legacy.js').read_text(encoding='utf8')
+_legacy_programs = {**BRIDGE_PROGRAMS, 'session': _legacy_session}
+_legacy_workspace = "\n;\n".join([*(_legacy_programs[k] for k in ("upload","session","image","files")),
+                                Path(__file__).with_name('browser_editor_timing.js').read_text(encoding='utf8')])
 _R4_REPRESENTATIONS = {}
-for _kind, _text in (('workspace', _previous_workspace), ('session', _previous_programs['session']), ('session', BRIDGE_PROGRAMS['session'])):
+for _kind, _text in (('workspace', _previous_workspace), ('session', _previous_programs['session']),
+                     ('workspace', _legacy_workspace), ('session', _legacy_session), ('session', BRIDGE_PROGRAMS['session'])):
     _raw = _text.encode()
     _hash = hashlib.sha256(_raw).hexdigest()
     _url = f'/maimi/web/static/{_hash}-{_kind}.js'
     _R4_REPRESENTATIONS[_url] = (_raw, _gzip.compress(_raw, mtime=0), _hash)
     BRIDGE_ASSETS[_url] = (_text, _hash)
-_ACTIVE_WORKSPACE_URL = (next(url for url in _R4_REPRESENTATIONS if url.endswith('-workspace.js'))
-                         if os.getenv('MAIMI_WEB_USE_PRIOR_PROGRAM') == '1' else WORKSPACE_URL)
+_LEGACY_WORKSPACE_URL = '/maimi/web/static/' + hashlib.sha256(_legacy_workspace.encode()).hexdigest() + '-workspace.js'
+_ACTIVE_WORKSPACE_URL = _LEGACY_WORKSPACE_URL if os.getenv('MAIMI_WEB_USE_PRIOR_PROGRAM') == '1' else WORKSPACE_URL
 
 
 _PRIOR_WORKSPACE_BYTES = _PRIOR_WORKSPACE_PROGRAM.encode()

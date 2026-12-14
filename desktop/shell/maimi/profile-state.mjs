@@ -25,7 +25,7 @@ function writeOwned(file,text) {
 }
 /** Company defaults are a bundle below the user's patch, so setting changes
  * survive restarts. Only this named, marked bundle is regenerated. */
-export function prepareDesktopProfile({profileRoot,bundles,optionalBundles=[],patch}) {
+export function prepareDesktopProfile({profileRoot,bundles,optionalBundles=[],retiredOptionalBundles=[],patch}) {
   if (!path.isAbsolute(profileRoot)||!Array.isArray(bundles)||!Array.isArray(patch)||
       !bundles.every(x=>typeof x==='string'&&x.length>0)) throw Error('PROFILE_ARGUMENTS');
   directory(profileRoot);
@@ -72,14 +72,19 @@ export function prepareDesktopProfile({profileRoot,bundles,optionalBundles=[],pa
     if (!Array.isArray(current)||!current.every(x=>typeof x==='string')) throw Error('PROFILE_MANIFEST_INVALID');
     const missing=required.filter(x=>!current.includes(x));
     const seeded=Array.isArray(pkg.maimiOptionalDefaults)?pkg.maimiOptionalDefaults:[];
+    // The RC no longer ships the old directory picker. Only retire a
+    // previously seeded default. A direct user dependency stays user-owned.
+    const retired=new Set(retiredOptionalBundles.filter(x=>seeded.includes(x)
+      && !pkg.dependencies?.[x] && !pkg.devDependencies?.[x] && !pkg.optionalDependencies?.[x]
+      && !optionalBundles.includes(x) && !required.includes(x)));
     const firstSeen=optionalBundles.filter(x=>!seeded.includes(x));
     const dependency=pkg.dependencies?.[DEFAULTS];
     if(dependency!==undefined&&dependency!==DEFAULTS_DEPENDENCY&&dependency!=='file:.maimi-managed/defaults') throw Error('DEFAULTS_DEPENDENCY_CONFLICT');
-    if (missing.length || firstSeen.length || dependency!==DEFAULTS_DEPENDENCY) {
-      pkg.dsh.profile.bundles=[...current,...missing];
+    if (missing.length || retired.size || firstSeen.length || dependency!==DEFAULTS_DEPENDENCY) {
+      pkg.dsh.profile.bundles=[...current.filter(x=>!retired.has(x)),...missing];
       const index=pkg.dsh.profile.bundles.indexOf(DEFAULTS);
       pkg.dsh.profile.bundles.splice(index,0,...firstSeen.filter(x=>!current.includes(x)));
-      pkg.maimiOptionalDefaults=[...seeded,...firstSeen];
+      pkg.maimiOptionalDefaults=[...seeded.filter(x=>!retired.has(x)),...firstSeen];
       pkg.dependencies={...pkg.dependencies,[DEFAULTS]:DEFAULTS_DEPENDENCY};
       writeOwned(manifest,JSON.stringify(pkg,null,2)+'\n');
     }

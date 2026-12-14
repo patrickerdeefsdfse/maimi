@@ -38,7 +38,8 @@ def refresh(stage, previous, pins):
     root=Path("resources/app/dsh/node_modules")
     for name,entry in security['npmOverrides'].items():
         dest=stage/root/name/"package.json"
-        if json.loads(dest.read_bytes())['version']!=entry['version']:subst(root/name)
+        if not dest.is_file() or json.loads(dest.read_bytes())['version']!=entry['version']:
+            subst(root/name)
     for relative,version in security['undiciByInstallPath'].items():
         dest=stage/relative/"package.json"
         if dest.exists() and json.loads(dest.read_bytes())['version']!=version:subst(Path(relative))

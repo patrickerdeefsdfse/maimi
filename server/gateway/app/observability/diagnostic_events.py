@@ -24,8 +24,9 @@ MESSAGES = {
     'ALERT_ACKNOWLEDGED': '管理员已确认告警',
     'ALERT_RESOLVED': '告警恢复',
 }
-SOURCES = ('gateway','personal-cloud-manager','execution-manager','sales-orders','postgres','backup','monitor')
-SECTIONS = {'gateway':'service','personal-cloud-manager':'service','execution-manager':'service','sales-orders':'service',
+GATEWAY_SOURCES = ('gateway','sales-orders','material-selection','enterprise-knowledge')
+SOURCES = ('gateway','personal-cloud-manager','execution-manager',*GATEWAY_SOURCES[1:],'postgres','backup','monitor')
+SECTIONS = {**dict.fromkeys(GATEWAY_SOURCES,'service'),'personal-cloud-manager':'service','execution-manager':'service',
             'postgres':'database','backup':'backup','monitor':'alert'}
 _lock = threading.Lock()
 _recent = Counter()

@@ -7,6 +7,33 @@ const vm = require('node:vm');
 const filename = path.join(__dirname, '../gateway/app/cloud_session.js');
 const source = fs.readFileSync(filename, 'utf8').split('(function installWebSession(){')[0];
 
+test('foreground sends share only a live lease probe and still handle rejection', async () => {
+  const context = { AbortController, Event };
+  vm.runInNewContext(source, context);
+  const flags = [];
+  let status = 200;
+  const recovery = context.__MEGMEET_CREATE_CLOUD_RECOVERY__({
+    setTimeout: () => 1, clearTimeout() {}, foreground: () => true, presenceURL: '/presence',
+    async request(url, init) {
+      assert.equal(url, '/presence');
+      flags.push(init.headers['X-Maimi-Presence']);
+      return Response.json({}, {status});
+    },
+  });
+  recovery.attachNative({getState: () => 'connected', subscribe: () => () => {}});
+  try {
+    assert.deepEqual(await Promise.all([recovery.beforeSend(),recovery.beforeSend()]),[true,true]);
+    assert.deepEqual(flags,['before-send']);
+    recovery.visibility();
+    assert.deepEqual(flags,['before-send',undefined]);
+    status = 403;
+    assert.equal(await recovery.beforeSend(), false);
+    assert.equal(recovery.getSnapshot().status, 'blocked');
+  } finally {
+    recovery.dispose();
+  }
+});
+
 test('concurrent sends share one recovery after reload with an exhausted retry budget', async () => {
   const context = { AbortController, Event };
   vm.runInNewContext(source, context);

@@ -1,3 +1,5 @@
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
 // Native desktop private IPC entry. Company credentials never enter this process.
 import {startNativeCompanyHost} from './native-company-host.mjs';
 import {installDesktopQuitInspection} from './upstream-native/quit-inspection.ts';
@@ -28,15 +30,16 @@ process.once('message',async message=>{
   quitInspection=installDesktopQuitInspection(ctx);
   updateTasks=installDesktopUpdateTaskControl(ctx);
   const baseUrl=ctx.webServer.protocol+'//127.0.0.1:'+ctx.webServer.port+'/';
-  const entries=[];
-  ctx.emit(ctx.webServer,'webserver/entry-url',baseUrl,entries);
-  const entry=entries.find(item=>{
-    if(item.label!=='dsh web'||item.open!==true)return false;
-    const url=new URL(item.url);
-    return url.origin===new URL(baseUrl).origin&&url.pathname==='/'&&url.searchParams.has('token');
-  });
-  if(!entry)throw Error('DESKTOP_LOCAL_ENTRY_UNAVAILABLE');
-  await send({type:'ready',url:entry.url,injections:ctx.webServer.collectIndexInjections(ctx.connection.browserPeer)});
+  // Match the RC's private Desktop peer. The local launch secret is
+  // process-scoped and never travels in a browser URL, log or profile.
+  const secret=message.desktopSecret;
+  if(typeof secret!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(secret))throw Error('INVALID_DESKTOP_AUTH');
+  const esm=path.join(message.runtimeRoot,'node_modules/@deepseek-ai/dsh-host-authentication-desktop/lib/index.js');
+  const desktopAuth=await import(pathToFileURL(esm));
+  await ctx.plugin(desktopAuth,{readSecret:()=>secret}).await();
+  const admission=ctx.connection.authentication.authenticate({headers:{cookie:'dsh-desktop-session='+secret}});
+  if('rejection' in admission)throw Error('DESKTOP_LOCAL_ENTRY_UNAVAILABLE');
+  await send({type:'ready',url:baseUrl,injections:ctx.webServer.collectIndexInjections(admission.peer)});
  } catch {
   await send({type:'fatal',message:'COMPANY_NATIVE_HOST_START_FAILED'});process.exitCode=1;
   await stop();

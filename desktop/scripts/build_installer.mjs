@@ -11,7 +11,7 @@ const packed = path.join(buildRoot,'win-unpacked');
 const app = path.join(packed,'resources','app');
 const release = path.join(buildRoot,'release');
 const pins=JSON.parse(fs.readFileSync(new URL('../deps/pins.json',import.meta.url),'utf8'));
-const current = JSON.parse(fs.readFileSync(new URL('../deps/alpha4-windows.json',import.meta.url),'utf8'));
+const current = JSON.parse(fs.readFileSync(new URL('../deps/current-windows.json',import.meta.url),'utf8'));
 const shellVersion = JSON.parse(fs.readFileSync(path.join(app,'package.json'))).dependencies['@deepseek-ai/dsh-api-gateway'];
 if (shellVersion !== current.release) throw Error('Wrong desktop release');
 const security = {...pins.windowsSecurityComponents, primaryRuntimeDigest:current.primaryRuntimeDigest,

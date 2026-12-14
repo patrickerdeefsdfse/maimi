@@ -83,3 +83,27 @@ class Rollup(unittest.TestCase):
             self.assertEqual(weekly[hour],{'bucket':hour,'requests':200,'failed':2,'error_ratio':0.01,
                                            'p50_ms':50,'p95_ms':50})
             self.assertNotIn(hour+120,daily)
+            # A quiet tick must not update every closed hour. Replay an
+            # already-saved minute from another process after Beijing midnight.
+            tomorrow = store.day(present) + store.DAY + 600
+            with connect() as db:
+                store.maintenance(db,tomorrow,present)
+                def aggregates():
+                    return list(db.execute("""SELECT step,total,xmin::text AS stamp
+                        FROM maimi_monitor.series WHERE scope=%s AND step>60 AND metric=%s
+                        ORDER BY step""",(light.publisher,http.METRICS[0])))
+                initial=aggregates()
+            self.assertEqual([(r['step'],r['total']) for r in initial], [(3600,98),(store.DAY,98)])
+            with connect() as db:
+                store.maintenance(db,tomorrow+300,tomorrow)
+                self.assertEqual(aggregates(),initial)
+            for _ in range(99):
+                light.observe(hour,5,200)
+            store.save_http(light)
+            with connect() as db:
+                store.maintenance(db,tomorrow+600,tomorrow+300)
+                self.assertEqual([r['total'] for r in aggregates()],[99,99])
+            with connect() as db:
+                fixed=aggregates()
+                store.maintenance(db,tomorrow+900)
+                self.assertEqual(aggregates(),fixed)

@@ -624,7 +624,8 @@ async function main(): Promise<void> {
       return {
         start: async () => {
           const ready = await host.start()
-          hostCookie = await authenticateWebHost(ready.url)
+          if (!/^dsh-desktop-session=[A-Za-z0-9_-]{43}$/u.test(ready.desktopCookie)) throw Error('Invalid Desktop session')
+          hostCookie = ready.desktopCookie
           void removeLegacyHostCookies(session.defaultSession.cookies, ready.url).catch(() => undefined)
           hostUrl = ready.url
           if (ready.injections === undefined) throw new Error('Company Host did not provide native boot injections')

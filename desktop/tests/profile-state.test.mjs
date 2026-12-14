@@ -57,3 +57,26 @@ test('partial first creation resumes; linked managed directory is refused',()=>{
     assert.deepEqual(fs.readdirSync(outside),[]);
   }finally{fs.rmSync(f.root,{recursive:true,force:true});}
 });
+
+test('the RC retires only the old bundled directory picker and leaves employee packages unchanged',()=>{
+ const f=fixture();
+ try {
+   const legacy='@deepseek-ai/dsh-client-ui-environment';
+   const args={...f,bundles:['base','web'],patch:[]};
+   prepareDesktopProfile({...args,optionalBundles:[legacy,'employee-owned','voice']});
+   const file=path.join(f.profileRoot,'package.json');
+   const pkg=JSON.parse(fs.readFileSync(file));
+   pkg.dependencies['employee-owned']='1.3.0';
+   pkg.dsh.profile.bundles.push('third-party');
+   fs.writeFileSync(file,JSON.stringify(pkg));
+   const retiredOptionalBundles=[legacy,'third-party','employee-owned'];
+   const upgrade={...args,optionalBundles:['voice'],retiredOptionalBundles};
+   prepareDesktopProfile(upgrade);
+   const next=JSON.parse(fs.readFileSync(file));
+   assert.deepEqual(next.dsh.profile.bundles,pkg.dsh.profile.bundles.filter(x=>x!==legacy));
+   assert.deepEqual(next.dependencies,pkg.dependencies);
+   assert.deepEqual(next.maimiOptionalDefaults,['employee-owned','voice']);
+   const saved=fs.readFileSync(file);prepareDesktopProfile(upgrade);
+   assert.deepEqual(fs.readFileSync(file),saved);
+ } finally {fs.rmSync(f.root,{recursive:true,force:true});}
+});
