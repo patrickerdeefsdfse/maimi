@@ -7,14 +7,14 @@
   },
   "deployed_components": {
     "gateway": {
-      "image": "docker.io/library/maimi-secured-gateway@sha256:3b18ac087278b68041c989f96ab49837956bb3dee75bba354e4b4e42fe975e30",
-      "generation": 136,
+      "image": "docker.io/library/maimi-secured-gateway@sha256:7536aa0fb9048da5fece951904034f2f6f045391bdd2a4e4acf2f6b11043c518",
+      "generation": 137,
       "ready": 2,
       "desired": 2
     },
     "chat": {
-      "image": "docker.io/library/maimi-secured-personal-cloud-manager@sha256:17f79798cf1d6bac337e32d61657c46ad5c5f47611dab939462d998ecaa5f4d0",
-      "generation": 89,
+      "image": "docker.io/library/maimi-secured-personal-cloud-manager@sha256:2b4860c4fcb48b2a7b62b9b91bf1fe15230b3b75efa1414d47267a62fc19c05a",
+      "generation": 90,
       "ready": 2,
       "desired": 2
     },
@@ -25,8 +25,8 @@
       "desired": 2
     },
     "execution": {
-      "image": "docker.io/library/maimi-secured-personal-cloud-manager@sha256:c1941c0859ea3e28c6d20ae48ecfd399591ede85408422e0952979f45eeba10d",
-      "generation": 78,
+      "image": "docker.io/library/maimi-secured-personal-cloud-manager@sha256:00dcdee5911e617a33eb2821aca711b7704e2064b00d74510baaa89cf66e9482",
+      "generation": 79,
       "ready": 2,
       "desired": 2
     },
@@ -70,11 +70,11 @@
     "iam_idle": 7200
   },
   "desktop_build_target": {
-    "version": "0.15.21",
+    "version": "0.15.22",
     "dsh": "0.3.0-rc.1",
     "distribution": "independent of this source snapshot",
-    "windows_x64_bytes": 326083642,
-    "windows_x64_sha256": "816270716f4895ab4dd6c983a343284fa46e1f9e7abb5dede55cce1a8dfb9304",
+    "windows_x64_bytes": 326236070,
+    "windows_x64_sha256": "8a93114bdda64488b89b03875602c523f6f8314c3b9bfa3252345279550079de",
     "authenticode": "unsigned",
     "stable_feed_observed_version": "0.15.10"
   }

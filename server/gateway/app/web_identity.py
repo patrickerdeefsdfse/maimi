@@ -27,13 +27,21 @@ CHROME = r"""<script>(()=>{
  refresh();
  // Watch only the model picker labels and settings chrome when those controls appear.
  // Keep native data attributes, the selected model, and all message text intact.
- const controls = '[data-model-id][data-provider-id], [data-slot="sidebar.brand.name"], [data-slot="settings.about"], h2[tabindex="-1"]';
- // RC1 still ships a 0.2 introduction. Retain the native, versioned Continue action.
+ const controls = '[data-model-id][data-provider-id], [data-slot="sidebar.brand.name"], [data-slot="settings.about"], :is(dialog,[role="dialog"]) h2[tabindex="-1"]';
+ const content = '[data-chat-flow],[data-chat-flow-kind],[data-message-row],[data-message-content],[contenteditable],pre,code,textarea';
+ // Recognize the informational notice independent of the upstream version.
+ // Leave any changed workflow (especially forms and consent dialogs) untouched.
  function introduction(heading) {
    const dialog=heading.closest('[role="dialog"],dialog');
-   const paragraphs=heading.nextElementSibling?.querySelectorAll('div > p');
-   if(!dialog || paragraphs?.length!==2 || !/^DeepSeek Harness (?:目前的 )?0\.2/.test(paragraphs[0].textContent))return;
    const original=heading.textContent;
+   if(!dialog || !['预览版说明','Preview Notice'].includes(original))return;
+   if(dialog.querySelector('input,select,textarea,a,form,[contenteditable]'))return;
+   const actions=dialog.querySelectorAll('button');
+   if(actions.length!==1 || actions[0].textContent.trim()!==(original==='预览版说明'?'继续':'Continue'))return;
+   const paragraphs=heading.nextElementSibling?.querySelectorAll('div > p');
+   if(paragraphs?.length!==2 || !/^DeepSeek Harness\b/.test(paragraphs[0].textContent)
+       || Array.from(paragraphs).some(p=>p.childElementCount))return;
+   dialog.dataset.maimiWelcome='true';
    if(original==='预览版说明'){
      heading.textContent='欢迎使用麦米办公助手';
      paragraphs[0].textContent='在对话框中输入问题，或上传文件开始处理。点击「技能」可以查看你有权使用的企业功能。';
@@ -46,7 +54,7 @@ CHROME = r"""<script>(()=>{
    if(dialog.getAttribute('aria-label')===original)dialog.setAttribute('aria-label',heading.textContent);
  }
  function display(node) {
-   if (node.closest('[data-chat-flow],[data-chat-flow-kind],[data-message-row],[data-message-content],[contenteditable],pre,code,textarea')) return;
+   if (node.closest(content)) return;
    if(node.tagName==='H2')return introduction(node);
    const text = document.createTreeWalker(node,NodeFilter.SHOW_TEXT);
    while(text.nextNode()){
@@ -67,10 +75,13 @@ CHROME = r"""<script>(()=>{
    };
    document.querySelectorAll(controls).forEach(bind);
    new MutationObserver(changes=>{
-     for(const event of changes)for(const node of event.addedNodes){
-       if(node.nodeType!==1 || node.closest('[data-chat-flow],[data-chat-flow-kind],[data-message-content],[data-message-row],[contenteditable]')) continue;
-       if(node.matches(controls))bind(node);
-       else if(node.childElementCount)node.querySelectorAll(controls).forEach(bind);
+     for(const event of changes){
+       if(!event.addedNodes.length || event.target.closest(content))continue;
+       for(const node of event.addedNodes){
+         if(node.nodeType!==1 || !node.isConnected || node.matches(content))continue;
+         if(node.matches(controls))bind(node);
+         else if(node.childElementCount)node.querySelectorAll(controls).forEach(bind);
+       }
      }
    }).observe(document.body,{childList:true,subtree:true});
  }

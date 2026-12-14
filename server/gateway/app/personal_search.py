@@ -209,6 +209,22 @@ def native_observation(code, upstream_status=0):
         'MEGMEET_OFFICIAL_SEARCH code=%s upstream_status=%s', safe, status)
 
 
+def observe_official_result(warnings, source_count, *, managed=False):
+    """Log usable results once, after the caller's final authorization check."""
+    reasons = sorted({item if isinstance(item, str) and item in SEARCH_DETAIL_REASONS
+                      else 'TOOL_UNKNOWN_ERROR' for item in warnings})
+    # The tool may hit our single-use budget after returning valid sources.
+    # Any additional error (including an actual throttle) stays a warning.
+    if reasons and reasons != ['TOOL_LIMIT']:
+        emit = logging.getLogger('megmeet.managed-search').warning
+    else:
+        emit = logging.getLogger('uvicorn.megmeet.managed-search').info
+    emit('%s code=NONE upstream_status=200 reason=%s warnings=%s sources=%d',
+         'MEGMEET_MANAGED_SEARCH provider=deepseek-official' if managed else 'MEGMEET_OFFICIAL_SEARCH',
+         'NATIVE_PARTIAL_RESULT' if reasons else 'NATIVE_RESULT',
+         ','.join(reasons) or 'NONE', source_count)
+
+
 def search_detail(reason, upstream_status=200):
     # A second fixed-enum marker refines failures without changing the existing
     # worker fallback contract or copying upstream error bodies into logs.
@@ -279,22 +295,17 @@ def safe_response(value):
     warnings = {entry[0] for entry in tool_errors}
     if missing_payloads:
         warnings.add('SOURCE_PAYLOAD_MISSING')
-    for reason in sorted(warnings):
-        search_detail(reason)
-    if tool_errors and not accepted:
-        # Keep the existing closed worker/connector error vocabulary.
-        _, code, status = tool_errors[0]
-        fail(code, status, 200)
-    if accepted:
-        reason = 'NATIVE_PARTIAL_RESULT' if warnings else 'NATIVE_RESULT'
-    elif missing_payloads:
-        reason = 'SOURCE_PAYLOAD_MISSING'
-    elif not native_blocks:
-        reason = 'NO_NATIVE_RESULT_BLOCK'
-    else:
-        reason = 'SOURCE_URL_FILTERED' if filtered else 'NATIVE_EMPTY'
-    if reason not in warnings:
-        search_detail(reason)
+    if not accepted:
+        for reason in sorted(warnings):
+            search_detail(reason)
+        if tool_errors:
+            # Keep the existing closed worker/connector error vocabulary.
+            _, code, status = tool_errors[0]
+            fail(code, status, 200)
+        if not native_blocks:
+            search_detail('NO_NATIVE_RESULT_BLOCK')
+        elif not missing_payloads:
+            search_detail('SOURCE_URL_FILTERED' if filtered else 'NATIVE_EMPTY')
     usage = value.get('usage', {})
     result = {'content': blocks, 'usage': {key: usage[key] for key in ('input_tokens', 'output_tokens')
         if isinstance(usage, dict) and type(usage.get(key)) is int and 0 <= usage[key] <= 10**9}}
@@ -429,13 +440,7 @@ async def official_messages(actor, body, *, actor_validator, broker_factory=mode
             except (ValueError, UnicodeError):
                 search_detail('JSON_INVALID')
                 fail('SEARCH_RESPONSE_INVALID', 502, 200)
-            projected = safe_response(decoded)
-            has_sources = any(block.get('type') == 'web_search_tool_result' and block.get('content')
-                              for block in projected['content'])
-            logging.getLogger('megmeet.managed-search').warning(
-                'MEGMEET_OFFICIAL_SEARCH code=%s upstream_status=200',
-                'NONE' if has_sources else 'SEARCH_NO_RESULT')
-            return projected
+            return safe_response(decoded)
 
 
 class PersonalSearch:
@@ -559,9 +564,12 @@ async def search(request: Request, operation: str):
             if len(raw) > 8192: fail('SEARCH_REQUEST_INVALID', 413)
         result = await service().dispatch(lease, json.loads(raw), operation)
         if operation == 'messages':
-            has_sources = any(block.get('type') == 'web_search_tool_result' and block.get('content')
-                              for block in result.get('content', []))
-            native_observation('NONE' if has_sources else 'SEARCH_NO_RESULT', 200)
+            sources = sum(len(block['content']) for block in result.get('content', [])
+                          if block.get('type') == 'web_search_tool_result')
+            if sources:
+                observe_official_result(result.get('search_warnings', []), sources)
+            else:
+                native_observation('SEARCH_NO_RESULT', 200)
         return JSONResponse(result, headers=HEADERS)
     except SearchFailure as exc:
         if operation == 'messages': native_observation(exc.code, exc.upstream_status)

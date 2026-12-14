@@ -90,7 +90,23 @@ const MonitorView = (() => {
     }
     return rows;
   }
-  return {labels,states,reasons,label,bytes,number,percent,timestamp,message,serviceStatus,hostMemory,entryStatus,hostsRows,observerRows,ownerRows};
+  const routeNames = new Map(Object.entries({
+    worker_model:'内部模型生成',worker_model_setup:'内部模型准备',worker_search:'内部搜索',
+    model:'模型生成',workspace_open:'工作区打开与排队',presence:'工作区保活',
+    web_entry:'网页入口',web_chat:'聊天页面',session_send:'提交消息',session_create:'新建会话',
+    upload:'上传文件',files:'文件访问',session:'会话管理',workspace:'其他工作区操作',
+    login:'登录',monitor:'开发监控',assets:'静态资源',other:'其他请求'
+  }));
+  function slowRoutes(data) {
+    if (!data?.routes?.length) return {title:'暂无慢请求分类样本',lines:[]};
+    const title = '响应头等待 ≥ 5 秒 · 对外 ' + data.public_slow + '/' + data.public_count +
+      ' · 内部 ' + data.internal_slow + '/' + data.internal_count;
+    const lines = data.routes.filter(row=>routeNames.has(row.route)).map(row=>
+      routeNames.get(row.route) + '　' + row.slow + '/' + row.requests + ' 次，最长 ' +
+      Math.round(row.peak_ms).toLocaleString('zh-CN') + ' 毫秒');
+    return {title,lines};
+  }
+  return {labels,states,reasons,label,bytes,number,percent,timestamp,message,serviceStatus,hostMemory,entryStatus,hostsRows,observerRows,ownerRows,slowRoutes};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=MonitorView;
 if(typeof document!=='undefined'){
@@ -330,6 +346,19 @@ function trend(id, series, unit, daily = false) {
   };
 }
 
+function renderSlowRoutes(data) {
+  const {title,lines} = V.slowRoutes(data);
+  let details = $('gateway-slow');
+  if (!details) {
+    details = node('details');
+    details.id = 'gateway-slow';
+    details.append(node('summary'),node('small','慢请求数 / 已分类请求数，仅覆盖升级后的样本。内部模型和搜索单独统计。'),node('ul'));
+    $('gateway-latency-chart').parentElement.append(details);
+  }
+  details.firstElementChild.textContent = title;
+  details.lastElementChild.replaceChildren(...lines.map(text=>node('li',text)));
+}
+
 function renderCharts() {
   document.querySelectorAll('[data-panel]').forEach(p => p.hidden = p.dataset.panel !== panel);
   document.querySelectorAll('[data-chart-tab]').forEach(b => b.setAttribute('aria-pressed',String(b.dataset.chartTab===panel)));
@@ -353,6 +382,7 @@ function renderCharts() {
     const gateway = (key, name) => ({name, points:http.filter(row=>Number.isFinite(row[key])).map(row=>[row.bucket,row[key]])});
     trend('gateway-errors',[gateway('error_ratio','5xx / 请求数')],'%');
     trend('gateway-latency',[gateway('p50_ms','P50'),gateway('p95_ms','P95')],'ms');
+    renderSlowRoutes(history?.status === 'available' ? history.gateway_slow : null);
     for (const [id,metric] of [['redis-memory','redis_used_bytes'],['redis-aof','redis_aof_bytes']]) {
       trend(id,['B1','B2'].map(role=>series(metric,role,role,'high')),'bytes');
     }

@@ -147,6 +147,8 @@ class PostgresReservations(LifecycleStore):
         # Bound normal-reader waiters before opening database connections.
         self._operation_waiters = 0
         self._owner_waiters = {}
+        self._wait_turns = {}
+        self._local_holders = {}
         self._dsn = dsn
         self._query_pool = None
         self._termination_verifier = termination_verifier
@@ -185,20 +187,35 @@ class PostgresReservations(LifecycleStore):
             self._owner_waiters[owner] = self._owner_waiters.get(owner, 0) + 1
         connection = None
         op = None
+        turn = holder = None
         try:
-            connection = await self._connect()
             if wait:
-                # Only normal heartbeat/activity callers opt in. A PostgreSQL
-                # lock serializes them across manager replicas as well as tasks.
-                # Both server lock_timeout (8s) and this deadline bound waiting.
+                # Keep local heartbeats out of PostgreSQL while a known owner
+                # operation runs. One waiter per owner may compete remotely.
+                # The local queue and advisory lock share the original 8s.
+                gate = self._wait_turns.setdefault(owner, asyncio.Lock())
+                deadline = asyncio.get_running_loop().time() + 8
+                budget = asyncio.timeout_at(deadline)
                 try:
-                    await asyncio.wait_for(connection.execute(
-                        'SELECT pg_advisory_lock(%s)', (lock,)), timeout=8)
-                except (asyncio.TimeoutError, psycopg.errors.LockNotAvailable):
+                    async with budget:
+                        await gate.acquire()
+                        turn = gate
+                        while owner in self._local_holders:
+                            await self._local_holders[owner].wait()
+                        connection = await self._connect()
+                        require(asyncio.get_running_loop().time() < deadline, 'OWNER_OPERATION_BUSY')
+                        await connection.execute('SELECT pg_advisory_lock(%s)', (lock,))
+                except asyncio.TimeoutError:
+                    if not budget.expired():
+                        raise  # A real connection timeout must not masquerade as lock contention.
+                    raise ReservationError('OWNER_OPERATION_BUSY') from None
+                except psycopg.errors.LockNotAvailable:
                     raise ReservationError('OWNER_OPERATION_BUSY') from None
             else:
+                connection = await self._connect()
                 cur = await connection.execute('SELECT pg_try_advisory_lock(%s) AS acquired', (lock,))
                 require((await cur.fetchone())['acquired'] is True, 'OWNER_OPERATION_BUSY')
+                holder = self._local_holders[owner] = asyncio.Event()
             operation_id = str(uuid.uuid4())
             async with connection.transaction():
                 await connection.execute(f'INSERT INTO {self.schema}.worker_runtime_owners(owner_key) VALUES (%s) ON CONFLICT DO NOTHING',(owner,))
@@ -220,6 +237,12 @@ class PostgresReservations(LifecycleStore):
                         await closing
                         raise
             finally:
+                if holder is not None:
+                    if self._local_holders.get(owner) is holder:
+                        self._local_holders.pop(owner)
+                    holder.set()
+                if turn is not None:
+                    turn.release()
                 if wait:
                     self._operation_waiters -= 1
                     remaining = self._owner_waiters[owner] - 1
@@ -227,6 +250,7 @@ class PostgresReservations(LifecycleStore):
                         self._owner_waiters[owner] = remaining
                     else:
                         self._owner_waiters.pop(owner)
+                        self._wait_turns.pop(owner)
 
     async def _owner(self, op):
         require(isinstance(op,Operation) and op.store is self and op.active and not op.connection.closed,

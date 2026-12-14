@@ -194,12 +194,18 @@ def history(window):
         c.execute('SET TRANSACTION READ ONLY')
         states={r['name']:r['value'] for r in c.execute('SELECT name,value FROM maimi_monitor.state')}
         database_bytes=c.execute("SELECT coalesce(sum(pg_total_relation_size(c.oid)),0)::bigint AS bytes FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='maimi_monitor' AND c.relkind='r'").fetchone()['bytes']
-        http_metrics = [*gateway_http.METRICS, gateway_http.ERRORS]
+        route_metrics = list(gateway_http.ROUTE_METRICS)
+        http_metrics = [*gateway_http.METRICS, gateway_http.ERRORS, *route_metrics]
         points=list(c.execute('''SELECT bucket,metric,scope,samples,total/samples AS average,high FROM maimi_monitor.series
           WHERE step=%s AND bucket>=%s AND NOT(metric=ANY(%s)) ORDER BY bucket,metric,scope LIMIT 65000''',(step,since,http_metrics)))
-        http = gateway_http.summarize(c.execute('''SELECT bucket,metric,sum(total) AS count,max(high) AS peak
+        # Keep the existing time series. Collapse fixed route counters across
+        # the window in SQL, without transferring any per-publisher values.
+        http_rows = list(c.execute('''SELECT CASE WHEN metric=ANY(%s) THEN 0 ELSE bucket END AS bucket,
+          metric,sum(total) AS count,max(high) AS peak
           FROM maimi_monitor.series WHERE step=%s AND bucket>=%s AND metric=ANY(%s)
-          GROUP BY bucket,metric''',(step,since,http_metrics)))
+          GROUP BY 1,2''',(route_metrics,step,since,http_metrics)))
+        http = gateway_http.summarize(http_rows)
+        slow = gateway_http.route_summary(http_rows)
         calendar_start = day(now) - (days - 1) * DAY
         totals=list(c.execute('SELECT * FROM maimi_monitor.day_totals WHERE day BETWEEN %s AND %s ORDER BY day',
                               (calendar_start,day(now))))
@@ -232,7 +238,7 @@ def history(window):
     return {'status':'available','window':window,'step':step,'generated_at':now,'started_at':states.get('started_at'),
       'last_sample':states.get('last_sample'),'last_event_loss':states.get('last_event_loss'),
       'retention':dict(RETENTION),'database_bytes':database_bytes,
-      'series':points,'gateway_http':http,'days':totals,'skill_calls':skill_calls,'channels':channels,'activity':active,'users':users[:500],'users_complete':len(users)<=500,'devices':devices,
+      'series':points,'gateway_http':http,'gateway_slow':slow,'days':totals,'skill_calls':skill_calls,'channels':channels,'activity':active,'users':users[:500],'users_complete':len(users)<=500,'devices':devices,
       'desktop_outcomes':outcomes[:500], 'desktop_outcomes_complete':len(outcomes)<=500,
       'scope':'authenticated_model_task_office_and_interactive_requests','desktop_status':'requires_instrumented_company_desktop',
       'note':'日活是实际操作用户去重，周活按七日用户去重；后台心跳不计活跃。离线桌面本地任务不可观测。'}

@@ -8,7 +8,8 @@ import httpx
 from .desktop_auth import TrustedActor, validate_trusted_actor
 from .iam_oauth import IAMFailure
 from . import personal_model_proxy as models
-from .personal_search import SearchFailure, fail, official_messages, public_url, QUERY_PREFIX, SEARCH_MODEL
+from .personal_search import (SearchFailure, fail, observe_official_result, official_messages,
+                              public_url, QUERY_PREFIX, SEARCH_MODEL)
 
 FALLBACK_CODES = frozenset((
     'SEARCH_MODEL_UNAVAILABLE_FOR_ACCOUNT', 'SEARCH_UPSTREAM_UNSUPPORTED',
@@ -43,7 +44,7 @@ def official_sources(value, count):
                           'snippet': '\n'.join(citations.get(entry['url'], []))[:2000],
                           **({'page_age': entry['page_age']} if 'page_age' in entry else {})})
     if not items:
-        fail('SEARCH_NO_RESULT')
+        fail('SEARCH_NO_RESULT', 502, 200)
     return items[:count], len(items) > count
 
 
@@ -91,12 +92,16 @@ class ManagedSearch:
                     value = await official_messages(actor, body, actor_validator=validate,
                         broker_factory=self.broker_factory, transport=self.transport)
                     sources, truncated = official_sources(value, args['count'])
-                observation('deepseek-official')
                 partial = value.get('search_partial') is True
+                notice = '本次使用 DeepSeek 官方联网搜索。'
+                if partial:
+                    notice += ('已达到本次搜索的调用次数上限，已保留取得的来源。'
+                               if value.get('search_warnings') == ['TOOL_LIMIT']
+                               else '部分检索未完成，已保留成功取得的来源。')
                 return {'query': args['query'], 'sources': sources, 'truncated': truncated or partial,
                         'untrusted_external_content': True, 'search_provider': 'deepseek-official',
                         'fallback_reason': None, 'search_warnings': value.get('search_warnings', []),
-                        'search_notice': '本次使用 DeepSeek 官方联网搜索；部分检索未完成，已保留成功取得的来源。' if partial else '本次使用 DeepSeek 官方联网搜索。'}
+                        'search_notice': notice}
             except SearchFailure as exc:
                 reason, status = exc.code, getattr(exc, 'upstream_status', 0)
                 if reason not in FALLBACK_CODES:
@@ -160,6 +165,8 @@ class ManagedSearch:
                     fail('SEARCH_SCOPE_REVOKED', 403)
                 result = await work
                 await validate(actor)
+                if result['search_provider'] == 'deepseek-official':
+                    observe_official_result(result['search_warnings'], len(result['sources']), managed=True)
                 return result
         except TimeoutError:
             fail('SEARCH_TIMEOUT', 504)

@@ -150,9 +150,20 @@ html[data-maimi-web] ._failed_so0he_73 {
 html[data-maimi-web] body:not([data-ds-dark-theme]) {
   --dsw-alias-bg-base: #eef6ed;
   --dsh-boot-bg: #eef6ed;
+  --dsw-specific-sidebar-fill: #e2f0e6;
+  --dsw-specific-sidebar-nav-item-active: #cce6d7;
   background-color: #eef6ed;
   --dsw-alias-brand-primary: #22598c;
   --dsw-alias-border-l2: #d6dee6;
+}
+@media (forced-colors: none) {
+  html[data-maimi-web] body:not([data-ds-dark-theme]) [data-maimi-welcome] button {
+    background-color: #006e5c;
+    color: white;
+  }
+  html[data-maimi-web] body:not([data-ds-dark-theme]) [data-maimi-welcome] button:enabled:hover {
+    background-color: #005345;
+  }
 }
 .mm-auth {
   box-sizing: border-box; margin: 0; min-height: 100svh;
