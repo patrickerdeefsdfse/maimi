@@ -1,5 +1,6 @@
 """Read-only administrator view. Does not grant Kubernetes or shell access."""
 import asyncio
+import gzip
 import json
 import math
 import os
@@ -9,7 +10,7 @@ from collections import defaultdict, deque
 from pathlib import Path
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
-from ..portal_assets import MONITOR, asset_response, version_links
+from ..portal_assets import MONITOR, accepts_gzip, asset_response, version_links
 from .alert_catalog import enrich_snapshot
 from .monitor import actual_iam, DEVELOPERS, Denied, HEADERS, USER
 
@@ -17,6 +18,21 @@ SAMPLE = Path('/run/maimi-monitor/cluster.json')
 ASSETS = Path(__file__).parent / 'cluster-assets'
 QUEUE_WARNING_SECONDS = 30
 QUEUE_CRITICAL_SECONDS = 120
+HISTORY_CACHE_SECONDS = 5
+HISTORY_CACHE_BYTES_PER_WINDOW = 8 * 1024 * 1024
+
+
+def _history_payload(window):
+    """Build both representations of the same admin report off the request loop."""
+    from .history_store import history as read_history
+    value = read_history(window)
+    raw = JSONResponse(value).body
+    packed = gzip.compress(raw, compresslevel=3, mtime=0) if len(raw) >= 1024 else b''
+    if len(packed) >= len(raw):
+        packed = b''
+    cacheable = (value.get('status') == 'available' and
+                 len(raw) + len(packed) <= HISTORY_CACHE_BYTES_PER_WINDOW)
+    return raw, packed, cacheable
 
 
 def sample_view(path=SAMPLE, now=None):
@@ -197,6 +213,8 @@ def install(app, environ=None):
     overview_lock = asyncio.Lock()
     cached_overview = {}
     overview_expiry = prune_at = 0.0
+    history_locks = {window: asyncio.Lock() for window in ('day', 'week', 'month')}
+    history_cache = {}
 
     async def gate(request, details=True):
         nonlocal prune_at
@@ -281,10 +299,21 @@ def install(app, environ=None):
             from .history_runtime import enabled
             if not enabled():
                 return JSONResponse({'status':'not_configured'}, headers=HEADERS)
-            if window not in ('day','week','month'):
+            if window not in history_locks:
                 return JSONResponse({'error':'INVALID_WINDOW'},status_code=400,headers=HEADERS)
-            from .history_store import history as read_history
-            return JSONResponse(await asyncio.to_thread(read_history,window),headers=HEADERS)
+            # Only the global report is shared. IAM and rate checks run on every request.
+            async with history_locks[window]:
+                expiry, raw, packed = history_cache.get(window, (0, b'', b''))
+                if time.monotonic() >= expiry:
+                    history_cache.pop(window, None)
+                    raw, packed, cacheable = await asyncio.to_thread(_history_payload, window)
+                    if cacheable:
+                        history_cache[window] = (time.monotonic() + HISTORY_CACHE_SECONDS, raw, packed)
+            headers = {**HEADERS, 'Vary': 'Cookie, Accept-Encoding'}
+            if packed and accepts_gzip(request.headers.get('accept-encoding', '')):
+                headers['Content-Encoding'] = 'gzip'
+                raw = packed
+            return Response(raw, media_type='application/json', headers=headers)
         except Denied as error:
             return JSONResponse({'error':error.code},status_code=error.status,headers=HEADERS)
         except Exception:

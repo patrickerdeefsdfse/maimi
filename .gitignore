@@ -27,4 +27,6 @@ __pycache__/
 *.7z
 *.tar.gz
 *.zip
+# Provision the licensed company wordmark from the site's asset directory.
+/desktop/shell/renderer/megmeet-wordmark.svg
 

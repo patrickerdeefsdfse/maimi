@@ -692,14 +692,29 @@ class Storage:
     def read_download(self, owner, session, lease_id, *, block_hashes=False):
         identity(owner, session)
         require(self.blobs is not None, 'storage_backend_unavailable', 503)
-        with self.transaction(owner) as cur:
-            cur.execute('''SELECT f.* FROM platform.storage_files f JOIN platform.storage_downloads d USING(file_id)
-              WHERE d.lease_id=%s AND d.owner_key=%s AND d.session_id=%s AND d.completed_at IS NULL
-              AND d.expires_at>clock_timestamp() AND f.status='active' ''', (file_uuid(lease_id), owner, session))
-            row = cur.fetchone()
-            require(row is not None, 'storage_download_expired', 410)
-            read = self.blobs.download_hashes if block_hashes else self.blobs.read
-            return read(owner, str(row['file_id']), row['expected_bytes'], row['sha256'])
+        lease_id = file_uuid(lease_id)
+
+        def descriptor():
+            with self.transaction(owner) as cur:
+                cur.execute('''SELECT f.file_id,f.expected_bytes,f.sha256
+                  FROM platform.storage_files f JOIN platform.storage_downloads d USING(file_id)
+                  WHERE d.lease_id=%s AND d.owner_key=%s AND d.session_id=%s AND d.completed_at IS NULL
+                  AND d.expires_at>clock_timestamp() AND f.status='active'
+                  AND f.owner_key=d.owner_key AND f.session_id=d.session_id
+                  AND f.expected_bytes=d.expected_bytes AND f.sha256=d.expected_sha256''',
+                  (lease_id, owner, session))
+                row = cur.fetchone()
+                require(row is not None, 'storage_download_expired', 410)
+                return str(row['file_id']), row['expected_bytes'], row['sha256']
+
+        # The committed lease prevents cleanup during normal reads. Do not
+        # hold the account lock or a connection across a full NAS checksum.
+        # Reject stale results if the lease ended or the file changed meanwhile.
+        expected = descriptor()
+        read = self.blobs.download_hashes if block_hashes else self.blobs.read
+        result = read(owner, *expected)
+        require(descriptor() == expected, 'storage_download_expired', 410)
+        return result
 
     def finish_download(self, owner, session, lease_id, *, bytes_received, sha256, desktop_saved_verified=False):
         """Only trusted desktop parent may assert saved_verified; no public route does.

@@ -1,7 +1,13 @@
 // Only model capabilities cross the parent/host boundary. Connection settings
 // and credentials belong to the authorizing process.
 export function companyModelDescription(model) {
-  const info = {id: model.id, name: model.name || model.id};
+  const display = model.name || model.id;
+  // The gateway still receives the exact model ID and compatibility settings.
+  const version = /^deepseek[- _]+((?:v|r)\d+(?:\.\d+)*(?:[- _][a-z0-9.]+)*)$/i.exec(display);
+  const name = version ? version[1].replace(/^./, letter=>letter.toUpperCase()).replace(/[-_]/g, ' ')
+    : /^deepseek-chat$/i.test(display) ? 'Chat'
+    : /^deepseek-reasoner$/i.test(display) ? 'Reasoner' : display;
+  const info = {id: model.id, name};
   for (const key of ['contextWindow', 'maxTokens']) {
     if (Number.isSafeInteger(model[key]) && model[key] > 0) info[key] = model[key];
   }

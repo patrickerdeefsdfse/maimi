@@ -413,15 +413,16 @@ async def client_presence(request:Request):
             # must never be interpreted as permission to refresh a busy UI.
             if exc.status!=503:raise
     await actor_for(request)
+    # The new web client folds the periodic GET /web/activity into the
+    # existing heartbeat. Preserve the busy workspace's retention behavior.
+    # Only the manager can report busy. A page flag alone never marks activity.
+    if (present and busy is True and 'foreground' in value and not request.headers.get('authorization')
+            and request.headers.get('x-maimi-presence') == 'activity-status'):
+        await asyncio.to_thread(retention.access,owner_key(actor),actor.user_no,activity=True)
     if present and value.get('foreground') is True and not request.headers.get('authorization'):
         # Optional duration on an existing authenticated page heartbeat, counted once by the sender.
-        from .browser_timings import observe
-        direct = request.headers.get('x-maimi-editor-ms')
-        workspace = request.headers.get('x-maimi-workspace-editor-ms')
-        if direct is None:
-            observe(workspace, source='workspace')
-        elif workspace is None:
-            observe(direct)
+        from .browser_timings import observe_presence
+        observe_presence(request.headers)
     return JSONResponse({'status':'ready','closed_retention_seconds':7200,'busy':busy},headers=HEADERS)
 
 
@@ -584,7 +585,9 @@ def native_path(path):
 @router.api_route('/icon-512.png', methods=['GET', 'HEAD'], include_in_schema=False)
 @router.api_route('/icon-maskable-512.png', methods=['GET', 'HEAD'], include_in_schema=False)
 async def native_install_icon(request: Request):
-    return await native_http(request, request.scope['path'].removeprefix('/'))
+    from .web_identity import icon_response
+    await actor_for(request)
+    return icon_response(request)
 
 
 @router.api_route(PREFIX+'/native/{path:path}',methods=['GET','POST','PUT','PATCH','DELETE','HEAD'])

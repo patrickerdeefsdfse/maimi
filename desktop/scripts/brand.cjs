@@ -18,7 +18,7 @@ if(version.length!==3||!version.every(Number.isInteger))throw Error('Invalid pro
 for (const vi of ResEdit.Resource.VersionInfo.fromEntries(res.entries)) {
   vi.setFileVersion(...version,0,1033);
   vi.setProductVersion(...version,0,1033);
-  vi.setStringValues({lang:1033,codepage:1200},{ProductName:'麦米办公助手', FileDescription:'麦米办公助手',
+  vi.setStringValues({lang:1033,codepage:1200},{ProductName:'麦米办公助手', FileDescription:'麦格米特 MEGMEET · 麦米办公助手',
     OriginalFilename:'Maimi.exe',InternalName:'Maimi',CompanyName:'Megmeet'});
   vi.outputToResourceEntries(res.entries);
 }

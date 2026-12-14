@@ -5,7 +5,14 @@ from time import monotonic
 
 _BOUNDS = (250, 500, 1000, 2000, 4000, 8000, 16000, 32000, 64000, 120000, 300000, 600000)
 _names = {'iam': 'maimi_browser_iam_landing_to_editable_milliseconds',
-          'workspace': 'maimi_browser_workspace_entry_to_editable_milliseconds'}
+          'workspace': 'maimi_browser_workspace_entry_to_editable_milliseconds',
+          'chat': 'maimi_browser_chat_response_to_editable_milliseconds',
+          'reload': 'maimi_browser_reload_response_to_editable_milliseconds',
+          'resume': 'maimi_browser_resume_to_editable_milliseconds',
+          'reply': 'maimi_browser_prompt_to_visible_reply_milliseconds'}
+_headers = {'iam': 'x-maimi-editor-ms', 'workspace': 'x-maimi-workspace-editor-ms',
+            'chat': 'x-maimi-chat-editor-ms', 'reload': 'x-maimi-reload-editor-ms',
+            'resume': 'x-maimi-resume-editor-ms', 'reply': 'x-maimi-visible-reply-ms'}
 _counts = {source: [0] * len(_BOUNDS) for source in _names}
 _sums = dict.fromkeys(_names, 0)
 _lock = Lock()
@@ -13,6 +20,14 @@ _lock = Lock()
 _capacity = 240
 _tokens = float(_capacity)
 _last = monotonic()
+
+
+def observe_presence(headers):
+    """Accept a single measurement from an authenticated foreground heartbeat."""
+    samples = [(source, value) for source, name in _headers.items() for value in headers.getlist(name)]
+    if len(samples) == 1:
+        source, value = samples[0]
+        observe(value, source=source)
 
 
 def observe(value, *, source='iam'):

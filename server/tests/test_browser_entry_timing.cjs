@@ -36,15 +36,25 @@ async function run() {
     for (const [label, start, legacy] of [
       ['direct_iam','/callback',false],['ordinary_home','/maimi/',false],
       ['direct_iam_legacy','/callback',true],['ordinary_home_legacy','/maimi/',true],
-      ['recovery_not_counted','/maimi/web/?recover=1',true]]) {
+      ['recovery','/maimi/web/?recover=1',true], ['direct','/maimi/web/chat',false],
+      ['reload','/maimi/web/chat',false], ['resume','/callback',false],
+      ['no_storage','/callback',false]]) {
       const pg=await browser.newPage();
       try {
         if (legacy) await pg.addInitScript(()=>{Element.prototype.checkVisibility=undefined;});
+        if (label==='no_storage') await pg.addInitScript(()=>{Storage.prototype.setItem=()=>{throw new Error('storage unavailable')}});
         const errors=[];pg.on('pageerror',e=>errors.push(e.message));
         await pg.goto(origin+start);
         if (start==='/maimi/') await pg.getByRole('link').click();
-        await pg.getByRole('button').click();
+        if (start!=='/maimi/web/chat') await pg.getByRole('button').click();
         await pg.waitForURL('**/maimi/web/chat*');
+        if (label==='reload') await pg.reload();
+        if (label==='resume') await pg.evaluate(()=>{
+          for (const hidden of [true,false]) {
+            Object.defineProperty(document,'hidden',{configurable:true,value:hidden});
+            document.dispatchEvent(new Event('visibilitychange'));
+          }
+        });
         async function ping() {
           await pg.evaluate(()=>__MEGMEET_CLOUD_RECOVERY__.visibility());
           await pg.waitForTimeout(45);
@@ -64,10 +74,13 @@ async function run() {
       } finally { await pg.close(); }
     }
     const expected = process.env.MAIMI_TIMING_BASELINE ? {
-      direct_iam:'X-Maimi-Editor-Ms',ordinary_home:null,direct_iam_legacy:null,ordinary_home_legacy:null,recovery_not_counted:null
+      direct_iam:'X-Maimi-Editor-Ms',ordinary_home:null,direct_iam_legacy:null,ordinary_home_legacy:null,
+      recovery:null,direct:null,reload:null,resume:null,no_storage:null
     } : {
       direct_iam:'X-Maimi-Editor-Ms',ordinary_home:'X-Maimi-Workspace-Editor-Ms',
-      direct_iam_legacy:'X-Maimi-Editor-Ms',ordinary_home_legacy:'X-Maimi-Workspace-Editor-Ms',recovery_not_counted:null
+      direct_iam_legacy:'X-Maimi-Editor-Ms',ordinary_home_legacy:'X-Maimi-Workspace-Editor-Ms',
+      recovery:'X-Maimi-Chat-Editor-Ms',direct:'X-Maimi-Chat-Editor-Ms',reload:'X-Maimi-Reload-Editor-Ms',
+      resume:'X-Maimi-Resume-Editor-Ms',no_storage:'X-Maimi-Chat-Editor-Ms'
     };
     assert.deepEqual(counts,expected);
     console.log(JSON.stringify({counts,overlaid_hidden_disconnected_excluded:true,one_sample_per_open:true}));

@@ -1,34 +1,53 @@
 /* Shared by the installed workspace, first-run window and update dialogs.
-   Change application surfaces only; document paper, image pixels and code
-   syntax colours stay under the control of their native viewers. */
+   Native document previews, user images and syntax highlighting are independent. */
 @media (forced-colors: none) {
   html body:not([data-ds-dark-theme]) {
-    --dsw-alias-bg-base: #edf4e9;
-    --dsh-boot-bg: #edf4e9;
-    --dsw-alias-bg-layer-1: #f4f8f0;
-    --dsw-alias-bg-layer-2: #f0f6ed;
-    --dsw-alias-bg-layer-3: #e8f1e5;
-    --dsw-alias-bg-layer-4: #e1ebdf;
-    --dsw-alias-bg-module-platform: #e7efe3;
-    --dsw-specific-sidebar-fill: #e1ecdc;
-    --dsw-specific-sidebar-nav-item-active: #cddfc8;
-    --dsw-specific-input-major: #f5f9f2;
-    --dsw-specific-bubble: #dcebd9;
-    --dsw-menu-surface-fill: rgb(243 248 239 / 97%);
+    --dsw-alias-bg-base: #eef6ed;
+    --dsh-boot-bg: #eef6ed;
+    --dsw-alias-bg-layer-1: #f9fdf9;
+    --dsw-alias-bg-layer-2: #f2f9f2;
+    --dsw-alias-bg-layer-3: #eaf4ea;
+    --dsw-alias-bg-layer-4: #deeee1;
+    --dsw-alias-bg-module-platform: #e7f3e9;
+    --dsw-specific-sidebar-fill: #e2f0e6;
+    --dsw-specific-sidebar-nav-item-active: #cce6d7;
+    --dsw-specific-input-major: #fcfefc;
+    --dsw-specific-bubble: #daeee2;
+    --dsw-menu-surface-fill: rgb(249 253 249 / 98%);
     --dsw-specific-menu: var(--dsw-menu-surface-fill);
-    --dsw-alias-hovercard-bg: #f4f8f0;
-    --dsw-alias-button-elevated-fill: #f3f8ef;
-    --dsw-alias-markdown-code-block: #e6eee3;
-    --dsw-alias-markdown-code-block-banner: #dce8d9;
-    --dsw-alias-button-tool-bar-fill: #e7efe3;
-    --welcome-tint: #edf4e9;
+    --dsw-alias-hovercard-bg: #f9fdf9;
+    --dsw-alias-button-elevated-fill: #f7fcf8;
+    --dsw-alias-markdown-code-block: #e9f2e9;
+    --dsw-alias-markdown-code-block-banner: #dfece2;
+    --dsw-alias-button-tool-bar-fill: #e6f2e8;
+    --welcome-tint: #eef6ed;
   }
 }
-/* Before the Host resolves the user's saved preference, follow Electron's
-   native palette. Its effective colour follows the app's theme selection. */
-@media (prefers-color-scheme: dark) {
+/* Match the approved company artwork and dimensions. Only the stock
+   placeholder badge next to the default hero is omitted. */
+[data-megmeet-sidebar-image], [data-megmeet-hero-image] {
+  display:block; flex:none; object-fit:contain;
+}
+[data-megmeet-sidebar-image] { width:144px; height:14px; }
+[data-megmeet-hero-image] { width:84px; height:84px; }
+[class$="_headline"]:has([data-megmeet-hero-image]) [class$="_previewBadge"] { display:none; }
+[class$="_railMark"] [data-megmeet-sidebar-image] { width:24px; height:auto; }
+/* The running indicator is outside the slot registry. Keep its layout, status
+   announcement and reduced-motion behavior, replacing both artwork variants. */
+[class$="_runningIcon"] > :is([class$="_runningWhaleAnimated"],[class$="_runningWhaleStill"]) {
+  display:none !important; mask:none !important;
+}
+[class$="_runningIcon"]:has(> [class$="_runningWhaleStill"])::before {
+  content:""; width:100%; height:100%; box-sizing:border-box; border:2px solid currentColor;
+  border-right-color:transparent; border-radius:50%;
+}
+@media (prefers-reduced-motion:no-preference) {
+  [class$="_runningIcon"]:has(> [class$="_runningWhaleStill"])::before { animation:megmeet-turn .95s linear infinite; }
+  @keyframes megmeet-turn { to { transform:rotate(1turn); } }
+}
+@media (prefers-color-scheme:dark) {
   html:not([data-ds-theme-source]) body:not([data-ds-dark-theme]) {
-    --dsw-alias-bg-base: #151517;
-    --dsh-boot-bg: #151517;
+    --dsw-alias-bg-base:#151517;
+    --dsh-boot-bg:#151517;
   }
 }

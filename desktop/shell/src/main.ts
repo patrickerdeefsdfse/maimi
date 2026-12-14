@@ -287,7 +287,7 @@ function developmentHostInspectPort(enabled: boolean): number | undefined {
  * @returns the sidebar fill hex for the effective application color scheme.
  */
 function chromeFallbackFill(): string {
-  return nativeTheme.shouldUseDarkColors ? '#1b1b1c' : '#e1ecdc'
+  return nativeTheme.shouldUseDarkColors ? '#1b1b1c' : '#e2f0e6'
 }
 
 /**
@@ -311,11 +311,13 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
     minWidth: 520,
     minHeight: 600,
     show,
+    title: '麦格米特 MEGMEET',
+    ...(process.platform === 'win32' && app.isPackaged ? { icon: join(process.resourcesPath, 'icon.png') } : {}),
     ...(process.platform === 'win32' && primary ? {
       backgroundColor: chromeFallbackFill(),
       titleBarStyle: 'hidden' as const,
       titleBarOverlay: { height: WINDOWS_TITLEBAR_HEIGHT, color: chromeFallbackFill(),
-        symbolColor: nativeTheme.shouldUseDarkColors ? '#f9fafb' : '#0f1115' },
+        symbolColor: nativeTheme.shouldUseDarkColors ? '#f9fafb' : '#173a32' },
     } : {}),
     // hiddenInset places traffic lights inside the sidebar; sidebar vibrancy
     // needs a transparent window background to show through the page.
@@ -796,7 +798,13 @@ async function main(): Promise<void> {
     startup ??= (async () => {
       if (COMPANY_CANDIDATE) {
         await navigateMain('dsh-app://shell/company-login.html?state=waiting')
-        mainWindow?.show()
+        const loginWindow = mainWindow
+        loginWindow?.show()
+        // Windows can consume the first ShowWindow request on hidden launches.
+        // Only retry while this same waiting page is still opening.
+        if (loginWindow && !loginWindow.isVisible() && !loginWindow.isMinimized() && !quitting) {
+          loginWindow.showInactive()
+        }
       } else await navigateMain(applicationUrl)
       await backend.start(async () => {
         await Promise.all([COMPANY_CANDIDATE ? Promise.resolve() : manager.applyRelease(), prepareHostEnvironment()])
@@ -929,7 +937,7 @@ async function main(): Promise<void> {
     if (url.hostname === 'shell') return serveWebDocument(request, join(app.getAppPath(),
       url.pathname === '/design-platform.css' ? 'lib/welcome' : 'renderer'))
     if (url.hostname === 'app') {
-      if (url.pathname === '/maimi-light.css') return serveWebDocument(request, join(app.getAppPath(), 'renderer'))
+      if (['/maimi-light.css', '/maimi-icon.png', '/megmeet-wordmark.svg', '/chat-hero.png'].includes(url.pathname)) return serveWebDocument(request, join(app.getAppPath(), 'renderer'))
       if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname.startsWith('/assets/')
         || ['/favicon.svg', '/manifest.webmanifest'].includes(url.pathname)) {
         return serveWebDocument(request, join(resources.dsh, 'node_modules', '@deepseek-ai', 'dsh-web-frontend', 'dist'))
@@ -1310,7 +1318,7 @@ async function main(): Promise<void> {
   const applicationIconPath = development ? join(app.getAppPath(), 'resources', 'icon-windows.png')
     : join(process.resourcesPath, 'icon.png')
   app.setAboutPanelOptions({
-    applicationName: '麦米办公助手',
+    applicationName: '麦格米特 MEGMEET · 麦米办公助手',
     applicationVersion: app.getVersion(),
     // The release has no separate build number; omit Electron's bundle version.
     version: '',

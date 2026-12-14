@@ -31,7 +31,13 @@ export async function serveWebDocument(request: Request, root: string): Promise<
   }
   let html: string | undefined
   if (pathname === '/' || pathname === '/index.html') {
-    html = body.toString().replace('<head>', '<head>' + BOOT).replace('</head>', MAIMI_PALETTE + '</head>')
+    // Only the app-owned HTML shell is branded here. Never transform chat,
+    // model requests or forwarded third-party documents.
+    html = body.toString().replace('<head>', '<head>' + BOOT)
+      .replace('<title>DeepSeek Harness</title>', '<title>麦格米特 MEGMEET</title>')
+      .replace(/<link rel="(?:icon|apple-touch-icon|manifest)"[^>]*>/gu, '')
+      .replace('<meta name="apple-mobile-web-app-title" content="DSH" />', '')
+      .replace('</head>', '<link rel="icon" href="/maimi-icon.png">' + MAIMI_PALETTE + '</head>')
   } else if (url.hostname === 'shell' && ['/update-dialog.html', '/mandatory-update.html'].includes(pathname)) {
     html = body.toString().replace('</head>', MAIMI_PALETTE + '</head>')
   }
@@ -110,7 +116,16 @@ export async function forwardWebRequest(request: Request, host: string, cookie: 
   for (const name of ['host', 'origin', 'cookie', 'sec-fetch-site']) headers.delete(name)
   headers.set('cookie', cookie)
   const init = { method: request.method, headers, body: request.body, signal: request.signal, duplex: 'half', redirect: 'manual' as const }
-  const response = await fetch(target, init)
+  // A stale keep-alive socket can drop one of the many parallel static UI
+  // loads. Recover once for immutable module assets only. Never replay API
+  // requests, uploads, streams, cancellations or HTTP errors.
+  const response = await fetch(target, init).catch((error: unknown) => {
+    const code = (error as { cause?: { code?: string } })?.cause?.code
+    if (request.method !== 'GET' || request.body !== null || request.signal.aborted
+        || !/^\/plugins\/[^?]+\.(?:js|css|woff2|svg|png)$/u.test(source.pathname)
+        || (code !== 'ECONNRESET' && code !== 'UND_ERR_SOCKET')) throw error
+    return fetch(target, init)
+  })
   const outgoing = new Headers(response.headers)
   for (const name of WITHHELD_RESPONSE_HEADERS) outgoing.delete(name)
   if (PLUGIN_BUNDLE_PATH.test(source.pathname)) outgoing.set('cache-control', 'no-store')

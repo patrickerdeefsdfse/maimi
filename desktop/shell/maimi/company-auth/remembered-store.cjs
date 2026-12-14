@@ -40,9 +40,16 @@ function createRememberedStore({directory, safeStorage, platform = process.platf
   const blockedFile = path.join(directory, 'remembered-device-v1.signed-out');
   const available = () => safeStorage?.isEncryptionAvailable?.() === true
     && (platform !== 'linux' || !['basic_text', 'unknown'].includes(safeStorage.getSelectedStorageBackend?.() || 'unknown'));
+  function statIfPresent(target) {
+    try { return io.lstatSync(target); }
+    catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+  }
   function regular(target) {
-    if (!io.existsSync(target)) return false;
-    const stat = io.lstatSync(target);
+    const dir = statIfPresent(directory);
+    if (!dir) return false;
+    if (!dir.isDirectory() || dir.isSymbolicLink()) fail('DEVICE_STORAGE_INVALID');
+    const stat = statIfPresent(target);
+    if (!stat) return false;
     if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAXIMUM) fail('DEVICE_STORAGE_INVALID');
     return true;
   }
@@ -64,17 +71,20 @@ function createRememberedStore({directory, safeStorage, platform = process.platf
   }
   return {
     available, blocked: () => regular(blockedFile),
+    checkPaths() { regular(blockedFile); regular(file); },
     block() { writeBytes(blockedFile, Buffer.from('{"schema":1}\n')); },
     unblock() { if (regular(blockedFile)) io.unlinkSync(blockedFile); },
     read() {
       if (!regular(file)) return {schema: 1, active: null, revocations: []};
       if (!available()) fail('DEVICE_ENCRYPTION_UNAVAILABLE');
+      // A read or path failure must never be mistaken for an unreadable proof.
+      const encrypted = io.readFileSync(file);
       let plain;
-      try { plain = safeStorage.decryptString(io.readFileSync(file)); }
+      try { plain = safeStorage.decryptString(encrypted); }
       catch { fail('DEVICE_DECRYPTION_UNAVAILABLE'); }
-      if (typeof plain !== 'string' || Buffer.byteLength(plain) > MAXIMUM) fail('DEVICE_STORAGE_INVALID');
-      let value; try { value = JSON.parse(plain); } catch { fail('DEVICE_STORAGE_INVALID'); }
-      return validateDocument(value);
+      if (typeof plain !== 'string' || Buffer.byteLength(plain) > MAXIMUM) fail('DEVICE_RECORD_INVALID');
+      try { return validateDocument(JSON.parse(plain)); }
+      catch { fail('DEVICE_RECORD_INVALID'); }
     },
     write(value) {
       validateDocument(value);

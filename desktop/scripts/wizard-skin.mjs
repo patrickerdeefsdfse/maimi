@@ -20,8 +20,8 @@ export function prepareWizardSkin(builderRequire, setup, baseInclude, assets = p
   fs.copyFileSync(path.join(import.meta.dirname,'wizard-layout.nsh'),path.join(dest,'wizard-layout.nsh'));
   let include = read(baseInclude);
   include=replaceOnce(include,'BrandingText "麦米办公助手"','BrandingText " "');
-  include=replaceOnce(include,'!define MUI_BGCOLOR "F3F7F9"','!define MUI_BGCOLOR "F7FAF9"');
-  include=replaceOnce(include,'!define MUI_TEXTCOLOR "193A50"','!define MUI_TEXTCOLOR "163D44"');
+  include=replaceOnce(include,'!define MUI_BGCOLOR "F3F7F9"','!define MUI_BGCOLOR "EEF6ED"');
+  include=replaceOnce(include,'!define MUI_TEXTCOLOR "193A50"','!define MUI_TEXTCOLOR "173A32"');
   include=replaceOnce(include,'!define MUI_FINISHPAGE_TITLE "麦米办公助手已安装"','!define MUI_FINISHPAGE_TITLE "麦米办公助手已就绪"');
   include=replaceOnce(include,'!define MUI_FINISHPAGE_TEXT "可以从开始菜单打开麦米办公助手。"',
     '!define MUI_FINISHPAGE_TEXT "已安装到 $INSTDIR。$\\r$\\n$\\r$\\n打开客户端，通过公司账号登录即可进入工作区。"');
@@ -29,7 +29,7 @@ export function prepareWizardSkin(builderRequire, setup, baseInclude, assets = p
     '!macro customWelcomePage',
     '  !insertmacro skipPageIfUpdated',
     '  !define MUI_WELCOMEPAGE_TITLE "安装麦米办公助手"',
-    '  !define MUI_WELCOMEPAGE_TEXT "将麦米安装到这台 Windows 电脑上。$\\r$\\n$\\r$\\n接下来可以选择安装目录。后续版本会沿用该目录。"',
+    '  !define MUI_WELCOMEPAGE_TEXT "使用公司账号登录麦米，打开你的工作区。$\\r$\\n$\\r$\\n接下来可以选择安装目录。后续版本会沿用该目录。"',
     '  !insertmacro MUI_PAGE_WELCOME',
     '!macroend','', '!macro customInstallMode'
   ].join('\n'));

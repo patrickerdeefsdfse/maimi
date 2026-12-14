@@ -296,12 +296,19 @@ _previous_programs = {**BRIDGE_PROGRAMS, 'session':_session_prefix + _previous_t
 _previous_workspace = "\n;\n".join([*(_previous_programs[k] for k in ("upload","session","image","files")), _previous_timing['editor']])
 # During a two-stage rollout, serve the previous session and workspace
 # by their original immutable URLs until both nodes can serve the new URLs.
-_legacy_session = _session_prefix + Path(__file__).with_name('cloud_session_legacy.js').read_text(encoding='utf8')
-_legacy_programs = {**BRIDGE_PROGRAMS, 'session': _legacy_session}
-_legacy_workspace = "\n;\n".join([*(_legacy_programs[k] for k in ("upload","session","image","files")),
-                                Path(__file__).with_name('browser_editor_timing.js').read_text(encoding='utf8')])
+_timing_132 = json.loads(_gzip.decompress(Path(__file__).with_name('web_timing_132.json.gz').read_bytes()))
+_timing_134 = json.loads(_gzip.decompress(Path(__file__).with_name('web_timing_134.json.gz').read_bytes()))
+_session_130 = _session_prefix + Path(__file__).with_name('cloud_session_legacy.js').read_text(encoding='utf8')
+_session_132 = _session_prefix + _timing_132['session']
+_legacy_session = _session_prefix + _timing_134['session']
+def _workspace_with_session(script, timing=_timing_132):
+    return "\n;\n".join((BRIDGE_PROGRAMS['upload'], script, BRIDGE_PROGRAMS['image'],
+                          BRIDGE_PROGRAMS['files'], timing['editor']))
+_legacy_workspace = _workspace_with_session(_legacy_session, _timing_134)
 _R4_REPRESENTATIONS = {}
 for _kind, _text in (('workspace', _previous_workspace), ('session', _previous_programs['session']),
+                     ('workspace', _workspace_with_session(_session_130)), ('session', _session_130),
+                     ('workspace', _workspace_with_session(_session_132)), ('session', _session_132),
                      ('workspace', _legacy_workspace), ('session', _legacy_session), ('session', BRIDGE_PROGRAMS['session'])):
     _raw = _text.encode()
     _hash = hashlib.sha256(_raw).hexdigest()
@@ -442,7 +449,8 @@ async def chat(request:Request):
     else:
         html,count=re.subn(r'<head(?:\s[^>]*)?>',lambda match:match.group(0)+'<base href="/">',html,count=1,flags=re.I)
         if count!=1:raise iam.IAMFailure(502,'native_index_invalid')
-    html = credential_manifest(html)
+    from .web_identity import chat_document
+    html = chat_document(credential_manifest(html))
     html = re.sub(r'<html\b', '<html data-maimi-web', html, count=1, flags=re.I)
     html = html.replace('</head>', version_links('<link rel="stylesheet" href="/maimi/plugins/assets/entry.css">')+'</head>', 1)
     html = html.replace('</head>', '<script defer src="'+web_idle.PROGRAM_URL+'"></script></head>', 1)
@@ -491,9 +499,13 @@ async def assets(request:Request,path:str):return await cloud.native_http(reques
 @router.api_route('/ext/{path:path}',methods=['GET','POST','PUT','PATCH','DELETE','HEAD'])
 async def extensions(request:Request,path:str):return await cloud.native_http(request,'ext/'+path)
 @router.get('/manifest.webmanifest')
-async def manifest(request:Request):return await cloud.native_http(request,'manifest.webmanifest')
+async def manifest(request:Request):
+    from .web_identity import manifest_response
+    await cloud.actor_for(request)
+    return manifest_response()
 @router.get('/favicon.svg')
-async def favicon(request:Request):return await cloud.native_http(request,'favicon.svg')
+async def favicon(request:Request):
+    return await cloud.native_install_icon(request)
 
 @router.get('/__megmeet/desktop/workspace')
 async def workspace(request:Request):

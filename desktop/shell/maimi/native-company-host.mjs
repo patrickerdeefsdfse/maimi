@@ -29,6 +29,8 @@ export async function startNativeCompanyHost({ runtimeRoot, profileRoot, modelBa
     {insert:[{id:'maimi-system-prompt',name:new URL('./company-system-prompt.mjs',import.meta.url).href,config:{personaPrefix:''}}]},
     {id:'llm-deepseek',disabled:true},{id:'llm-deepseek-account',disabled:true},
     {id:'ui-settings-account',disabled:true},
+    {id:'ui-brand-official',disabled:true},
+    {insert:[{id:'maimi-desktop-identity',name:new URL('./native-desktop-ui/index.mjs',import.meta.url).href}]},
     {id:'authentication-token',disabled:true},
     {id:'session-log-deepseek',config:{enabled:false,maxBytes:8*1024*1024}},
     {id:'session-telemetry-otel',config:{mode:'DISABLED'}},

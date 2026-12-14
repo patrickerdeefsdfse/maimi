@@ -23,7 +23,7 @@
 
 !macro customHeader
   !ifndef BUILD_UNINSTALLER
-    Caption "麦米办公助手 安装"
+    Caption "麦格米特 MEGMEET · 麦米办公助手安装"
     SetFont /LANG=2052 "Microsoft YaHei UI" 9
     Function MaimiDirectoryShow
       !insertmacro WizardMeasure $mui.DirectoryPage

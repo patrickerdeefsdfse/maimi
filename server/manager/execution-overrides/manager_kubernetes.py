@@ -29,6 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from k8s_worker_provider import Handle, WorkerSpec, temporary_turn_owner
 from terminal_execution import terminal_execution
 from worker_reservations import ReservationError
+from deletion_followup import schedule_deletion_check
 from execution_pool import RANK
 
 CLOSED_SECONDS = 7200
@@ -178,6 +179,7 @@ class ManagerService:
         self.owns_client = http_client is None
         self.startup_slots = asyncio.Semaphore(self.settings.startup_parallelism)
         self.jobs = set()
+        self.deletion_checks = set()
         self.open_jobs = {}
         self.policy_hash = hashlib.sha256(json.dumps({
             'closed_seconds': CLOSED_SECONDS, 'presence_seconds': PRESENCE_SECONDS,
@@ -394,7 +396,9 @@ class ManagerService:
                     # Never rerun the caller's operation. It polls and obtains a
                     # new generation only after independent termination proof.
                     await self.store.mark_deleting(op,record['generation'])
-                    await self.provider.delete_worker(self.handle(record))
+                    result = await self.provider.delete_worker(self.handle(record))
+                    if type(result.get('api_absent')) is bool:
+                        schedule_deletion_check(self, record)
                     return JSONResponse({'status':'starting','phase':'releasing_for_resource_upgrade','retry_after':2},status_code=202)
                 await self.store.reconcile_succeeded(op, record['generation'])
                 await self.resume_draining(record)
@@ -581,7 +585,7 @@ class ManagerService:
                 'idle_for_seconds': max(0, int(now - max(record['touched'], record.get('work_touched', 0)))),
                 'busy': busy}
 
-    async def terminate(self, op, record):
+    async def terminate(self, op, record, *, follow_up=False):
         if temporary_turn_owner(record['owner']):
             # The execution agent holds its write lock and verifies that all
             # published results were acknowledged before reporting draining.
@@ -593,6 +597,8 @@ class ManagerService:
         handle = self.handle(record)
         await self.store.assert_operation(op)
         result = await self.provider.delete_worker(handle)
+        if follow_up and result.get('api_absent') is False and schedule_deletion_check(self, record):
+            return
         if not result.get('api_absent'):
             raise HTTPException(503, 'personal_cloud_termination_unconfirmed')
         await self.finish_termination(op, record)
@@ -627,7 +633,7 @@ class ManagerService:
                                 raise ReservationError('EXECUTION_TERMINATION_UNCONFIRMED')
                             await self.terminate(op, record)
                         else:
-                            await self.reconcile_one(op, record)
+                            await self.reconcile_one(op, record, follow_up=True)
                     except Exception:
                         await self.store.reconcile_failed(op, record['generation'], 'WORKER_RECONCILE_UNCONFIRMED')
             except Exception:
@@ -639,7 +645,7 @@ class ManagerService:
                 try:await expire_cache(self,owner)
                 except Exception:pass  # Durable attempt backoff/unknown slot remain.
 
-    async def reconcile_one(self, op, record):
+    async def reconcile_one(self, op, record, *, follow_up=False):
         if record['status'] == 'deleting' and record.get('handle'):
             result = await self.provider.observe_deleted(self.handle(record))
             if not result.get('api_absent'):
@@ -713,7 +719,7 @@ class ManagerService:
         await self.save(op, record)
         if value['busy'] or not value['draining']:
             return
-        await self.terminate(op, record)
+        await self.terminate(op, record, follow_up=follow_up)
 
     async def status(self):
         metrics = await self.store.lifecycle_metrics()

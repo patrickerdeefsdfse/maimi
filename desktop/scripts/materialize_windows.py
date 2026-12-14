@@ -112,7 +112,8 @@ def overlay(repo,work,target,previous,mime_archive,cfg):
         if item.name!="update-dialog.rc2.css":
             copy(item,app/"renderer"/item.name)
     copy(repo/"shell/renderer/update-dialog.rc2.css",app/"renderer/update-dialog.css")
-    copy(old/"renderer/maimi-icon.png",app/"renderer/maimi-icon.png")
+    # The application mark is supplied by the company renderer package.
+    copy(repo/"shell/renderer/maimi-icon.png",target/"resources/icon.png")
     managed=Path("dsh/plugins/managed/runtime")
     for name in ("index.mjs","client.js","policy.mjs","package.json","genui","browser","sidebar"):
         copy(old/managed/name,app/managed/name)

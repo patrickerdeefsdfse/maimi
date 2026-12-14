@@ -148,13 +148,16 @@ html[data-maimi-web] ._failed_so0he_73 {
 }
 /* The upstream ConversationRoot and composer fade both read bg-base. */
 html[data-maimi-web] body:not([data-ds-dark-theme]) {
-  --dsw-alias-bg-base: #edf4e9;
-  --dsh-boot-bg: #edf4e9;
+  --dsw-alias-bg-base: #eef6ed;
+  --dsh-boot-bg: #eef6ed;
+  background-color: #eef6ed;
+  --dsw-alias-brand-primary: #22598c;
+  --dsw-alias-border-l2: #d6dee6;
 }
 .mm-auth {
   box-sizing: border-box; margin: 0; min-height: 100svh;
   display: grid; grid-template-rows: auto 1fr;
-  color: #193a31; background: linear-gradient(145deg, #edf4ea, #f6f8f3 58%, #e4f1e9);
+  color: #193a31; background: linear-gradient(145deg, #e5f3e8, #f2f8ef 58%, #ddf0e6);
   font: 16px/1.6 Inter, "Segoe UI", "Microsoft YaHei", sans-serif;
 }
 .mm-auth * { box-sizing: border-box; }
@@ -165,7 +168,7 @@ html[data-maimi-web] body:not([data-ds-dark-theme]) {
 .mm-auth main {
   align-self: center; justify-self: center; width: min(430px, calc(100% - 36px));
   margin: 30px 0 max(35px, 10vh); padding: clamp(24px, 5vw, 38px);
-  border: 1px solid #ceDED3; border-radius: 22px; background: #fffffff2;
+  border: 1px solid #ceDED3; border-radius: 22px; background: #fbfef9;
   box-shadow: 0 15px 55px #27433312;
 }
 .auth-symbol {
@@ -209,8 +212,11 @@ dialog[aria-labelledby="maimi-idle-title"] p { color: #476155; margin: 0 0 22px;
 }
 
 /* Employee workbench; desktop and dark mode keep their native theme. */
-html[data-maimi-web] body:not([data-ds-dark-theme]) {--dsw-alias-bg-base:#f7f8fa;--dsh-boot-bg:#f7f8fa;--dsw-alias-brand-primary:#22598c;--dsw-alias-border-l2:#d6dee6}
-html[data-maimi-web] #root:empty,html[data-maimi-web] #root [data-dsh-boot]{background:#f7f8fa}
+/* Keep native mascot, wordmark, title, composer, and controls untouched. */
+html[data-maimi-web] [data-phase="hero"] [class*="_titleGroup"] > [class*="_previewBadge"] { display: none; }
+html[data-maimi-web] [data-chat-running] [class*="_runningIcon"]:has([class*="_runningWhale"]) { display:none; }
+html[data-maimi-web] [data-plugin="@deepseek-ai/dsh-client-ui-brand-official"] canvas { display:none; }
+html[data-maimi-web] #root:empty,html[data-maimi-web] #root [data-dsh-boot]{background:var(--dsh-boot-bg,#eef6ed)}
 html[data-maimi-web] #root [data-dsh-boot] > :first-child{background:#fff;border-color:#d6dee6}
 .mm-client-download,.mm-download-dialog button,.mm-issue-jump{font:inherit;color:inherit;border:1px solid var(--dsw-alias-border-l2,#cad4df);border-radius:6px;padding:6px 10px;background:var(--dsw-alias-bg-base,#fff);cursor:pointer}
 .mm-client-download{width:100%;text-align:center;white-space:nowrap;font-size:12px}

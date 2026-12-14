@@ -4,6 +4,15 @@
   ClearErrors
   Rename "$PLUGINSDIR\7z-out\resources" "$OUTDIR\resources"
   IfErrors MaimiInstallWith7zip
+  ; On a same-volume upgrade, transfer large top-level runtime files by
+  ; directory entry as well. Any move which fails stays in the source for
+  ; the ordinary CopyFiles fallback. No installed file is deleted here.
+  Rename "$PLUGINSDIR\7z-out\${APP_EXECUTABLE_FILENAME}" "$OUTDIR\${APP_EXECUTABLE_FILENAME}"
+  Rename "$PLUGINSDIR\7z-out\dxcompiler.dll" "$OUTDIR\dxcompiler.dll"
+  Rename "$PLUGINSDIR\7z-out\icudtl.dat" "$OUTDIR\icudtl.dat"
+  Rename "$PLUGINSDIR\7z-out\resources.pak" "$OUTDIR\resources.pak"
+  Rename "$PLUGINSDIR\7z-out\LICENSES.chromium.html" "$OUTDIR\LICENSES.chromium.html"
+  Rename "$PLUGINSDIR\7z-out\locales" "$OUTDIR\locales"
   ClearErrors
     IntOp $R1 $R1 + 1
     ClearErrors

@@ -7,11 +7,13 @@ import os
 from pathlib import Path
 import stat
 import tempfile
+import threading
 import tracemalloc
 import unittest
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
+import anyio
 from starlette.requests import ClientDisconnect, Request
 from test_sales_download_lifecycle_pg import DSN, ROOT, connect
 from app import personal_cloud_files as files, storage_api as api, storage_lifecycle as storage
@@ -55,6 +57,134 @@ class ManagedStreamTests(unittest.IsolatedAsyncioTestCase):
         request = AsyncMock()
         request.is_disconnected.return_value = False
         return await files.managed_download(request, reader)
+
+    def seed_download(self):
+        row = self.store.put(self.owner, self.sid, request_id=str(uuid4()), kind='ordinary', name='fixture.bin',
+                             media_type='application/octet-stream', data=b'A'*(storage.DOWNLOAD_BLOCK_BYTES+1))
+        return row['file_id']
+
+    async def test_cancelled_download_start_releases_committed_lease_before_stream(self):
+        for mode in ('task', 'scope'):
+            with self.subTest(mode=mode):
+                fid = self.seed_download()
+                begin = self.store.begin_download
+                committed, resume = threading.Event(), threading.Event()
+                scopes = []
+
+                def pause(*args):
+                    lease = begin(*args)
+                    committed.set()
+                    self.assertTrue(resume.wait(10))
+                    return lease
+
+                async def requested():
+                    with anyio.CancelScope() as scope:
+                        scopes.append(scope)
+                        await api.managed_response(self.owner, self.sid, fid, self.store, AsyncMock(), human=True)
+                        self.fail('a cancelled download was served')
+
+                with patch.object(self.store, 'begin_download', pause):
+                    job = asyncio.create_task(requested())
+                    try:
+                        self.assertTrue(await asyncio.to_thread(committed.wait, 5))
+                        if mode == 'scope':
+                            scopes[0].cancel()
+                        else:
+                            job.cancel()
+                            await asyncio.sleep(0)
+                            job.cancel()
+                        await asyncio.sleep(0)
+                    finally:
+                        resume.set()
+                    if mode == 'task':
+                        with self.assertRaises(asyncio.CancelledError):
+                            await job
+                    else:
+                        await job
+                with connect() as db:
+                    row = db.execute('''SELECT d.completed_at,f.first_transfer_at
+                      FROM platform.storage_downloads d JOIN platform.storage_files f USING(file_id)
+                      WHERE d.file_id=%s''', (fid,)).fetchone()
+                self.assertIsNotNone(row['completed_at'])
+                self.assertIsNone(row['first_transfer_at'])
+                self.store.expire_file(self.owner, self.sid, fid)
+                self.store.cleanup()
+                self.assertFalse((self.directory_path/fid).exists())
+
+    async def test_file_checksum_releases_account_lock_and_lease_prevents_cleanup(self):
+        fid = self.seed_download()
+        lease = self.store.begin_download(self.owner, self.sid, fid)
+        read = self.store.blobs.download_hashes
+        entered, resume = threading.Event(), threading.Event()
+
+        def paused(*args):
+            entered.set()
+            self.assertTrue(resume.wait(12))
+            return read(*args)
+
+        def unrelated_io():
+            self.assertTrue(self.store.list_files(self.owner))
+            self.store.expire_file(self.owner, self.sid, fid)
+            self.assertGreaterEqual(self.store.cleanup()['deferred'], 1)
+            self.assertTrue((self.directory_path/fid).is_file())
+
+        with patch.object(self.store.blobs, 'download_hashes', paused):
+            job = asyncio.create_task(asyncio.to_thread(self.store.read_download, self.owner, self.sid,
+                                                         lease['lease_id'], block_hashes=True))
+            try:
+                self.assertTrue(await asyncio.to_thread(entered.wait, 5))
+                await asyncio.wait_for(asyncio.to_thread(unrelated_io), 5)
+            finally:
+                resume.set()
+            self.assertEqual(len(await job), 2)
+        self.store.abandon_download(self.owner, self.sid, lease['lease_id'])
+        self.store.cleanup()
+        self.assertFalse((self.directory_path/fid).exists())
+
+    async def test_stale_lease_or_changed_descriptor_discards_verified_results(self):
+        for mode in ('abandoned', 'expired', 'changed'):
+            with self.subTest(mode=mode):
+                fid = self.seed_download()
+                lease = self.store.begin_download(self.owner, self.sid, fid)
+                read = self.store.blobs.download_hashes
+
+                def race(*args):
+                    data = read(*args)
+                    if mode == 'abandoned':
+                        self.store.abandon_download(self.owner, self.sid, lease['lease_id'])
+                    elif mode == 'expired':
+                        with connect() as db:
+                            db.execute('UPDATE platform.storage_downloads SET expires_at=clock_timestamp() WHERE lease_id=%s',
+                                       (lease['lease_id'],))
+                    else:
+                        with connect() as db:
+                            db.execute('UPDATE platform.storage_downloads SET expected_sha256=%s WHERE lease_id=%s',
+                                       ('e'*64,lease['lease_id']))
+                    return data
+
+                with patch.object(self.store.blobs,'download_hashes', race):
+                    with self.assertRaisesRegex(storage.StorageError, 'storage_download_expired'):
+                        self.store.read_download(self.owner, self.sid, lease['lease_id'], block_hashes=True)
+                self.store.abandon_download(self.owner, self.sid, lease['lease_id'])
+
+    async def test_revocation_during_hash_and_replaced_file_never_count_as_downloads(self):
+        fid = self.seed_download()
+        async def revoke():
+            raise storage.StorageError('revoked', 403)
+        with self.assertRaisesRegex(storage.StorageError, 'revoked'):
+            await api.managed_response(self.owner, self.sid, fid, self.store, revoke, human=True)
+        response = await api.managed_response(self.owner, self.sid, fid, self.store, AsyncMock(), human=True)
+        self.assertEqual(len(await anext(response.body_iterator)), storage.DOWNLOAD_BLOCK_BYTES)
+        replacement = self.directory_path/'replacement'
+        replacement.write_bytes(b'B'*(storage.DOWNLOAD_BLOCK_BYTES+1))
+        replacement.replace(self.directory_path/fid)
+        with self.assertRaisesRegex(storage.StorageError, 'storage_blob_changed'):
+            await anext(response.body_iterator)
+        with connect() as db:
+            self.assertIsNone(db.execute('SELECT first_transfer_at FROM platform.storage_files WHERE file_id=%s',
+                                         (fid,)).fetchone()['first_transfer_at'])
+            self.assertEqual(db.execute('SELECT count(*) AS n FROM platform.storage_downloads WHERE file_id=%s AND completed_at IS NULL',
+                                        (fid,)).fetchone()['n'], 0)
 
     async def test_workspace_limit_memory_integrity_and_native_interoperation(self):
         loop = asyncio.get_running_loop()

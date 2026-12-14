@@ -14,7 +14,10 @@ def request(path, headers=(), method="GET"):
 class WorkspaceProgramRollover(unittest.IsolatedAsyncioTestCase):
     async def test_previous_and_current_immutable_programs_have_their_advertised_bytes(self):
         urls = (web._PRIOR_WORKSPACE_URL, web._V1_WORKSPACE_URL, web._SITE_V1_URL, web.WORKSPACE_URL, *web._R4_REPRESENTATIONS)
-        self.assertEqual(len(set(urls)), 9)
+        self.assertEqual(len(set(urls)), 13)
+        self.assertEqual(web._LEGACY_WORKSPACE_URL, '/maimi/web/static/8f87f70433fd3f94ebd5c64e5b6a68f6fedc8101933ab3063a04dedbfe2dd399-workspace.js')
+        self.assertIn('/maimi/web/static/d9680dc94015a31af6ad550fbf9c86a2a877943b1b156cb4e934e40516020b37-workspace.js', urls)
+        self.assertIn('/maimi/web/static/d0160901fe7234f55082416c1b1af678bf84a21b89744ff90af99328ffa97cc9-workspace.js', urls)
         self.assertIn(web._LEGACY_WORKSPACE_URL, urls)
         self.assertNotEqual(web._LEGACY_WORKSPACE_URL, web.WORKSPACE_URL)
         self.assertIn('/maimi/web/static/3c70724ee8b4a45007910e0df570e60d6e4a346192a77c8ae96aed317e0ccb98-workspace.js', urls)

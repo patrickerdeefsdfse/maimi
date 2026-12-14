@@ -269,14 +269,18 @@ async def human_download_response(request, *, owner, session, file_id, store=Non
 
 
 async def managed_response(owner, session, file_id, store, authorize, *, human):
-    lease = await invoke(store.begin_download, owner, session, file_id)
-    size = lease['expected_bytes']
-    deadline = time.monotonic() + lease['lease_seconds']
+    lease = None
     settled = False
+
+    def acquire():
+        nonlocal lease
+        # _finish_thread drains the database call even if the request task is
+        # cancelled. Keep its committed lease available to the cleanup path.
+        lease = store.begin_download(owner, session, file_id)
 
     async def abandon():
         nonlocal settled
-        if settled:
+        if settled or lease is None:
             return
         settled = True
         with anyio.move_on_after(3, shield=True) as cleanup:
@@ -289,6 +293,11 @@ async def managed_response(owner, session, file_id, store, authorize, *, human):
             logger.warning('Managed download cleanup timed out')
 
     try:
+        with anyio.CancelScope(shield=True):
+            await invoke(acquire, wait_for_io=True)
+        await anyio.lowlevel.checkpoint_if_cancelled()
+        size = lease['expected_bytes']
+        deadline = time.monotonic() + lease['lease_seconds']
         if size > DOWNLOAD_BLOCK_BYTES:
             # Verify the entire object before sending its first byte. Recheck each
             # block before delivery so even an out-of-band edit cannot reach a client.

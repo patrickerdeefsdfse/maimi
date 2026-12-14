@@ -11,12 +11,12 @@
     let state = Object.freeze({status:'ready', busy:false}), disposed = false, paused = false;
     let pending = null, hooks = null, unsubscribe = null;
     let connectionTimer = null, retryTimer = null, refreshTimer = null, presenceTimer = null;
-    let presencePending = false, presenceQueued = false, generation = 0, busyCheckedAt = 0;
+    let presencePending = false, presenceQueued = null, generation = 0, busyCheckedAt = 0;
     let replaceTransport = false, sendCheck = null;
     const foreground=()=>options.foreground?.()!==false;
     const nativeReady=()=>!!hooks && hooks.getState()==='connected' &&
       (!hooks.getGeneration || Number.isSafeInteger(hooks.getGeneration()));
-    let queueRequest=null, queueDeadline=0, queueStopped=false;
+    let queueRequest=null, queueDeadline=0, queueStopped=false, suspended=false;
     let budget = {started:now(), attempts:0, refreshes:0}, durable = false;
     try {
       const saved = JSON.parse(options.storage?.getItem(key) || 'null');
@@ -36,9 +36,10 @@
       if (now() < budget.started || now()-budget.started >= windowMs) budget={started:now(),attempts:0,refreshes:0};
     }
     function terminal() { return ['expired','blocked','signing_out'].includes(state.status); }
-    function clearTimers() {
-      for (const timer of [connectionTimer,retryTimer,refreshTimer,presenceTimer]) if(timer!==null)cancel(timer);
-      connectionTimer=retryTimer=refreshTimer=presenceTimer=null;
+    function clearTimers(includePresence=true) {
+      for (const timer of [connectionTimer,retryTimer,refreshTimer]) if(timer!==null)cancel(timer);
+      connectionTimer=retryTimer=refreshTimer=null;
+      if(includePresence&&presenceTimer!==null){cancel(presenceTimer);presenceTimer=null;}
     }
     function auth(status, iamConfirmed=false) {
       if (![401,403].includes(status) || disposed) return false;
@@ -53,13 +54,14 @@
       return true;
     }
     function active() {return !disposed&&!paused&&!terminal();}
-    async function request(path, body, keepalive=false, sendProbe=false) {
+    async function request(path, body, keepalive=false, sendProbe=false, checkActivity=false) {
       if(path===options.presenceURL)body={...body,foreground:body.present===true&&foreground()};
       const controller = new AbortController();
       let timeout;
       const expired=new Promise((resolve,reject)=>{timeout=later(()=>{controller.abort();reject(Error('CONTROL_TIMEOUT'));},15000);});
       try {return await Promise.race([expired,(async()=>{
         const headers = {'Content-Type':'application/json'};
+        if(checkActivity&&path===options.presenceURL&&body.present)headers['X-Maimi-Presence']='activity-status';
         if (path === options.presenceURL && body.present && body.foreground) {
           if (sendProbe) headers['X-Maimi-Presence'] = 'before-send';
           const elapsed = target.__MAIMI_TAKE_EDITOR_MS__?.();
@@ -67,6 +69,17 @@
           else {
             const workspace = target.__MAIMI_TAKE_WORKSPACE_EDITOR_MS__?.();
             if (Number.isInteger(workspace)) headers['X-Maimi-Workspace-Editor-Ms'] = String(workspace);
+            else {
+              const page = target.__MAIMI_TAKE_PAGE_EDITOR_MS__?.();
+              if (Number.isInteger(page?.ms)) {
+                if (page.source === 'chat') headers['X-Maimi-Chat-Editor-Ms'] = String(page.ms);
+                if (page.source === 'reload') headers['X-Maimi-Reload-Editor-Ms'] = String(page.ms);
+                if (page.source === 'resume') headers['X-Maimi-Resume-Editor-Ms'] = String(page.ms);
+              } else {
+                const reply = target.__MAIMI_TAKE_VISIBLE_REPLY_MS__?.();
+                if (Number.isInteger(reply)) headers['X-Maimi-Visible-Reply-Ms'] = String(reply);
+              }
+            }
           }
         }
         const response=await options.request(path,{method:'POST',headers,body:JSON.stringify(body),credentials:'same-origin',cache:'no-store',signal:controller.signal,...(keepalive?{keepalive:true}:{})});
@@ -76,28 +89,34 @@
       })()]);}
       finally {cancel(timeout);}
     }
-    async function presence(present=true, changedVisibility=false) {
+    async function presence({present=true, changed=false, checkActivity=false, resume=false}={}) {
       if (disposed||terminal()||(present&&paused)) return;
-      if(present&&presencePending){if(changedVisibility)presenceQueued=true;return;}
+      if(present&&presencePending){
+        if(changed||checkActivity)presenceQueued={
+          checkActivity:checkActivity||!!presenceQueued?.checkActivity,
+          resume:resume||!!presenceQueued?.resume,
+        };
+        return;
+      }
       if(present)presencePending=true;
       const current=generation;
       try {
-        const response=await request(options.presenceURL,{client_id:options.clientId,present},!present);
+        const response=await request(options.presenceURL,{client_id:options.clientId,present},!present,false,checkActivity);
         if (disposed||paused||!present||current!==generation) return;
         if(auth(response.status))return;
-        if(response.status===409&&response.value?.detail==='personal_cloud_open_required'&&!queueStopped&&!pending){replaceTransport=true;queueStopped=true;publish({status:'idle_released'});}
+        if(response.status===409&&response.value?.detail==='personal_cloud_open_required'&&!queueStopped&&!pending&&!suspended)released(resume);
         else if(response.ok&&typeof response.value?.busy==='boolean'){busyCheckedAt=now();publish({busy:response.value.busy});}
       } catch {} finally {
-        if(present){presencePending=false;if(presenceQueued){presenceQueued=false;void presence();}}
+        if(present){presencePending=false;if(presenceQueued){const next=presenceQueued;presenceQueued=null;void presence(next);}}
       }
     }
     function schedulePresence() {
       if(!active())return;
       if(presenceTimer!==null)cancel(presenceTimer);
-      presenceTimer=later(()=>{presenceTimer=null;void presence();schedulePresence();},30000);
+      presenceTimer=later(()=>{presenceTimer=null;void presence({checkActivity:true});schedulePresence();},30000);
     }
     function nativeState() {
-      if(!active()||!hooks||queueStopped)return;
+      if(!active()||!hooks||queueStopped||suspended||queueRequest)return;
       const value=hooks.getState();
       if(nativeReady()&&!replaceTransport) {
         target.__MEGMEET_ENTRY_TIMING__?.mark('transport_ready');
@@ -121,31 +140,36 @@
     async function recover(reason='manual') {
       if(!active()||!foreground()||options.online?.()===false)return false;
       if(pending)return pending;
+      const continuing=suspended&&reason==='resume';
+      suspended=false;
       if(reason==='manual'){queueStopped=false;queueRequest=null;queueDeadline=0;budget={started:now(),attempts:0,refreshes:0};}
       else if(reason==='user_activity'&&state.status==='idle_released'){queueStopped=false;}
       else if(queueStopped)return false;
       resetOldBudget();
-      if(budget.attempts>=3){publish({status:'recovery_failed'});return false;}
-      if(connectionTimer!==null)cancel(connectionTimer);connectionTimer=null;
-      budget.attempts++;storeBudget();
+      if(!continuing&&budget.attempts>=3){publish({status:'recovery_failed'});return false;}
+      clearTimers(false);
+      if(!continuing){budget.attempts++;storeBudget();}
       const current=++generation;
       publish({status:'recovering'});
       const attempt=(async()=>{
         const until=queueDeadline||now()+300000;
         try {
-          if(reason!=='manual'&&reason!=='user_activity'&&!queueRequest){
+          if(!continuing&&reason!=='manual'&&reason!=='user_activity'&&!queueRequest){
             const probe=await request(options.presenceURL,{client_id:options.clientId,present:true});
             if(!active()||generation!==current)return false;
-            if(auth(probe.status))return false;
+            if(auth(probe.status)){if(probe.status===401&&active())publish({status:'recovery_failed'});return false;}
             if(probe.status===409&&probe.value?.detail==='personal_cloud_open_required'){replaceTransport=true;queueStopped=true;publish({status:'idle_released'});return false;}
             if(!probe.ok)throw Error('HOST_STATE_UNKNOWN');
           }
           while(active()&&generation===current&&now()<until) {
-            if(!foreground())return false;
+            if(!foreground()){
+              // Resuming a paused poll must reuse its ticket and original deadline.
+              suspended=true;queueDeadline=until;return false;
+            }
             if(queueDeadline&&now()>=queueDeadline){queueStopped=true;publish({status:'queue_expired'});return false;}
             const response=await request(options.openURL,queueRequest?{queue_request_id:queueRequest}:{});
             if(!active()||generation!==current)return false;
-            if(auth(response.status))return false;
+            if(auth(response.status)){if(response.status===401&&active())publish({status:'recovery_failed'});return false;}
             if((response.status===409&&['personal_cloud_queue_expired','personal_cloud_queue_cancelled'].includes(response.value?.detail))||response.status===429){queueStopped=true;publish({status:'queue_expired'});return false;}
             if(response.status===202) {
               const value=response.value;
@@ -183,21 +207,35 @@
         }
       })();
       pending=attempt;
-      try{return await attempt;}finally{if(pending===attempt)pending=null;}
+      try{return await attempt;}finally{
+        if(pending===attempt){
+          pending=null;
+          if(suspended&&foreground())void recover('resume');
+          else if(state.status==='recovering'&&nativeReady()&&!replaceTransport&&retryTimer===null)nativeState();
+        }
+      }
     }
     function attachNative(value) {
       unsubscribe?.();hooks=value;unsubscribe=hooks.subscribe(nativeState);nativeState();
       return()=>{if(hooks!==value)return;unsubscribe?.();unsubscribe=null;hooks=null;};
     }
-    function start(){if(disposed)return;paused=false;void presence();schedulePresence();nativeState();}
+    function wake(){
+      if(!active()||!foreground())return;
+      if(suspended)void recover('resume');
+      else if(state.status==='idle_released')void recover('user_activity');
+      else nativeState();
+    }
+    function start(){if(disposed)return;paused=false;wake();void presence();schedulePresence();}
     function pause(){
       if(disposed||paused)return;
-      void presence(false);paused=true;generation++;pending=null;sendCheck=null;clearTimers();
+      void presence({present:false});paused=true;generation++;
+      if(pending&&!queueStopped)suspended=true;
+      pending=null;sendCheck=null;presenceQueued=null;clearTimers();
       publish({});
     }
     const sendReady=()=>active() && foreground() && !queueStopped && !replaceTransport && nativeReady() && state.status==='ready';
     function released(userActivity){
-      if(!active()||pending||queueStopped&&state.status!=='idle_released')return;
+      if(!active()||pending||suspended||queueStopped&&state.status!=='idle_released')return;
       replaceTransport=true;queueStopped=true;publish({status:'idle_released'});
       if(userActivity&&foreground())void recover('user_activity');
     }
@@ -246,11 +284,15 @@
       readyForTyping:()=>active() && nativeReady() && !replaceTransport && !pending && state.status==='ready',
       subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn);},
       recover,attachNative,auth,start,pause,beforeSend,released,
-      visibility:()=>{publish({});void presence(true,true);if(foreground())nativeState();},
+      visibility:(resume=false)=>{
+        publish({});
+        if(resume)wake();else if(foreground())nativeState();
+        void presence({changed:true,checkActivity:resume,resume});
+      },
       cancelQueue:async()=>{
         if(!queueRequest||queueStopped)return;
         const request_id=queueRequest;
-        queueStopped=true;generation++;pending=null;sendCheck=null;clearTimers();publish({status:'queue_cancelling'});
+        queueStopped=true;suspended=false;generation++;pending=null;sendCheck=null;clearTimers(false);publish({status:'queue_cancelling'});
         let confirmed=false;
         try{confirmed=(await request('/v1/personal-cloud/queue/cancel',{request_id})).ok;}catch{}
         if(queueRequest===request_id&&state.status==='queue_cancelling'){
@@ -270,7 +312,7 @@
   'use strict';
   const original=window.fetch.bind(window),listeners=new Set();
   const activityURL='/v1/personal-cloud/web/activity';
-  let mounted=false,activityPending=false,lastActivity=0,pollPending=false,pollTimer=null,requestsPending=0;
+  let mounted=false,activityPending=false,lastActivity=0,requestsPending=0;
   let snapshot=Object.freeze({status:'ready',busy:false}),panel=null;
   const watchedDocuments=new WeakSet(),watchedFrames=new WeakSet();
   const events=['pointerdown','keydown','input','wheel','touchstart'];
@@ -283,7 +325,9 @@
   window.addEventListener('maimi:web-session-ended',()=>recovery.auth(401,true));
   function publish(value){snapshot=Object.freeze({...snapshot,...value});for(const fn of listeners){try{fn(snapshot);}catch{}}renderStatus();}
   recovery.subscribe(publish);
-  function pathOf(input){try{const url=new URL(typeof input==='string'?input:input?.url||String(input),location.href);return url.origin===location.origin?url.pathname:'';}catch{return '';}}
+  // DSH calls fetch('api/session/prompt') under <base href="/">. Match fetch's
+  // document base so relative RPCs receive the same checks as absolute URLs.
+  function pathOf(input){try{const url=new URL(typeof input==='string'?input:input?.url||String(input),document.baseURI||location.href);return url.origin===location.origin?url.pathname:'';}catch{return '';}}
   function nativePath(path){return ['/api/','/plugins/','/assets/','/ext/','/__megmeet/','/v1/personal-cloud/'].some(prefix=>path.startsWith(prefix));}
   function terminal(){return ['expired','blocked','signing_out'].includes(snapshot.status);}
   function renderStatus(){
@@ -327,7 +371,7 @@
     if(!document.hidden && snapshot.status==='idle_released')void recovery.recover('user_activity');
     if(terminal()||activityPending||Date.now()-lastActivity<15000)return;
     lastActivity=Date.now();activityPending=true;
-    try{await statusResponse(await original(activityURL,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',credentials:'same-origin',cache:'no-store'}),true);}catch{}finally{activityPending=false;}
+    try{await statusResponse(await original(activityURL,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(15000)}),true);}catch{}finally{activityPending=false;}
   }
   const userActivity=event=>{if(event.isTrusted===true)void markActivity();};
   function watchDocument(doc){
@@ -355,18 +399,16 @@
     }
     findFrames(doc.documentElement);
   }
-  async function checkStatus(){
-    if(terminal()||pollPending)return;pollPending=true;
-    try{await statusResponse(await original(activityURL,{credentials:'same-origin',cache:'no-store'}));}catch{}finally{pollPending=false;}
-  }
   window.fetch=async(...args)=>{
     const path=pathOf(args[0]),native=nativePath(path);
     if(native&&terminal())return new Response(JSON.stringify({detail:snapshot.status==='blocked'?'account_unavailable':'authentication_required'}),{status:snapshot.status==='blocked'?403:401,headers:{'Content-Type':'application/json'}});
     if(native)requestsPending++;
+    let reply;
     try{
       const method=args[1]?.method||args[0]?.method||'GET';
       if(method.toUpperCase()==='POST'&&/^(?:\/v1\/personal-cloud\/native)?\/api\/session\/(?:create|prompt)$/.test(path)){
         const signal=args[1]?.signal||args[0]?.signal;
+        if(path.endsWith('/prompt'))reply=window.__MAIMI_BEGIN_VISIBLE_REPLY__?.();
         if(!await recovery.beforeSend(signal)){
           signal?.throwIfAborted();
           throw Error('工作区连接尚未就绪，本次请求尚未发送。请保留当前输入，连接恢复后再试。');
@@ -374,25 +416,23 @@
         signal?.throwIfAborted();
       }
       const response=await original(...args);
+      if(reply){reply(response.ok);reply=null;}
       // A project-specific 403 is not proof that the employee account is disabled.
       if(native&&response.status===401)recovery.auth(response.status);
       if(native&&response.status===409){try{if((await response.clone().json())?.detail==='personal_cloud_open_required')recovery.released(false);}catch{}}
       return response;
-    }finally{if(native)requestsPending--;}
+    }finally{if(native)requestsPending--;reply?.(false);}
   };
-  function mount(){if(mounted)return;mounted=true;watchDocument(document);recovery.start();renderStatus();pollTimer=setInterval(checkStatus,30000);}
+  function mount(){if(mounted)return;mounted=true;watchDocument(document);recovery.start();renderStatus();}
   let wasHidden=document.hidden;
-  document.addEventListener('visibilitychange',async()=>{
+  document.addEventListener('visibilitychange',()=>{
     const returned=wasHidden&&!document.hidden;
     wasHidden=document.hidden;
-    if(mounted&&!terminal())recovery.visibility();
-    if(!returned||!mounted||terminal())return;
-    if(snapshot.status==='idle_released'){void recovery.recover('user_activity');return;}
-    try{await statusResponse(await original(activityURL,{credentials:'same-origin',cache:'no-store'}),true);}catch{}
+    if(mounted&&!terminal())recovery.visibility(returned);
   });
   window.addEventListener('maimi:editor-sample-ready',()=>{if(mounted&&!terminal())recovery.visibility();},{once:true});
-  window.addEventListener('pagehide',()=>{recovery.pause();if(pollTimer!==null)clearInterval(pollTimer);pollTimer=null;});
-  window.addEventListener('pageshow',event=>{if(event.persisted&&mounted&&!terminal()){recovery.start();if(pollTimer===null)pollTimer=setInterval(checkStatus,30000);}});
+  window.addEventListener('pagehide',()=>recovery.pause());
+  window.addEventListener('pageshow',event=>{if(event.persisted&&mounted&&!terminal())recovery.start();});
   window.addEventListener('online',()=>{if(!terminal())void recovery.recover('online');});
   document.readyState==='loading'?document.addEventListener('DOMContentLoaded',mount,{once:true}):mount();
 })();

@@ -9,17 +9,27 @@ const {createDeviceSession}=require('./company-auth/device-session.cjs');
 export function createCompanyDeviceLogin({directory,safeStorage,api,platform=process.platform}) {
  const store=createRememberedStore({directory,safeStorage,platform});
  const device=createDeviceSession({store,api});
- let stopped=false;
+ let stopped=false, oneSession=false;
+ function canRemember() {
+  // Only a local content error before any request permits the browser-only flow.
+  // A pending rotation, a server error or an unsafe path must never enter it.
+  store.checkPaths();
+  if(!store.available())return false;
+  try {store.read();return true;}
+  catch(error) {
+   if(['DEVICE_DECRYPTION_UNAVAILABLE','DEVICE_RECORD_INVALID'].includes(error.code))return false;
+   throw error;
+  }
+ }
  return {
   status:()=>device.status(),
   blockResume(){store.block();device.cancel();},
   async authenticate({openBrowser,signal,onStatus=()=>{}}) {
    if(stopped)throw Error('COMPANY_DEVICE_LOGIN_STOPPED');
    signal?.throwIfAborted();
-   // No plaintext fallback. If OS encryption is temporarily unavailable, preserve
-   // the encrypted proof and use a one-session login without enrolling a device.
-   if(!store.available()) {
-    onStatus('安全存储暂不可用，本次使用公司网页登录。');
+   oneSession=!canRemember();
+   if(oneSession) {
+    onStatus('暂时无法读取设备登录记录，请通过公司网页登录。本次不会保存登录。');
     return api.signIn(openBrowser,{signal,onStatus});
    }
    onStatus('正在恢复公司登录…');
@@ -34,7 +44,13 @@ export function createCompanyDeviceLogin({directory,safeStorage,api,platform=pro
    return login.auth;
   },
   async signOut(auth) {
-   // The persisted signed-out marker is written before any remote request.
+   // Leave an unreadable proof untouched. A later healthy startup will drain
+   // its revocation before restoring anything when the user signed out here.
+   if(oneSession) {
+    store.block();device.cancel();
+    try {await api.signOut(auth,{timeout:10000});return !device.status().pendingRevocation;}
+    catch {return false;}
+   }
    return device.forget(auth);
   },
   async stop(){stopped=true;await device.stop();},

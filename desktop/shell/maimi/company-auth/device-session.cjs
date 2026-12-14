@@ -73,6 +73,8 @@ function createDeviceSession({store, api, now = Date.now,
         try {
           const auth = await api.resumeDevice(clone(record), {signal: operationSignal});
           check(turn, operationSignal);
+          if (record.user && (record.user.user_no !== auth.user?.user_no
+              || record.user.account_no !== auth.user?.account_no)) throw Error('DEVICE_SUBJECT_MISMATCH');
           const doc = snapshot();
           if (store.blocked() || doc.active?.deviceId !== record.deviceId
               || doc.active?.pending?.requestId !== record.pending.requestId) throw cancelled();
