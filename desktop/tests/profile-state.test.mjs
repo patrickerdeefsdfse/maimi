@@ -80,3 +80,30 @@ test('the RC retires only the old bundled directory picker and leaves employee p
    assert.deepEqual(fs.readFileSync(file),saved);
  } finally {fs.rmSync(f.root,{recursive:true,force:true});}
 });
+
+test('RC.2 migrates only a seeded Computer Use bundle and preserves explicit personal installs',()=>{
+  for(const explicit of [false,true]){
+    const f=fixture();
+    const old='@deepseek-ai/dsh-cua-bundle';
+    try {
+      const args={...f,bundles:['base','web'],patch:[]};
+      prepareDesktopProfile({...args,optionalBundles:[old]});
+      const manifest=path.join(f.profileRoot,'package.json');
+      const file=path.join(f.profileRoot,'cordis.patch.yml');
+      fs.writeFileSync(file,'- id: agent-default-model\n  config:\n    model: my-model\n');
+      const original=fs.readFileSync(file);
+      if(explicit){
+        const pkg=JSON.parse(fs.readFileSync(manifest));
+        pkg.dependencies[old]='file:custom-bundle';
+        fs.writeFileSync(manifest,JSON.stringify(pkg));
+      }
+      const upgrade={...args,optionalBundles:[],retiredOptionalBundles:[old]};
+      prepareDesktopProfile(upgrade);
+      prepareDesktopProfile(upgrade);
+      const pkg=JSON.parse(fs.readFileSync(manifest));
+      assert.equal(pkg.dsh.profile.bundles.includes(old),explicit);
+      assert.equal(pkg.dependencies[old],explicit?'file:custom-bundle':undefined);
+      assert.deepEqual(fs.readFileSync(file),original);
+    } finally {fs.rmSync(f.root,{recursive:true,force:true});}
+  }
+});

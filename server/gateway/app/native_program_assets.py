@@ -16,8 +16,9 @@ COMBO = re.compile(r'\?(?P<files>(?:@[a-z0-9_.-]+/)?[a-z0-9_.-]+/client\.js'
 BAKED_COMPANY = (324440, 'd8bb4bd7a987c09269c5f03b1c8c36d903d0d189d32e31b24de978786d3ed17f')
 PREVIOUS_COMPANY = (324087, '22165b709c965e6ca08b8cec22b5f40baf7a2cdd04a47986b350415913c4cb64')
 EARLIER_COMPANY = (323570, 'f44c39f25eb61af91dabe58a5214429dbb4f430470d0de1a8ea9edaa32985c58')
-BAKED_SETTINGS = (102080, 'd94ce8a045e78f05cb7f0844c0e9d9b7dbd65d54d7c5276c674538d76753d6f4')
-PREVIOUS_SETTINGS = (102140, '80a81e9d383c4c67f670123deb0c0d90a317e9b0e675958a3e5766a5d51c592a')
+BAKED_SETTINGS = (102048, 'f44306fb87d9f01127362ddb57273e6212bc86d8278313156a90e40de9a39f50')
+PREVIOUS_SETTINGS = (102080, 'd94ce8a045e78f05cb7f0844c0e9d9b7dbd65d54d7c5276c674538d76753d6f4')
+EARLIER_SETTINGS = (102140, '80a81e9d383c4c67f670123deb0c0d90a317e9b0e675958a3e5766a5d51c592a')
 PUBLIC_ASSETS = {COMPANY_FILE: BAKED_COMPANY, SETTINGS_FILE: BAKED_SETTINGS}
 
 
@@ -100,7 +101,8 @@ async def read_native_program(response, validate, modules):
         return body, modules.etag(body)
     if len(modules) == 1:
         name = next(iter(modules))
-        pins = (PUBLIC_ASSETS[name], PREVIOUS_COMPANY, EARLIER_COMPANY) if name == COMPANY_FILE else (PUBLIC_ASSETS[name], PREVIOUS_SETTINGS)
+        pins = ((PUBLIC_ASSETS[name], PREVIOUS_COMPANY, EARLIER_COMPANY) if name == COMPANY_FILE
+                else (PUBLIC_ASSETS[name], PREVIOUS_SETTINGS, EARLIER_SETTINGS))
         if any(len(body) == size for size, _ in pins):
             digest = hashlib.sha256(body).hexdigest()
             if (len(body), digest) in pins:

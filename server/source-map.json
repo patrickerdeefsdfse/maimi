@@ -1,5 +1,5 @@
 {
-  "snapshot_date": "2026-12-14",
+  "snapshot_date": "2026-12-15",
   "hash_algorithm": "sha256",
   "content": "git-blob",
   "exclusions": [
@@ -19,7 +19,7 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "0c2c8f7648b5967aa0cca28cc039b9d8e3f3540136fb09c28783d33207389511"
+      "sha256": "b2e27457b862bd14f11168cff11198336193e9ffee5c192d6334704c39012b05"
     },
     {
       "path": "CONTRIBUTING.md",
@@ -127,7 +127,11 @@
     },
     {
       "path": "deploy/kustomize/base/kustomization.yaml",
-      "sha256": "d6b0f194e8ade867a8d50fd4b75002b43117e3b5859cab494855806f542207ae"
+      "sha256": "bd8ef0c01c15cc1ca6205d1d88a11ef10d75c5831e4af0fac8278303fd1d6105"
+    },
+    {
+      "path": "deploy/kustomize/base/maimi-production-execution/ConfigMap/maimi-native-execution-163beff88dadaf8c.json",
+      "sha256": "c16c2cdefc7554aa00e76511e5416d19f052d9de2d2f41a3d70cd4472b48cdb6"
     },
     {
       "path": "deploy/kustomize/base/maimi-production-execution/ConfigMap/maimi-native-execution-5372bd788d05a63e.json",
@@ -151,7 +155,7 @@
     },
     {
       "path": "deploy/kustomize/base/maimi-production-execution/Deployment/execution-manager.json",
-      "sha256": "d93707eed5b9d9839beb2befe7c9f3d2233bbb94a9667616dac9a9b66b17dd3f"
+      "sha256": "ddb8797437168673a577e2ab151d66414c7ceb201e831d9d7872104315d4f0d6"
     },
     {
       "path": "deploy/kustomize/base/maimi-production-execution/NetworkPolicy/manager-r96.json",
@@ -190,6 +194,10 @@
       "sha256": "8e3fb9429e5368cdff1a147cfcf61e50b877a08a9d12d0542f5fb778551e6a1a"
     },
     {
+      "path": "deploy/kustomize/base/maimi-production/ConfigMap/maimi-native-chat-8ac92222f6837a83.json",
+      "sha256": "f2a702ec803f60ca53fd4256c15179fd05650d80d4d788d9a329f18cc65a0794"
+    },
+    {
       "path": "deploy/kustomize/base/maimi-production/ConfigMap/maimi-native-chat-ad7931d0f9ed1cb6.json",
       "sha256": "14c3243893e7b73a36159477e2187a2f1912dbc44c58dfafa35e6a9660197778"
     },
@@ -215,11 +223,11 @@
     },
     {
       "path": "deploy/kustomize/base/maimi-production/Deployment/gateway.json",
-      "sha256": "0d18c612358ab8ca78a18c543495c560b3ab13acdc0d05ad89e34e2da717b34a"
+      "sha256": "4bba3a9b69131f533bee8454b788ec583ac8da13010e9bbaf161499aa2c28c87"
     },
     {
       "path": "deploy/kustomize/base/maimi-production/Deployment/personal-cloud-manager.json",
-      "sha256": "0694cd597c81aa197e09f9f10243413a682d972ee7b641aaa64ab908d74cdc3d"
+      "sha256": "990b6c562bdf5a419d0b1a3f7096eb266d4b7c279e9af174cc399691c1e1c84b"
     },
     {
       "path": "deploy/kustomize/base/maimi-production/Deployment/sales-orders.json",
@@ -287,7 +295,7 @@
     },
     {
       "path": "deploy/kustomize/bindings.json",
-      "sha256": "262ee809a65255a74b87ed7e8cb34c2e112b048930a6fc9a2250ba9da39469be"
+      "sha256": "a77a145d90f68f4f264b519d9771a234e9726853dcf40d3f8ffc02d76af35569"
     },
     {
       "path": "deploy/kustomize/controllers.json",
@@ -439,7 +447,7 @@
     },
     {
       "path": "desktop/README.md",
-      "sha256": "2da79e9fa08937fa23308c035a53ac42042320356638ece57bd772f78ffde239"
+      "sha256": "4d5848533d76a36047f79fa37e339b310fa7acf9c5e7ca788fc18a9dc3dea942"
     },
     {
       "path": "desktop/assets/Montserrat-OFL.txt",
@@ -451,7 +459,7 @@
     },
     {
       "path": "desktop/deps/current-windows.json",
-      "sha256": "cb58515671d85bcf277ebb3a30cb80696820d9f885b0e074226d435d396d7ff1"
+      "sha256": "c80266227c95e2c2b8ac428eeb72f311f43cd342057c7407d25051a251815123"
     },
     {
       "path": "desktop/deps/pins.json",
@@ -591,7 +599,7 @@
     },
     {
       "path": "desktop/runtime/plugins/managed/runtime/browser/package.json",
-      "sha256": "bb3f24772e9b515cb80ac720f03439fa40966afe7e5b8c49b9794c0c3323c1d9"
+      "sha256": "3aba9ecc0f24cae31a9c04c92854cc7d14754d860071369ce7a0e3a50704fab8"
     },
     {
       "path": "desktop/runtime/plugins/managed/runtime/browser/upstream.mjs",
@@ -623,7 +631,7 @@
     },
     {
       "path": "desktop/runtime/plugins/managed/runtime/context/package.json",
-      "sha256": "24e4052c3e5af962ca30cfe7266bac1e47f92dc06aaa59f075224edfbdd66b25"
+      "sha256": "eadb7eb67583c45e5d3b45509b2cd82f23c60c02a76382bdc9175c7b932f064d"
     },
     {
       "path": "desktop/runtime/plugins/managed/runtime/context/upstream.mjs",
@@ -663,7 +671,7 @@
     },
     {
       "path": "desktop/runtime/plugins/managed/runtime/genui/package.json",
-      "sha256": "da57a63bea131ed5c4315c24c9eb171496eb82a500fb53fa8405ae46e879c780"
+      "sha256": "a0867fa7b0e00f9ee360bdcea003cbd781683f73545735bdc162c7c57cec3430"
     },
     {
       "path": "desktop/runtime/plugins/managed/runtime/genui/upstream.mjs",
@@ -675,11 +683,11 @@
     },
     {
       "path": "desktop/runtime/plugins/managed/runtime/package.json",
-      "sha256": "0d2e5d72c6dfeed221c871cd1782401b2faa490dd4ceab24d251debcd80cc5f7"
+      "sha256": "64610fd2da1d13752de3e88a9d1bdfad4298a343eae008323252294c3d05dade"
     },
     {
       "path": "desktop/runtime/plugins/managed/runtime/policy.mjs",
-      "sha256": "a3f56d084143e9f4ba84c3d0cdab787aab6cee93eceef664a34e5ab9710d017d"
+      "sha256": "6a093c5bf00b361931297a623f2c92d7f7869d133d3fd58a58636a7905d8fc0b"
     },
     {
       "path": "desktop/runtime/plugins/managed/runtime/sidebar/LICENSE",
@@ -703,7 +711,7 @@
     },
     {
       "path": "desktop/runtime/plugins/managed/runtime/sidebar/package.json",
-      "sha256": "6678b1846f74f0928150528643ef3156c772152e5e1f4393b4b9c9cb2225cd4c"
+      "sha256": "79aa9e4f428cbaeadb6ccfb88754de523d75b41493fff690b9e938037709e38a"
     },
     {
       "path": "desktop/runtime/plugins/managed/runtime/sidebar/upstream.mjs",
@@ -743,7 +751,7 @@
     },
     {
       "path": "desktop/scripts/bundled_display_text.py",
-      "sha256": "f64045e2430a6ade236cf96e22d477964cb4d5707523df55e88f9bc056104296"
+      "sha256": "7f25587a318de00577253728fe997388bf10f2571e5d794ff484236b4b67b54b"
     },
     {
       "path": "desktop/scripts/compact-payload.mjs",
@@ -919,7 +927,7 @@
     },
     {
       "path": "desktop/shell/maimi/company-desktop-session.mjs",
-      "sha256": "465916939f48d5114ea1209353b43e76c13846586ca1f92ddf09dfb14eee255e"
+      "sha256": "465954ab63546e17c7ce1db240f3ee360f3b4fbf5cd46a9b92cfba910cf69de4"
     },
     {
       "path": "desktop/shell/maimi/company-device-login.mjs",
@@ -939,7 +947,7 @@
     },
     {
       "path": "desktop/shell/maimi/company-model-description.mjs",
-      "sha256": "61e4e937fc59b329824bbda2716c20ebf42e1a3596c240bfe9e07a99933e4add"
+      "sha256": "d3932588a1a3227a440948da131d26c42c183d740bcb8ef2bf1fe84fdc28a22a"
     },
     {
       "path": "desktop/shell/maimi/company-search.mjs",
@@ -995,7 +1003,7 @@
     },
     {
       "path": "desktop/shell/maimi/managed-plugin-source/policy.mjs",
-      "sha256": "a3f56d084143e9f4ba84c3d0cdab787aab6cee93eceef664a34e5ab9710d017d"
+      "sha256": "6a093c5bf00b361931297a623f2c92d7f7869d133d3fd58a58636a7905d8fc0b"
     },
     {
       "path": "desktop/shell/maimi/managed-plugin-source/profile.mjs",
@@ -1003,11 +1011,11 @@
     },
     {
       "path": "desktop/shell/maimi/native-build.mjs",
-      "sha256": "eb46d9eeb48f294ec0e20b13b284f81b954a28ea194be0e62513233194f760cb"
+      "sha256": "04f09561ab52fa635b125213f4a84e9f1869ba0216e627babfa09da7b4631f81"
     },
     {
       "path": "desktop/shell/maimi/native-company-host.mjs",
-      "sha256": "3915b0f9ca5194013d6f27822857ae011cd6ebf64f10232ecbcfbac0f9722b14"
+      "sha256": "f6c0cff89a3fe62e04353c8b864c5364f80cca1d645c8387de68de11321fa8cb"
     },
     {
       "path": "desktop/shell/maimi/native-desktop-ui/client.js",
@@ -1019,11 +1027,11 @@
     },
     {
       "path": "desktop/shell/maimi/native-desktop-ui/package.json",
-      "sha256": "2e119282219f0ea21f7828438ab40c03d58cde5e79f3e5ef13676e095073412c"
+      "sha256": "9c6cee5845da205875eb3e8c3f9b4215292179aaa1d132d056f0c68719415eb2"
     },
     {
       "path": "desktop/shell/maimi/profile-state.mjs",
-      "sha256": "474d3a4942950628154fa0d72bae498aa93bcd1084595be41efd0dbbda785f52"
+      "sha256": "cb94e24d8031b99e6ea02d7b5821e9ebe58fb20f79dd3608c96d68596e277d02"
     },
     {
       "path": "desktop/shell/maimi/trusted-native-digests.json",
@@ -1059,7 +1067,7 @@
     },
     {
       "path": "desktop/shell/package.json",
-      "sha256": "137c5b0129fc61a3444a3fe609c40f9ed5e2397ebc910e9463bcc2f76773a7df"
+      "sha256": "e0d5b4d188b22a83c161d6a19c01fca05e47fc9c85fd09fc67c4c503b885ba39"
     },
     {
       "path": "desktop/shell/pnpm-lock.yaml",
@@ -1515,7 +1523,7 @@
     },
     {
       "path": "desktop/tests/bundled-display.test.mjs",
-      "sha256": "87df9e4b43bd9698e27275fc0a6372078e74332e54ed8ab0e9c67883eee805be"
+      "sha256": "364f1126811ecb834bfcacb6e9d17a79435948086c31a8632fc05b54f3c4854f"
     },
     {
       "path": "desktop/tests/company-feed.test.mjs",
@@ -1523,7 +1531,7 @@
     },
     {
       "path": "desktop/tests/company-model-description.test.mjs",
-      "sha256": "c1ae5c5cb9fa2eb7aebbc7e0f83e40ad89a55e9ed04a51b75af582ae08a3b676"
+      "sha256": "c96632f6091ffc7d3c933253a24477487e05f52280c668cf50647f49067c3cf6"
     },
     {
       "path": "desktop/tests/company-search.test.mjs",
@@ -1555,7 +1563,7 @@
     },
     {
       "path": "desktop/tests/profile-state.test.mjs",
-      "sha256": "8018f2fbd3ce842da6d5abc67343d34de91100f02eb09bf7755617d97ee13048"
+      "sha256": "56c94675f799aae144c0852b807736998d14563b6fa86f1bb2f0d75fa33b7239"
     },
     {
       "path": "desktop/tests/self-check.test.mjs",
@@ -1595,7 +1603,7 @@
     },
     {
       "path": "docs/enterprise-skills.md",
-      "sha256": "e1b731cfc904418fe6013ce8bc7cae100d745e7f516482ec5d0fb821fcbdb5d5"
+      "sha256": "7ca8ec2ba9e46d2619b11357165e57b7bb244922c0b4f9a80f67ba8f1c946cf7"
     },
     {
       "path": "docs/material-service-design.zh-CN.md",
@@ -2119,7 +2127,7 @@
     },
     {
       "path": "server/gateway/app/maintenance_metrics.py",
-      "sha256": "af3decc8d93faf870dc5781c265a892098ef64ef5be02544c24c028f9880dd78"
+      "sha256": "04be085cfef5507b523653480a27961d488bdd73cedfc517504af9e01df5e2a3"
     },
     {
       "path": "server/gateway/app/migrate.py",
@@ -2135,7 +2143,7 @@
     },
     {
       "path": "server/gateway/app/native-batches.json",
-      "sha256": "41d350b0d17f179c9b9c31899e292ebc7630d92481268af56edba165ccab08b7"
+      "sha256": "aa7247998c4cc10b34ee3c77777a675e169a6da19fbd7ff3af95516d2d5aeba7"
     },
     {
       "path": "server/gateway/app/native_history.py",
@@ -2147,7 +2155,7 @@
     },
     {
       "path": "server/gateway/app/native_program_assets.py",
-      "sha256": "ab70a64f1efaff103255c46c31b0cfd39c045570db80a85a87dfbe4fbf729a16"
+      "sha256": "0f5cfac6d835795f35da17acfd0caed4d12069280ed358604d2f2fa061da1c16"
     },
     {
       "path": "server/gateway/app/native_workspace_state.py",
@@ -2259,7 +2267,7 @@
     },
     {
       "path": "server/gateway/app/personal_cloud.py",
-      "sha256": "bc00d588574548ff43f24ea15257e6d8a21333892b7e19aa82f25e4d50dbb4d1"
+      "sha256": "d4e46f65e1e5523765c14f8e51510d6f3799544ff621c97942bf88df32eceb69"
     },
     {
       "path": "server/gateway/app/personal_cloud_files.py",
@@ -2291,15 +2299,15 @@
     },
     {
       "path": "server/gateway/app/personal_cloud_web.py",
-      "sha256": "381584c35666b5a3042f8f395a49ae4453430a4614659d24eb6bb7e043cc4aa3"
+      "sha256": "2c50262d31cd98ed035200ede156d3e1ef7e19df7db9deda52fe87b4f3238110"
     },
     {
       "path": "server/gateway/app/personal_model_proxy.py",
-      "sha256": "78dc54bd7483dce588ad136c63724889ff9fdfd318f5e4bdcd9d5885c5b84675"
+      "sha256": "3624a95639855ece5fd65d6295ef23772b2e6344ef5044b52e3067b65b6605a3"
     },
     {
       "path": "server/gateway/app/personal_search.py",
-      "sha256": "a798f5d320d92a02757c175f1bfdc351beb587eb455d41a8905802a06b8fb64b"
+      "sha256": "ed10a2abfcff801e84c28dd481f23fb2a312f0f51a2ec3f0283fe2d4a5e0733c"
     },
     {
       "path": "server/gateway/app/plugin_admin.py",
@@ -2467,7 +2475,7 @@
     },
     {
       "path": "server/gateway/app/usage_producer.py",
-      "sha256": "f5bc74948db2d1c064e27cb9c844382a90853e1e22726f35d1d3dc90843f8a44"
+      "sha256": "deceee6a94db673cc6466818b0a3bf219cc2d01245c12f5bddf94da3cb9fae92"
     },
     {
       "path": "server/gateway/app/web_identity.py",
@@ -2807,7 +2815,7 @@
     },
     {
       "path": "server/manager/execution-overrides/k8s_worker_provider.py",
-      "sha256": "b00ae8a15e8e97de85061f1bf7a36b4015368fc7389662c4820cacf75fa6a373"
+      "sha256": "0260245031b16ee1c2f0c89595c804f5f29340bfc5c24b520eb4b667b2679b8d"
     },
     {
       "path": "server/manager/execution-overrides/manager_kubernetes.py",
@@ -2851,7 +2859,7 @@
     },
     {
       "path": "server/manager/personal-cloud/k8s_worker_provider.py",
-      "sha256": "22d7d160d5ea2b830c26c3b465b77b7e59d77371f0989f92a8a27d7791d17e9c"
+      "sha256": "bfdc001a9c02db7fdd530eda2fcec92ef87fed230cbad1ce5894464c4f1c0cb2"
     },
     {
       "path": "server/manager/personal-cloud/local_files_contract.py",
@@ -2935,7 +2943,7 @@
     },
     {
       "path": "server/release.json",
-      "sha256": "e5b50a77949d290b1829446242200213a258fc7716127cbe9e44370fe6b2a2f4"
+      "sha256": "cc63a25ce5b6b9e2ce7beddd9b406c87618498d316e17dd62f24ba5cfb3d3a4f"
     },
     {
       "path": "server/storage/nfs_owner_provisioner.py",
@@ -3042,6 +3050,10 @@
       "sha256": "50c29edcea72205dbab65567460939c3f312efe2122b4e15e903d2fbfa23ccf1"
     },
     {
+      "path": "server/tests/test_flash_model_policy.py",
+      "sha256": "509922410a7e378140c6627d68a613dfe5509c44fadf17d2949c1d524d9aee05"
+    },
+    {
       "path": "server/tests/test_idle_entry.cjs",
       "sha256": "da35f3a039522a0eb78d50c4c417db5c71b2263757bd68a168eb53f6d2a6d4d5"
     },
@@ -3055,7 +3067,7 @@
     },
     {
       "path": "server/tests/test_manager_readiness_pg.py",
-      "sha256": "cb3facc83523c212c87ca46271bcad19c08debc35872520a96741f85ecc5682f"
+      "sha256": "b0a0aa05322756367bdbfb814e45ea72a275f2868a58c85c8a42eab81977bc80"
     },
     {
       "path": "server/tests/test_model_catalog_metadata.py",
@@ -3084,6 +3096,10 @@
     {
       "path": "server/tests/test_request_trace.py",
       "sha256": "0f3812ed8826dff826d7349395266a067541eafd956c9d6486bff177fbcdbd92"
+    },
+    {
+      "path": "server/tests/test_response_revision.py",
+      "sha256": "1fc7c59abd6ccd498ab41f74b77b628ebcc96ad28cf064545595fb4cc72dd5f2"
     },
     {
       "path": "server/tests/test_returning_termination.py",
@@ -3187,15 +3203,19 @@
     },
     {
       "path": "server/worker/README.md",
-      "sha256": "9457828c67d8b2d34dfb2e50e49095e8f245c865e4be89df32c080f16efd3ec8"
+      "sha256": "5db4018f3d1713fde52c83772c1f0a6d8ffaae89aeb6751fd1436daea158c301"
+    },
+    {
+      "path": "server/worker/alpha4/catalog-default.test.mjs",
+      "sha256": "05dafebf4638d8560639c1cf1d5d2b4c34f09bdeab1cb3d81d5098bb5838e42a"
     },
     {
       "path": "server/worker/alpha4/configure-web-presets.mjs",
-      "sha256": "e3b9ffb6932f666c42d0428f196cc24a14c19700cc61788ed72a7a40b2c6d27b"
+      "sha256": "a02e9e5d17bb8d1d223a9b418df27240ba127b1ec23fb36403c748c13c1fca7b"
     },
     {
       "path": "server/worker/alpha4/enterprise-discovery-check.mjs",
-      "sha256": "b0c053bb9504f1c04a6d123b64c5476b03f4925d16b79f1fdb77d47f5b5869a9"
+      "sha256": "49755e06c0c35b21da4652e1234b206457be1b50f87a57ce21a95ad42377ca57"
     },
     {
       "path": "server/worker/alpha4/ew-tool-contract.test.mjs",
@@ -3215,7 +3235,7 @@
     },
     {
       "path": "server/worker/alpha4/host-fixture.mjs",
-      "sha256": "0090445fffafbad21d1ad36dbb9d0e5bf150a03b35c9d27c15641d0c5014cec2"
+      "sha256": "8b485f35eaa2441b42bf7083424dde5b16ecae92858a002303c19259e1aebd23"
     },
     {
       "path": "server/worker/alpha4/stage-legacy-reader.py",
@@ -3223,11 +3243,11 @@
     },
     {
       "path": "server/worker/alpha4/stage.py",
-      "sha256": "6014be99bf89bb4cd77142a31baefacd12b2594e6154fec59aa091811528a244"
+      "sha256": "bf8f8dc0ce3266afd53fbfe212f60462172c5a61a0f2e516fa6e41f798f0a495"
     },
     {
       "path": "server/worker/alpha4/verify-role-files.py",
-      "sha256": "113d94b36cbac1dc268160de1cad8ea4fd613b2e242cc5e673e333b2a4bae366"
+      "sha256": "622caf8655765fc31393b56c9679c31b3b15adb3df76ea94f1b62dcb888fa26c"
     },
     {
       "path": "server/worker/alpha4/web-preset-check.mjs",
@@ -3235,7 +3255,7 @@
     },
     {
       "path": "server/worker/alpha4/web-preset-registry.mjs",
-      "sha256": "c5b4479ed27ca06c8ee0de8badbc8f0717d7ced1c3c9afa106563fff3b7aad3c"
+      "sha256": "798ee04b12a6bc273c8c6066f2990daf308c77c605e474ce7a4f2f3564fdecee"
     },
     {
       "path": "server/worker/dsh/community.patch.json",
@@ -3243,7 +3263,7 @@
     },
     {
       "path": "server/worker/dsh/company-ppt-template/index.mjs",
-      "sha256": "6a24fdddd5d64fb7cc177ae4f6d509ed4210f4cca614a74217651363d948a4d3"
+      "sha256": "41e1377b25763c15ecf3b900303d3e17b808c430e9dadc6e864052765ada1d9a"
     },
     {
       "path": "server/worker/dsh/company-ppt-template/skills/company-ppt-template/SKILL.md",
@@ -3275,11 +3295,11 @@
     },
     {
       "path": "server/worker/dsh/package-lock.json",
-      "sha256": "981d8d9fb46e2f8d0d83bf877c59d85d9150cbba1236e9d5d15bb3cd1fd11bc8"
+      "sha256": "7b5b68dfdd213bdb58657d00e65f4e1a8fa2e926b8dcddd0598aa9313902339c"
     },
     {
       "path": "server/worker/dsh/package.json",
-      "sha256": "0ebed372f79e2ad5eeca8085751ef8c0e1b06cdec2b8e9a07345c5e5907f45cf"
+      "sha256": "2426d152a218ee5702197de6d098d6197e1dda8ada4811eb19bd7d99db0c8431"
     },
     {
       "path": "server/worker/dsh/plugins/company-ui/chat-hero.png",
@@ -3299,7 +3319,7 @@
     },
     {
       "path": "server/worker/dsh/plugins/company-ui/package.json",
-      "sha256": "8b683bb916e7ae9e909068d8e46b30372ce81b8bac8cda000989f81823f83e07"
+      "sha256": "0debb40ea567957ff4c1492a82602503a767c17c82144061ee704faeb230e923"
     },
     {
       "path": "server/worker/dsh/plugins/company-ui/render_client.py",
@@ -3351,7 +3371,7 @@
     },
     {
       "path": "server/worker/dsh/plugins/managed/policy.mjs",
-      "sha256": "f8a729f60000a93b8505582fcd6161b411ef7a549ce6c06800daac95d357cc3b"
+      "sha256": "8a6c046a92406c85b2498f828f26bd0f2af58cda358044faa8e64723c1b8da61"
     },
     {
       "path": "server/worker/dsh/plugins/managed/profile.mjs",
@@ -3407,7 +3427,7 @@
     },
     {
       "path": "server/worker/dsh/plugins/managed/r73/genui/package.json",
-      "sha256": "da57a63bea131ed5c4315c24c9eb171496eb82a500fb53fa8405ae46e879c780"
+      "sha256": "a0867fa7b0e00f9ee360bdcea003cbd781683f73545735bdc162c7c57cec3430"
     },
     {
       "path": "server/worker/dsh/plugins/managed/r73/index.mjs",
@@ -3415,11 +3435,11 @@
     },
     {
       "path": "server/worker/dsh/plugins/managed/r73/package.json",
-      "sha256": "0d2e5d72c6dfeed221c871cd1782401b2faa490dd4ceab24d251debcd80cc5f7"
+      "sha256": "64610fd2da1d13752de3e88a9d1bdfad4298a343eae008323252294c3d05dade"
     },
     {
       "path": "server/worker/dsh/plugins/managed/r73/policy.mjs",
-      "sha256": "dda6fbdfeac7e5754e018615d3d449b213f6dca8b1c48753b487c6fdf6badeab"
+      "sha256": "98dd9c985be577e213b309f4d6919065e3154510d03fd47c47dfb88b7f9d6656"
     },
     {
       "path": "server/worker/dsh/plugins/managed/r73/sidebar/index.mjs",
@@ -3447,7 +3467,7 @@
     },
     {
       "path": "server/worker/dsh/toolkit/adapter/index.mjs",
-      "sha256": "0a4c213319bb2e1df0cb27c23cd716ce0be4a1a2def53b7ae8258b00a6357c40"
+      "sha256": "295dc3545db31a75c587d9d560e9689ad29c90ee5d9b528aef4fe0badd127b4b"
     },
     {
       "path": "server/worker/dsh/toolkit/adapter/project-tool-request.mjs",
@@ -3511,7 +3531,7 @@
     },
     {
       "path": "server/worker/execution-overrides/dsh/toolkit/adapter/index.mjs",
-      "sha256": "0a4c213319bb2e1df0cb27c23cd716ce0be4a1a2def53b7ae8258b00a6357c40"
+      "sha256": "295dc3545db31a75c587d9d560e9689ad29c90ee5d9b528aef4fe0badd127b4b"
     },
     {
       "path": "server/worker/execution-overrides/dsh/toolkit/project-bridge.mjs",
@@ -3523,7 +3543,7 @@
     },
     {
       "path": "server/worker/execution-overrides/personal-cloud/worker.mjs",
-      "sha256": "213969a8aeda143b3a5a56c1a0e78b6076d9dd9c5dbce8b48ca3dc4799207b5f"
+      "sha256": "b2b44550ac7c714648bf85dd23174cbe8a9e0cd74f1203e64aa841cc243ded56"
     },
     {
       "path": "server/worker/harden-runtime.py",
@@ -3563,7 +3583,7 @@
     },
     {
       "path": "server/worker/personal-cloud/catalog.mjs",
-      "sha256": "278e3761da800cd18572f123fa93acd8b122fd7d6e0af3139f7a345f6511a6e5"
+      "sha256": "4ced608fb0f0ec4ca6b70869f7b2391145e138ab7c4753a8013a1c8664dece98"
     },
     {
       "path": "server/worker/personal-cloud/community-profile.mjs",
@@ -3587,7 +3607,7 @@
     },
     {
       "path": "server/worker/personal-cloud/enterprise-profile.mjs",
-      "sha256": "61944ed7f6daebff1352c95dba3368890347af3ccf5e768bdcbe0a7ce0e72632"
+      "sha256": "8282191662d9e1de6dc3ec60d292d188116857362e3dabecfa322f12d94ec03b"
     },
     {
       "path": "server/worker/personal-cloud/execution-agent.mjs",
@@ -3815,7 +3835,7 @@
     },
     {
       "path": "server/worker/personal-cloud/worker.mjs",
-      "sha256": "3919830d5b09ee7bd09e3b8da484cc4e6f28efc259bcf9e78620c98a69a63fa4"
+      "sha256": "95daf79b745c6a0b858f1fede3f2378384c92714e642af07a8ee3d77cbf3845b"
     },
     {
       "path": "server/worker/personal-cloud/workspace-backend.mjs",
@@ -3823,11 +3843,11 @@
     },
     {
       "path": "server/worker/personal-cloud/workspace-client/index.mjs",
-      "sha256": "40f5186da610b19072b7db6b087534371a39e57d56b37404f8cb4c1f11175847"
+      "sha256": "b6b5c2bafa25051d168c0748d1ad2289e35ffc5a09e770ed7cc356a5f159782b"
     },
     {
       "path": "server/worker/personal-cloud/workspace-client/package.json",
-      "sha256": "2a35589194d339d8cfc15f5781f8234d63ca86997363da4a9933b7e7e9c78e94"
+      "sha256": "b28295179e721816aa65de4bb83c4545cd5a1cca61849e7a95e955375c267d49"
     },
     {
       "path": "server/worker/personal-cloud/workspace-health.mjs",

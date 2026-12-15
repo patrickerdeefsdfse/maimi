@@ -1,16 +1,16 @@
 {
-  "release": "0.3.0-rc.1",
-  "tagCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
-  "binaryCommit": "644b8bfaad077cfdef8e12e9a99185faddc444bc",
+  "release": "0.3.0-rc.2",
+  "tagCommit": "3c8592f5417a5cb74e52832ac656260f3a3b58ee",
+  "binaryCommit": "7196f87a0274d73be3e5317f856286ca0487a298",
   "officialInstaller": {
-    "url": "https://download.deepseek.com/dsh-desk/bin/win-x64/develop/deepseek-harness-0.3.0-rc.1-win-x64.exe",
-    "sha512": "LwmKd16H0UgMJM4JXpWaznxsf+oIJPBtmFItc1qEG/eA2aEzt5MjSfkFXNEeM4cwn2Y8OJx3Kd5BEDgAOQiEkg==",
-    "sha256": "d09cd20d49f632cf8b786b9635531209892cf192b6aab9f02bfc2f3e3acf76d5",
-    "bytes": 311475512
+    "url": "https://download.deepseek.com/dsh-desk/bin/win-x64/develop/deepseek-harness-0.3.0-rc.2-win-x64.exe",
+    "sha512": "I+NlUrddbNTQ64e6fd5pdMZryK1muQyWhs6+L2hfhVmgE1gLxjpelXez5AMKtjob5vGHKMLLkiLMYJdWHujuMQ==",
+    "sha256": "30d1b8987ec32646e12c1f204a745d0c0b60876a1dd121e5181d873939a883b8",
+    "bytes": 312604296
   },
   "previousInstaller": {
-    "version": "0.15.21",
-    "sha256": "816270716f4895ab4dd6c983a343284fa46e1f9e7abb5dede55cce1a8dfb9304"
+    "version": "0.15.22",
+    "sha256": "8a93114bdda64488b89b03875602c523f6f8314c3b9bfa3252345279550079de"
   },
   "primaryRuntimeDigest": "f26c091257a7f4d68fc4a2584d7dac9f93a959b75bb95b210767628b7ba82060",
   "removedOptionalModules": [
@@ -20,7 +20,7 @@
     "hostProtocolVersion": 5,
     "nodeVersion": "24.22.3",
     "pnpmVersion": "11.28.5",
-    "runtimeManifestSha256": "b5fc41de0022957d8349328f9edbe38e7b6d1bfef3b3e29498eaa9934667bbbb",
-    "hostManifestSha256": "e2d088845aeea24f0c9534a3363df6ef2b579d1a078c5b207e7ab7941d08e236"
+    "runtimeManifestSha256": "aaf6b5e48f445906b23a5d42c12636c90a3de8695a10dde476c6694c120a7fe2",
+    "hostManifestSha256": "5ba2f80afd4478f5211f4c3af9b1971a4a62a460af56be36b4323756f21404dd"
   }
 }

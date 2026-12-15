@@ -10,7 +10,7 @@
     "./package.json": "./package.json"
   },
   "engines": {
-    "dsh": "0.3.0-rc.1"
+    "dsh": "0.3.0-rc.2"
   },
   "dsh": {
     "client": {

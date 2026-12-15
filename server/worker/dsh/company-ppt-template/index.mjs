@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 
 export const name='megmeet-company-ppt-template';
 export const inject=['skills'];
-export const REVIEWED_RUNTIME='0.3.0-rc.1';
+export const REVIEWED_RUNTIME='0.3.0-rc.2';
 export const PROVIDER='megmeet-company-ppt-template';
 export const SKILL_NAME='company-ppt-template';
 export const TEMPLATE=Object.freeze({relativePath:'assets/company-template-v5.3.pptx',sizeBytes:22275510,sha256:'0e742339972cbfb37f9e5c10c8f907f0f6fd95cfcf5409118a076c7258869e99'});

@@ -42,8 +42,8 @@ export async function startNativeCompanyHost({ runtimeRoot, profileRoot, modelBa
     {id:'agent-default-model',config:{provider:'maimi-company',model:modelId}},
     ...(managedPlugins?managedPluginProfile({surface:'desktop',runtimeRoot,pluginRoot:managedPluginRoot,workspaceRoot:profileRoot}):[]),
   ];
-  const optionalBundles=['experimental-plugin-market-bundle','experimental-voice-input-bundle','read-aloud-bundle','cua-bundle','session-auto-resume','office-frame-forwarding-bundle','experimental-terminal-bundle'].map(x=>'@deepseek-ai/dsh-'+x);
-  prepareDesktopProfile({profileRoot,bundles:['@deepseek-ai/dsh-base','@deepseek-ai/dsh-web-app'],optionalBundles,retiredOptionalBundles:['@deepseek-ai/dsh-client-ui-environment'],patch});
+  const optionalBundles=['experimental-plugin-market-bundle','experimental-voice-input-bundle','read-aloud-bundle','session-auto-resume','office-frame-forwarding-bundle','experimental-terminal-bundle'].map(x=>'@deepseek-ai/dsh-'+x);
+  prepareDesktopProfile({profileRoot,bundles:['@deepseek-ai/dsh-base','@deepseek-ai/dsh-web-app'],optionalBundles,retiredOptionalBundles:['@deepseek-ai/dsh-client-ui-environment','@deepseek-ai/dsh-cua-bundle'],patch});
   const load=p=>import(pathToFileURL(path.join(runtimeRoot,'node_modules/@deepseek-ai',p)).href);
   if (primaryRuntime !== undefined) {
     if (!path.isAbsolute(primaryRuntime) || !fs.statSync(primaryRuntime).isDirectory()) throw Error('NATIVE_PRIMARY_RUNTIME_REQUIRED');

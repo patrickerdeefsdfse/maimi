@@ -534,8 +534,9 @@ async def models(request:Request,suffix:str):
     if suffix=='' and request.method=='GET':
         actor=await cloud.actor_for(request)
         value=await cloud.model.web_models(cloud.model.get_broker(),actor)
-        return JSONResponse({'models':value['data'],'defaultModel':cloud.model.public_default(value),
-            'preferredAvailable':value['default_model']==cloud.model.DEFAULT_MODEL,'notice':''},headers=HEADERS)
+        preferred=cloud.model.public_default(value)
+        return JSONResponse({'models':value['data'],'defaultModel':preferred,
+            'preferredAvailable':preferred is not None,'notice':''},headers=HEADERS)
     raise iam.IAMFailure(404,'not_found')
 
 @router.api_route('/__megmeet/tools/{path:path}',methods=['GET','POST'])

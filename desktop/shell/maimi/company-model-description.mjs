@@ -5,6 +5,7 @@ export function companyModelDescription(model) {
   // The gateway still receives the exact model ID and compatibility settings.
   const version = /^deepseek[- _]+((?:v|r)\d+(?:\.\d+)*(?:[- _][a-z0-9.]+)*)$/i.exec(display);
   const name = version ? version[1].replace(/^./, letter=>letter.toUpperCase()).replace(/[-_]/g, ' ')
+    : /^deepseek[- _]flash$/i.test(display) ? 'Flash'
     : /^deepseek-chat$/i.test(display) ? 'Chat'
     : /^deepseek-reasoner$/i.test(display) ? 'Reasoner' : display;
   const info = {id: model.id, name};

@@ -15,6 +15,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import secrets
 import struct
 import time
@@ -39,6 +40,40 @@ HEADERS = {"Cache-Control": "no-store", "Pragma": "no-cache"}
 MAX_BODY = 16 * 1024 * 1024
 MAX_RESPONSE = 8 * 1024 * 1024
 DEFAULT_MODEL = "deepseek-v4.1-flash"
+# Tokenkey can expose either the existing company alias or DeepSeek's rolling
+# API name. Never generate a dated ID or replace the ID selected by a client.
+OFFICIAL_FLASH = "deepseek-flash"
+_FLASH_1214_CODE = re.compile(r"deepseek-v4\.1-flash-(?:2026|26)?1214", re.I | re.ASCII)
+_FLASH_1214_LABEL = re.compile(r"deepseek[ _-]v4\.1[ _-]flash[ _-](?:2026|26)?1214", re.I | re.ASCII)
+
+
+def _flash_rank(code: str, name: str = "") -> int | None:
+    if _FLASH_1214_CODE.fullmatch(code):
+        return 0
+    if _FLASH_1214_LABEL.fullmatch(name):
+        return 1
+    if code == DEFAULT_MODEL:
+        return 2
+    if code == OFFICIAL_FLASH:
+        return 3
+    return None
+
+
+def preferred_flash(models, *, search=False):
+    """Pick a default only within one employee's validated grants.
+
+    The search transport accepts only explicit Flash IDs, never display names.
+    Keep its established company route whenever it is available.
+    """
+    selected = None
+    best = None
+    for model in models:
+        if search and model.code == DEFAULT_MODEL:
+            return model.code
+        rank = _flash_rank(model.code, "" if search else model.name)
+        if rank is not None and (best is None or rank < best):
+            selected, best = model.code, rank
+    return selected
 
 
 @dataclass(frozen=True)
@@ -557,8 +592,7 @@ class PersonalModelBroker:
                 item["inputModalities"] = list(modalities)
             data.append(item)
         return {"object": "list", "data": data,
-            "default_model": DEFAULT_MODEL if any(m.code == DEFAULT_MODEL for m in models)
-                else models[0].code if models else None}
+                "default_model": preferred_flash(models) or (models[0].code if models else None)}
 
     async def models(self, actor: TrustedActor):
         current, credential = await self.credential(actor)
@@ -722,6 +756,8 @@ class PersonalModelBroker:
             if not isinstance(result, dict) or not isinstance(result.get("choices"), list):
                 raise ValueError()
             if meter:
+                if hasattr(meter, "observe_response"):
+                    meter.observe_response(result.get("model"))
                 meter.finish("failed" if result.get("error") is not None else "succeeded", result.get("usage"))
             return result
         except asyncio.CancelledError:
@@ -809,7 +845,9 @@ router = APIRouter(prefix="/v1/personal-model")
 
 
 def public_default(catalog):
-    return DEFAULT_MODEL if catalog["default_model"] == DEFAULT_MODEL else None
+    selected = catalog["default_model"]
+    return next((row["id"] for row in catalog["data"] if row["id"] == selected
+                 and _flash_rank(row["id"], row.get("name") or "") is not None), None)
 
 @router.get("/models")
 async def models(request: Request):

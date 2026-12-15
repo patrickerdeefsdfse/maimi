@@ -1,5 +1,19 @@
 // Company-approved chat model. Search has a separate provider contract.
 export const COMPANY_CHAT_MODEL = 'deepseek-v4.1-flash';
+// Accept the gateway's explicit, authorized selection. Keep IDs unchanged:
+// only the approved Flash series uses the managed reasoning adapter.
+export function managedFlash(model) {
+  return model.id === COMPANY_CHAT_MODEL || model.id === 'deepseek-flash' ||
+    /^deepseek-v4\.1-flash-(?:2026|26)?1214$/i.test(model.id) ||
+    /^deepseek[ _-]v4\.1[ _-]flash[ _-](?:2026|26)?1214$/i.test(model.name || '');
+}
+
+export function defaultChatModel(catalog) {
+  const selected = catalog.data.find(item => item.id === catalog.default_model);
+  if (selected && managedFlash(selected)) return selected.id;
+  return catalog.data.some(item => item.id === COMPANY_CHAT_MODEL)
+    ? COMPANY_CHAT_MODEL : 'megmeet-unavailable';
+}
 
 // Bounded, ASCII-only startup transport; these values are model metadata.
 export function readCatalog(env) {
@@ -44,7 +58,8 @@ export function normalizeCatalog(value) {
   });
   if (data.length ? !ids.has(value.default_model) : value.default_model != null)
     throw new Error('cloud default model invalid');
-  return { data, default_model: ids.has(COMPANY_CHAT_MODEL) ? COMPANY_CHAT_MODEL : value.default_model };
+  const selected = defaultChatModel({ data, default_model: value.default_model });
+  return { data, default_model: selected === 'megmeet-unavailable' ? value.default_model : selected };
 }
 
 export const MANAGED_PROVIDER = 'deepseek-official';
@@ -55,7 +70,7 @@ export function providerPatch(catalog, modelBase) {
     // Preserve the already deployed adapter's off/low/high/max contract so
     // existing selections and V3 request headers remain valid after upgrade.
     models: catalog.data.map(({inputModalities,...model})=>({...model,...(inputModalities?{input:inputModalities}:{}),
-      ...(model.id === COMPANY_CHAT_MODEL ? {reasoningEfforts:{off:null,low:'low',high:'high',max:'max'}, compat:{supportsDeveloperRole:false,thinkingFormat:'deepseek',supportsReasoningEffort:true}} : {})})),
+      ...(managedFlash(model) ? {reasoningEfforts:{off:null,low:'low',high:'high',max:'max'}, compat:{supportsDeveloperRole:false,thinkingFormat:'deepseek',supportsReasoningEffort:true}} : {})})),
 
     // Keep inline history below the Gateway's 16 MiB JSON budget. Native DSH
     // offloads older images as conversations grow instead of bypassing limits.
@@ -72,7 +87,7 @@ export function createCatalogUpdater(rpcArgs, modelBase) {
     const task = tail.then(async () => {
       await rpcArgs('settings/replace', { ns: 'llm-pi-ai', section: providerPatch(next, modelBase) });
       if (next.data.length && !preserveDefault) await rpcArgs('settings/update', { ns: 'agent-default-model',
-        patch: { provider: MANAGED_PROVIDER, model: next.data.some(m => m.id === COMPANY_CHAT_MODEL) ? COMPANY_CHAT_MODEL : 'megmeet-unavailable' } });
+        patch: { provider: MANAGED_PROVIDER, model: defaultChatModel(next) } });
       return next;
     });
     tail = task.catch(() => {});

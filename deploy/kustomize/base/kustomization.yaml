@@ -2,6 +2,7 @@
   "apiVersion": "kustomize.config.k8s.io/v1beta1",
   "kind": "Kustomization",
   "resources": [
+    "maimi-production-execution/ConfigMap/maimi-native-execution-163beff88dadaf8c.json",
     "maimi-production-execution/ConfigMap/maimi-native-execution-5372bd788d05a63e.json",
     "maimi-production-execution/ConfigMap/maimi-native-execution-756d700b746064be.json",
     "maimi-production-execution/ConfigMap/maimi-native-execution-9888c653ca8fe771.json",
@@ -17,6 +18,7 @@
     "maimi-production-execution/Service/gateway.json",
     "maimi-production/ConfigMap/maimi-ebstest-validation-09b607ff5f1a.json",
     "maimi-production/ConfigMap/maimi-native-chat-418aa4e3f700e6ea.json",
+    "maimi-production/ConfigMap/maimi-native-chat-8ac92222f6837a83.json",
     "maimi-production/ConfigMap/maimi-native-chat-ad7931d0f9ed1cb6.json",
     "maimi-production/ConfigMap/maimi-native-chat-c7cb72874732db1e.json",
     "maimi-production/ConfigMap/maimi-native-chat-da0e7c5c8a055b18.json",

@@ -5,6 +5,7 @@ import net from 'node:net';
 import {spawn} from 'node:child_process';
 import {randomBytes,randomUUID,createHash} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
+const fixtureDefault=process.env.TEST_FLASH_REVISION==='1' ? 'deepseek-v4.1-flash-1214' : 'deepseek-v4.1-flash';
 const simulated = http.createServer(async (req,res)=>{
  const uri=new URL(req.url,'http://localhost');
  if(uri.pathname.startsWith('/internal/storage/native/')){
@@ -46,7 +47,7 @@ const simulated = http.createServer(async (req,res)=>{
    res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(reply));return;
  }
  if(uri.pathname==='/internal/personal-cloud/model/v1/chat/completions'){
-  const call=JSON.parse(Buffer.concat(await Array.fromAsync(req)).toString());assert.equal(call.model,'deepseek-v4.1-flash');
+  const call=JSON.parse(Buffer.concat(await Array.fromAsync(req)).toString());assert.equal(call.model,fixtureDefault);
   if(activePreset){
    const names=(call.tools??[]).map(tool=>tool.function?.name??tool.name);
    const specs=JSON.stringify(call.tools??[]);
@@ -87,7 +88,9 @@ const token=randomBytes(32).toString('base64url');
 const env={...process.env,CLOUD_ROUTE_TOKEN:token,CLOUD_MODEL_LEASE:'mcl_'+randomBytes(32).toString('base64url'),
  CLOUD_POD_UID:randomUUID(),CLOUD_OWNER_KEY:randomBytes(16).toString('hex'),CLOUD_WORKER_GENERATION:'1',
  MAIMI_WORKSPACE_STATE_BACKEND:'postgres',CLOUD_MODEL_BASE_URL:'http://localhost:8080/internal/personal-cloud/model/v1',
- CLOUD_MODEL_CATALOG_COUNT:'1',CLOUD_MODEL_CATALOG_0:JSON.stringify({data:[{id:'deepseek-v4.1-flash',name:'Test'}],default_model:'deepseek-v4.1-flash'})};
+ CLOUD_MODEL_CATALOG_COUNT:'1',CLOUD_MODEL_CATALOG_0:JSON.stringify({
+   data:[{id:'deepseek-v4.1-flash',name:'Test'},...(process.env.TEST_FLASH_REVISION==='1' ? [{id:fixtureDefault,name:'Test Flash revision'}] : [])],
+   default_model:fixtureDefault})};
 function launch(){
  const host=spawn(process.execPath,['/opt/personal-cloud/worker.mjs'],{env,stdio:['ignore','pipe','pipe']});
  host.on('error',e=>console.log('SPAWN_ERROR',e.name,e.code));

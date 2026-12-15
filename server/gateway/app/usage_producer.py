@@ -22,6 +22,18 @@ USER = re.compile(r'^M[0-9]{8}$')
 NAMESPACE = UUID('8f676644-3356-4e43-9cf9-143a42809c6f')
 _sink = None
 
+# These process counters are independent of employee usage records. Count only
+# a successful upstream response and never store arbitrary model names.
+_RELEASE = re.compile(r'deepseek-v4\.1-flash-(?:2026|26)?(1214|1017)', re.I | re.ASCII)
+_release_lock = threading.Lock()
+_releases = dict.fromkeys(('1214', '1017', 'unspecified'), 0)
+
+
+def release_lines():
+    with _release_lock:
+        return [f'maimi_model_responses_total{{revision="{rev}"}} {count}'
+                for rev, count in _releases.items()]
+
 
 def owner(actor):
     # Type is necessary but not sufficient: hooks are ONLY placed after actual
@@ -149,6 +161,7 @@ class SSEUsage:
         self.discard_line = False
         self.discard_event = False
         self.invalid = False
+        self.revision = None
         self.done = False
         self.failed = False
         self.tokens = usage(None)
@@ -201,12 +214,24 @@ class SSEUsage:
             if not isinstance(value, dict):
                 self.invalid = True
                 return
+            if 'model' in value:
+                self.observe_response(value['model'])
             if value.get('error') is not None:
                 self.failed = True
             if 'usage' in value and value['usage'] is not None:
                 self.tokens = usage(value['usage'])
         except (ValueError, UnicodeError, RecursionError):
             self.invalid = True
+
+    def observe_response(self, model):
+        if not isinstance(model, str) or not model:
+            return
+        match = _RELEASE.fullmatch(model)
+        value = match[1] if match else 'unspecified'
+        if self.revision is None:
+            self.revision = value
+        elif self.revision != value:
+            self.revision = 'unspecified'
 
     def status(self):
         if self.failed:
@@ -230,6 +255,10 @@ class ModelMeter:
         if not self.finished:
             self.parser.feed(chunk)
 
+    def observe_response(self, model):
+        if not self.finished:
+            self.parser.observe_response(model)
+
     def finish(self, status=None, reported_usage=None):
         if self.finished:
             return
@@ -238,6 +267,9 @@ class ModelMeter:
         event = {'event_id': self.id, 'kind': 'model', 'completed_at': time.time(),
                  'status': status or self.parser.status(),
                  'duration_ms': max(0, int((time.monotonic() - self.started) * 1000)), **tokens}
+        if event['status'] == 'succeeded':
+            with _release_lock:
+                _releases[self.parser.revision or 'unspecified'] += 1
         self.parser.clear()
         self.sink.submit(self.principal, event)
 

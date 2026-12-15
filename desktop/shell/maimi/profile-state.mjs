@@ -72,7 +72,7 @@ export function prepareDesktopProfile({profileRoot,bundles,optionalBundles=[],re
     if (!Array.isArray(current)||!current.every(x=>typeof x==='string')) throw Error('PROFILE_MANIFEST_INVALID');
     const missing=required.filter(x=>!current.includes(x));
     const seeded=Array.isArray(pkg.maimiOptionalDefaults)?pkg.maimiOptionalDefaults:[];
-    // The RC no longer ships the old directory picker. Only retire a
+    // The RC no longer ships separate directory-picker and Computer Use bundles. Only retire a
     // previously seeded default. A direct user dependency stays user-owned.
     const retired=new Set(retiredOptionalBundles.filter(x=>seeded.includes(x)
       && !pkg.dependencies?.[x] && !pkg.devDependencies?.[x] && !pkg.optionalDependencies?.[x]

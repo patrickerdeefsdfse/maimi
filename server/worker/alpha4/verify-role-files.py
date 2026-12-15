@@ -6,6 +6,7 @@ from pathlib import Path
 
 ROLE_FILES = {
     "chat": {
+        "personal-cloud/catalog.mjs": "personal-cloud/catalog.mjs",
         "personal-cloud/worker.mjs": "personal-cloud/worker.mjs",
         "personal-cloud/startup-catalog.mjs": "personal-cloud/startup-catalog.mjs",
         "personal-cloud/startup-listener.mjs": "personal-cloud/startup-listener.mjs",
@@ -15,6 +16,7 @@ ROLE_FILES = {
         "dsh/toolkit/session-tools.mjs": "dsh/toolkit/session-tools.mjs",
     },
     "execution": {
+        "personal-cloud/catalog.mjs": "personal-cloud/catalog.mjs",
         "personal-cloud/execution-agent.mjs": "personal-cloud/execution-agent.mjs",
         "personal-cloud/worker.mjs": "execution-overrides/personal-cloud/worker.mjs",
         "dsh/toolkit/session-tools.mjs": "execution-overrides/dsh/toolkit/session-tools.mjs",

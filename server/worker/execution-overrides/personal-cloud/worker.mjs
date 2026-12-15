@@ -12,7 +12,7 @@ import {once} from 'node:events';
 import net from 'node:net';
 import { timingSafeEqual, randomUUID, createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { readCatalog, normalizeCatalog, providerPatch, createCatalogUpdater, COMPANY_CHAT_MODEL } from './catalog.mjs';
+import { readCatalog, normalizeCatalog, providerPatch, createCatalogUpdater, defaultChatModel } from './catalog.mjs';
 import { TaskAuthority, validateNativeRpc } from './task-authority.mjs';
 import {pluginStaticAllowed} from './plugin-static-policy.mjs';
 import {AttachmentScopes,relayAttachment} from './attachment-bridge.mjs';
@@ -105,7 +105,7 @@ const catalog=normalizeCatalog(readCatalog(process.env));
 for(const dir of ['/state/dsh','/state/home','/state/cache']) await mkdir(dir,{recursive:true});
 await normalizeScopedCredentialMode();
 await prepareManagedProfile({home:'/state/dsh',catalogConfig:providerPatch(catalog,localModelBase),
- defaultConfig:{provider:'deepseek-official',model:catalog.data.some(m=>m.id===COMPANY_CHAT_MODEL)?COMPANY_CHAT_MODEL:'megmeet-unavailable'},yaml});
+ defaultConfig:{provider:'deepseek-official',model:defaultChatModel(catalog)},yaml});
 await prepareCommunityProfile({home:'/state/dsh',runtimeRoot:'/opt/dsh',yaml});
 await writeFile('/state/profile.json',JSON.stringify([
  // DSH's startup default schema requires a string, even for an empty catalog.

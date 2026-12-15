@@ -27,7 +27,7 @@ test('display metadata follows active resolution and sees edits and removed reso
   const project=join(dir,'package.json'), pkg=join(dir,'node_modules',name);
   mkdirSync(join(pkg,'locale'),{recursive:true});
   writeFileSync(project,'{}');
-  const metadata={name,version:'0.3.0-rc.1',description:'Personal fixture',
+  const metadata={name,version:'0.3.0-rc.2',description:'Personal fixture',
     exports:{'./package.json':'./package.json','./locale/*.json':'./locale/*.json'}};
   writeFileSync(join(pkg,'package.json'),JSON.stringify(metadata));
   const lang=join(pkg,'locale/en.json');

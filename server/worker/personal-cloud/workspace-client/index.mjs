@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import {createRequire} from 'node:module';
 const require = createRequire('/opt/dsh/package.json');
 const manifest = require('@deepseek-ai/dsh-api-workspace-controller/package.json');
-if (manifest.version !== '0.3.0-rc.1' ||
+if (manifest.version !== '0.3.0-rc.2' ||
     !fs.readFileSync(require.resolve('@deepseek-ai/dsh-api-workspace-controller/client'))
       .equals(fs.readFileSync(new URL('./client.js',import.meta.url)))) {
   throw Error('MAIMI_WORKSPACE_CLIENT_UPSTREAM_MISMATCH');

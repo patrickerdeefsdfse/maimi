@@ -395,10 +395,6 @@ async def official_messages(actor, body, *, actor_validator, broker_factory=mode
     No endpoint/model/header/credential override is accepted from tool input.
     """
     validate_search(body)
-    # Normalize before authorization, leaving the caller's request unchanged.
-    # A catalog entry for the old alias alone must not authorize the new model.
-    upstream_body = deepcopy(body)
-    upstream_body['model'] = SEARCH_MODEL
     broker = broker_factory()
 
     async def validate(current):
@@ -409,8 +405,13 @@ async def official_messages(actor, body, *, actor_validator, broker_factory=mode
 
     broker.actor_validator = validate
     _, credential = await broker.credential(actor)
-    if SEARCH_MODEL not in {model.code for model in broker.catalog(credential)}:
+    # Keep the fixed worker protocol; resolve only an explicitly granted Flash
+    # ID. The legacy wire alias and a model's label cannot authorize search.
+    selected = models.preferred_flash(broker.catalog(credential), search=True)
+    if selected is None:
         fail('SEARCH_MODEL_UNAVAILABLE_FOR_ACCOUNT', 503)
+    upstream_body = deepcopy(body)
+    upstream_body['model'] = selected
     await validate(actor)
     async with httpx.AsyncClient(timeout=httpx.Timeout(55, connect=8), verify=True, trust_env=False,
                                  follow_redirects=False, transport=transport) as client:

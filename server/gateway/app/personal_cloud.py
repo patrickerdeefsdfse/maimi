@@ -563,9 +563,9 @@ async def refresh_models(request:Request):
     current=await actor_for(request)
     if (current.user_no,current.account_no,current.auth_session_id)!=(actor.user_no,actor.account_no,actor.auth_session_id):
         raise IAMFailure(401,'personal_cloud_identity_changed')
-    preferred=catalog['default_model']==model.DEFAULT_MODEL
-    return JSONResponse({'models':catalog['data'],'defaultModel':model.public_default(catalog),
-        'preferredAvailable':preferred,'notice':('当前账号暂无可用模型，请联系管理员。' if not catalog['data'] else
+    preferred=model.public_default(catalog)
+    return JSONResponse({'models':catalog['data'],'defaultModel':preferred,
+        'preferredAvailable':preferred is not None,'notice':('当前账号暂无可用模型，请联系管理员。' if not catalog['data'] else
             '' if preferred else '请在模型菜单中选择本人已获授权的模型。'),
         'native_reload_required':False},headers=HEADERS)
 

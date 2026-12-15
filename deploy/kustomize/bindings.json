@@ -1,4 +1,7 @@
 {
+  "maimi-production-execution/ConfigMap/maimi-native-execution-163beff88dadaf8c": [
+    "/data"
+  ],
   "maimi-production-execution/ConfigMap/maimi-native-execution-5372bd788d05a63e": [
     "/data"
   ],
@@ -83,6 +86,9 @@
     "/data"
   ],
   "maimi-production/ConfigMap/maimi-native-chat-418aa4e3f700e6ea": [
+    "/data"
+  ],
+  "maimi-production/ConfigMap/maimi-native-chat-8ac92222f6837a83": [
     "/data"
   ],
   "maimi-production/ConfigMap/maimi-native-chat-ad7931d0f9ed1cb6": [
