@@ -13,6 +13,9 @@ from . import iam_oauth as iam
 VERSION = 4
 POLICIES = frozenset(('web-r40', 'device-r40'))
 LEASE_SECONDS = 3600
+# Only coalesce near-simultaneous IAM callbacks on the same account. This
+# window is independent of the web idle timeout and remembered-device lifetime.
+CATALOG_REUSE_SECONDS = 60
 COOKIE_SECONDS = 34560000  # Browser cap; refreshed on authenticated entry.
 
 def enabled():
@@ -63,8 +66,13 @@ async def cached_credential(store, account, expected_epoch=None):
     redis = getattr(store, 'redis', None)
     if redis is None:
         return None
-    raw = await redis.get(cache_key(account))
-    if raw is None:
+    # Pre-upgrade entries had no expiry. Never treat those grants, or a
+    # migrated remembered session, as a fresh answer from the provider.
+    read_recent = """local ttl=redis.call('PTTL',KEYS[1])
+    if ttl<=0 or ttl>tonumber(ARGV[1]) then return false end
+    return redis.call('GET',KEYS[1])"""
+    raw = await redis.eval(read_recent,1,cache_key(account),CATALOG_REUSE_SECONDS*1000)
+    if raw is None or raw is False:
         return None
     try:
         if not isinstance(raw,str) or not 1 <= len(raw) <= iam.MAX_PERSONAL_CIPHERTEXT:
@@ -89,7 +97,7 @@ async def cached_credential(store, account, expected_epoch=None):
     except Exception:
         raise iam.IAMFailure(503, 'personal_key_cache_invalid') from None
 
-async def save_credential(store, account, credential, epoch, *, only_if_absent=False):
+async def save_credential(store, account, credential, epoch):
     from .personal_model_proxy import validate_credential
     redis = getattr(store, 'redis', None)
     if redis is None:
@@ -102,8 +110,8 @@ async def save_credential(store, account, credential, epoch, *, only_if_absent=F
     if len(encrypted) > iam.MAX_PERSONAL_CIPHERTEXT:
         raise iam.IAMFailure(503, 'personal_key_cache_invalid')
     script = """if (redis.call('GET',KEYS[2]) or '0')~=ARGV[2] then return 0 end
-    if ARGV[3]=='1' then redis.call('SET',KEYS[1],ARGV[1],'NX') else redis.call('SET',KEYS[1],ARGV[1]) end;return 1"""
-    if not await redis.eval(script,2,cache_key(account),iam.account_revocation_key(account),encrypted,epoch,'1' if only_if_absent else '0'):
+    redis.call('SET',KEYS[1],ARGV[1],'EX',ARGV[3]);return 1"""
+    if not await redis.eval(script,2,cache_key(account),iam.account_revocation_key(account),encrypted,epoch,CATALOG_REUSE_SECONDS):
         raise iam.IAMFailure(401,'iam_session_revoked')
 
 async def invalidate_credential(store, account, rejected):
@@ -161,7 +169,8 @@ async def promote_session(service, sid, record):
         iam._decrypt_personal_credential(actual,sid)
         await service._check_account_revocation(actual)
         return actual
-    await save_credential(service.store,record['account_no'],credential,record['revocation_version'],only_if_absent=True)
+    # The promoted session did not perform an IAM exchange. It cannot
+    # repopulate the cross-login cache with a potentially obsolete catalog.
     return updated
 
 def refresh_cookie(response, request, secure):

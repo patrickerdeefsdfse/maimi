@@ -4,7 +4,7 @@
 
 2026 年 12 月 15 日的云端与 Windows 构建采用 [DSH 0.3.0-rc.2](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.2)。这是上游候选版。云端部署版本见[服务清单](server/release.json)，桌面构建目标与企业内部更新方式见[Windows 构建说明](desktop/README.md)。
 
-新会话从本人获授权的模型中优先选用明确标注 1214 的 V4.1 Flash，保留员工已选的可用模型。公司网关可以在原有名称下更新后端版本。[官方 API 更新说明](https://api-docs.deepseek.com/zh-cn/updates/)中的 `deepseek-flash` 也是滚动更新的名称。需要核实具体版本时，以服务商实际返回的版本信息为准。
+新会话优先使用本人获授权的 `deepseek-v4.1-flash-1214`，保留员工已选的可用模型。新增授权后，请退出麦米再通过 IAM 登录。普通刷新只重读当前会话的授权，短时间内多次登录最多复用 60 秒的目录。公司网关可以在原有名称下更新后端版本。[官方 API 更新说明](https://api-docs.deepseek.com/zh-cn/updates/)中的 `deepseek-flash` 也是滚动更新的名称。需要核实具体版本时，以服务商实际返回的版本信息为准。
 
 员工可从聊天侧栏打开统一后台。管理员可以按工号批量分发技能，在日志页按服务来源查询错误。可用的工具、授权检查和个人密钥要求见[企业技能说明](docs/enterprise-skills.md)。
 

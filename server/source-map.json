@@ -19,7 +19,7 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "b2e27457b862bd14f11168cff11198336193e9ffee5c192d6334704c39012b05"
+      "sha256": "956210142b687f5df92d575991c76eff89a41d2f18fa771375afaabc7a402c1a"
     },
     {
       "path": "CONTRIBUTING.md",
@@ -223,7 +223,7 @@
     },
     {
       "path": "deploy/kustomize/base/maimi-production/Deployment/gateway.json",
-      "sha256": "4bba3a9b69131f533bee8454b788ec583ac8da13010e9bbaf161499aa2c28c87"
+      "sha256": "c77a7a9646af28fcc651ed1c593edec77a976000e73bb6df0228a75b56a54dec"
     },
     {
       "path": "deploy/kustomize/base/maimi-production/Deployment/personal-cloud-manager.json",
@@ -2263,7 +2263,7 @@
     },
     {
       "path": "server/gateway/app/persistent_login.py",
-      "sha256": "e9c7bf9acd445878bf14b58b9297b2d04e27f6a84407df601407718ad3e65c72"
+      "sha256": "bc140ee30badd95d960c76db30c12b43bd9d6fe3d238051578ea8bfd1fefa4fa"
     },
     {
       "path": "server/gateway/app/personal_cloud.py",
@@ -2303,7 +2303,7 @@
     },
     {
       "path": "server/gateway/app/personal_model_proxy.py",
-      "sha256": "3624a95639855ece5fd65d6295ef23772b2e6344ef5044b52e3067b65b6605a3"
+      "sha256": "fb95e8a58104c57b2b7e218bbb7e98a1dee9af8e92d867d2e66d941fe8c487ac"
     },
     {
       "path": "server/gateway/app/personal_search.py",
@@ -2943,7 +2943,7 @@
     },
     {
       "path": "server/release.json",
-      "sha256": "cc63a25ce5b6b9e2ce7beddd9b406c87618498d316e17dd62f24ba5cfb3d3a4f"
+      "sha256": "6cb69b96ffe255bf592f245bd89abb74e35dcb331f001ea1968141334e692326"
     },
     {
       "path": "server/storage/nfs_owner_provisioner.py",
@@ -3051,7 +3051,7 @@
     },
     {
       "path": "server/tests/test_flash_model_policy.py",
-      "sha256": "509922410a7e378140c6627d68a613dfe5509c44fadf17d2949c1d524d9aee05"
+      "sha256": "19ec6570dd8e52957e474c8f80a217cc607221599abeda3c0d65361478856785"
     },
     {
       "path": "server/tests/test_idle_entry.cjs",
@@ -3060,6 +3060,10 @@
     {
       "path": "server/tests/test_landing_share.py",
       "sha256": "818c6d281493d4389573a56c06396669e3f4382db9e81396c5662c797b8e046c"
+    },
+    {
+      "path": "server/tests/test_login_catalog_cache.py",
+      "sha256": "150673d525a4735ce1fff510f2cd62b99ab32b237fe16fe0e1d8003ee8012c7f"
     },
     {
       "path": "server/tests/test_managed_stream_pg.py",

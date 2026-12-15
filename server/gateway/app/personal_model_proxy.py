@@ -43,11 +43,14 @@ DEFAULT_MODEL = "deepseek-v4.1-flash"
 # Tokenkey can expose either the existing company alias or DeepSeek's rolling
 # API name. Never generate a dated ID or replace the ID selected by a client.
 OFFICIAL_FLASH = "deepseek-flash"
+PREFERRED_FLASH = "deepseek-v4.1-flash-1214"
 _FLASH_1214_CODE = re.compile(r"deepseek-v4\.1-flash-(?:2026|26)?1214", re.I | re.ASCII)
 _FLASH_1214_LABEL = re.compile(r"deepseek[ _-]v4\.1[ _-]flash[ _-](?:2026|26)?1214", re.I | re.ASCII)
 
 
 def _flash_rank(code: str, name: str = "") -> int | None:
+    if code == PREFERRED_FLASH:
+        return -1
     if _FLASH_1214_CODE.fullmatch(code):
         return 0
     if _FLASH_1214_LABEL.fullmatch(name):

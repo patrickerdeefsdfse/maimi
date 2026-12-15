@@ -54,6 +54,7 @@ class LoginCatalog(unittest.IsolatedAsyncioTestCase):
             ([grant('other'), grant(ROLLING)], ROLLING),
             ([grant(ROLLING), grant(COMPANY)], COMPANY),
             ([grant(COMPANY), grant(ROLLING), grant(DATED)], DATED),
+            ([grant('deepseek-v4.1-flash-261214'), grant('deepseek-v4.1-flash-20261214'), grant(DATED)], DATED),
             ([grant(COMPANY), grant('company-flash', LABEL)], 'company-flash'),
             ([grant(COMPANY), grant('DeepSeek-V4.1-Flash-261214')], 'DeepSeek-V4.1-Flash-261214'),
             ([grant(COMPANY), grant(DATED, modes=('image',))], COMPANY),
