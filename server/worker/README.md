@@ -1,6 +1,8 @@
 # 云工作区运行时
 
-聊天和执行均使用 DSH 0.3.0-rc.2。Linux 的依赖锁在 [dsh/package-lock.json](dsh/package-lock.json)，两类镜像的源文件组装和验证共用 [Dockerfile](Dockerfile)。兼容现有构建工具，脚本目录沿用历史名称 [alpha4](alpha4)。
+聊天和执行均使用 DSH 0.3.0-rc.3。Linux 的依赖锁在 [dsh/package-lock.json](dsh/package-lock.json)，两类镜像的源文件组装和验证共用 [Dockerfile](Dockerfile)。兼容现有构建工具，脚本目录沿用历史名称 [alpha4](alpha4)。
+
+RC.3 调整了电脑操作的默认值。上游包中的 `@deepseek-ai/dsh-web-app/cua.patch.yml` 对 Linux 平台禁用该功能。升级检查需核对运行时中这项限制和四种聊天预设实际提供的工具。
 
 两个工作区使用相同的[模型目录](personal-cloud/catalog.mjs)。网关指定的新版 Flash 必须出现在当前员工的授权清单内，调用时保留公司返回的原始模型 ID。已有会话的选择不会因默认模型变化而重写。搜索继续使用独立的内部接口。
 

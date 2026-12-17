@@ -20,6 +20,61 @@ def rows(histogram):
 
 
 class Routes(unittest.TestCase):
+    def test_gateway_routes_and_native_boundaries(self):
+        groups = {
+            'portal': ('/', '/maimi', '/maimi/'),
+            'download': ('/maimi/download', '/maimi/updates/windows/latest.yml',
+                         '/maimi/updates/windows/Maimi-Setup-1.2.3-x64.exe.blockmap'),
+            'admin': ('/maimi/admin', '/maimi/admin/'),
+            'model_catalog': ('/v1/models', '/v1/personal-model/models', '/v1/personal-cloud/models/refresh',
+                              '/__megmeet/desktop/models', '/__megmeet/desktop/models/refresh'),
+            'plugins': ('/maimi/plugins/', '/v1/plugins/distribution/private-name/1/package',
+                        '/v1/plugin-admin/roles/private-name', '/__megmeet/enterprise/plugins',
+                        '/__megmeet/enterprise/plugins/results'),
+            'connectors': ('/v1/connectors/ew/review/private-name', '/__megmeet/enterprise/connectors/catalog'),
+            'assets': ('/maimi/admin/assets/admin.css', '/maimi/monitor/assets/app.js',
+                       '/maimi/plugins/assets/workbench.css', '/maimi/web/cosmos/home.js',
+                       '/manifest.webmanifest', '/favicon.svg', '/icon-maskable-512.png',
+                       '/v1/personal-cloud/native/assets/private-name'),
+            'workspace': ('/ext/private-name', '/v1/personal-cloud/native/', '/v1/personal-cloud/native/ext/plugin',
+                          '/v1/personal-cloud/self-check/private-name'),
+            'monitor': ('/v1/developer-monitor/overview', '/maimi/monitor/'),
+            'other': ('/maimi/unknown', '/maimi/admin/private-name', '/maimi/download-extra',
+                      '/v1/plugins-extra/unknown', '/v1/connectors-test/catalog', '/v1/personal-model/private-name',
+                      '/v1/personal-cloud/native/maimi/admin/', '/v1/personal-cloud/native/v1/models',
+                      '/v1/personal-cloud/native/internal/personal-cloud/search/messages'),
+            None: ('/internal/maimi/admin/', '/internal/personal-cloud/connectors/invoke'),
+        }
+        for expected, paths in groups.items():
+            for path in paths:
+                self.assertEqual(http.route_kind(path), expected, path)
+
+    def test_public_counters_are_fixed_and_disjoint(self):
+        async def exercise():
+            sink = http.Histogram()
+            async def respond(scope, receive, send):
+                await send({'type':'http.response.start', 'status':200})
+            middleware = http.GatewayHTTP(respond, sink)
+            labels = {'portal', 'download', 'admin', 'model_catalog', 'plugins', 'connectors'}
+            for path in ('/', '/maimi/download', '/maimi/admin/', '/v1/personal-model/models',
+                         '/v1/plugin-admin/roles/private-name', '/v1/connectors/ew/review/private-name'):
+                scope = {'type':'http', 'path':path, 'query_string':b'view=private-query',
+                         'headers':[(b'cookie', b'private-cookie')]}
+                with patch.object(http.time, 'monotonic', side_effect=[1, 2, 2, 7]):
+                    await middleware(scope, AsyncMock(), AsyncMock())
+                    await middleware(scope, AsyncMock(), AsyncMock())
+            observed = rows(sink)
+            summary = http.route_summary(observed)
+            self.assertEqual({r['route'] for r in summary['routes']}, labels)
+            self.assertEqual((summary['public_count'], summary['public_slow'], summary['internal_count']), (12, 6, 0))
+            self.assertTrue(all((r['requests'], r['slow'], r['internal']) == (2, 1, False)
+                                for r in summary['routes']))
+            self.assertEqual(sum(r['requests'] for r in http.summarize(observed)), 12)
+            self.assertNotIn('private-', json.dumps([observed, summary]))
+            self.assertEqual({r['metric'] for r in observed if r['metric'] in http.ROUTE_METRICS},
+                             {'http_route_' + bound + '_' + label for label in labels for bound in ('lt5', 'ge5')})
+        asyncio.run(exercise())
+
     def test_fixed_labels_and_exclusions(self):
         paths = {
             '/internal/personal-cloud/search/messages': 'worker_search',

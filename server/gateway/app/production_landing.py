@@ -4,7 +4,8 @@ import re
 from html import escape
 from urllib.parse import urlsplit
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
+from .cosmic_entry import LANDING_HTML
 router=APIRouter()
 from .portal_assets import version_links
 from .plugin_admin import employee_identity, lookup_role
@@ -55,9 +56,31 @@ def enabled():
 @router.api_route('/', methods=['GET','HEAD'], include_in_schema=False)
 @router.api_route('/maimi', methods=['GET','HEAD'], include_in_schema=False)
 @router.api_route('/maimi/', methods=['GET','HEAD'], include_in_schema=False)
-def redirect():
+async def home(request: Request):
     enabled()
-    return RedirectResponse('/maimi/web/', status_code=307, headers={'Cache-Control':'no-store'})
+    # This page is identical for all employees. Never hydrate identity, model
+    # grants or workspace state until the employee explicitly requests them.
+    link = 'aria-disabled="true"'
+    description = '知识库入口尚未配置'
+    address = os.getenv('MAIMI_EW_PORTAL_URL', '').strip()
+    try:
+        target = urlsplit(address)
+        if (target.scheme == 'https' and target.hostname and target.port in (443, None)
+                and target.username is None and target.password is None
+                and not target.query and not target.fragment and '\\' not in address
+                and all(32 < ord(c) != 127 for c in address)):
+            link = f'href="{escape(address, quote=True)}" target="_blank" rel="noopener noreferrer"'
+            description = '检索企业文档与技术资料'
+    except ValueError:
+        pass
+    body = LANDING_HTML.replace('{{knowledgeDescription}}', description).replace('{{knowledgeLink}}', link).encode()
+    return HTMLResponse(body if request.method == 'GET' else b'', headers={
+        'Cache-Control': 'no-store', 'Content-Length': str(len(body)),
+        'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; "
+                                   "img-src 'self'; media-src 'self'; connect-src 'self'; "
+                                   "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    })
 
 @router.get('/v1/personal-cloud/web/navigation', include_in_schema=False)
 def navigation(request: Request):
@@ -93,7 +116,7 @@ def download(request: Request):
         '<li><strong>终端与插件</strong><span>在本机工作区运行命令，按需启用桌面插件。</span></li></ul>'
         + action + '<a class="back" href="/maimi/web/">返回麦米对话</a>'
         + ('<p class="download-note">下载后可在安装包属性中查看产品版本，与公司发布记录核对。</p>' if info['url'] else '')
-        + '<p><a href="?view=guide">员工使用指南</a> · <a href="?view=check">环境自检</a> · <a href="/v1/connectors/ew/credentials">EW 个人密钥</a></p>'
+        + '<p><a href="?view=guide">员工使用指南</a> · <a href="?view=check">环境自检</a> · <a href="/maimi/admin/?view=skills">插件中心</a></p>'
         + '</main></body></html>')
     return HTMLResponse(body if request.method == 'GET' else '', headers={'Cache-Control':'no-store',
         'Content-Length':str(len(body.encode())), 'Referrer-Policy':'no-referrer',

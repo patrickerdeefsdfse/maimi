@@ -1,7 +1,7 @@
 export const TARGET = Object.freeze({
-  version: '0.3.0-rc.2',
-  tagCommit: '3c8592f5417a5cb74e52832ac656260f3a3b58ee',
-  binaryCommit: '7196f87a0274d73be3e5317f856286ca0487a298',
+  version: '0.3.0-rc.3',
+  tagCommit: '181d6850adc0aee018af2e4d66def7f42f23e3be',
+  binaryCommit: '4dc8703c334f03becd46d65654a70ca4303424be',
   pnpm: '11.28.5',
-  installerSha256: '30d1b8987ec32646e12c1f204a745d0c0b60876a1dd121e5181d873939a883b8',
+  installerSha256: '7ca398a0e248723ef391f0ec2ea3030136d3db05c0c7bf575c65bda9d411ded7',
 });

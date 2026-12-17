@@ -1,4 +1,4 @@
-# Enterprise skill discovery on DSH 0.3.0-rc.2
+# Enterprise skill discovery on DSH 0.3.0-rc.3
 
 The chat start screen uses the native DSH layout. The company UI does not contribute business shortcut cards to an empty conversation. Adding a skill does not require editing the chat page.
 

@@ -92,6 +92,8 @@ const MonitorView = (() => {
   }
   const routeNames = new Map(Object.entries({
     worker_model:'内部模型生成',worker_model_setup:'内部模型准备',worker_search:'内部搜索',
+    portal:'官网首页',download:'客户端下载与更新',admin:'后台入口',model_catalog:'模型目录',
+    plugins:'插件与权限',connectors:'企业连接器',
     model:'模型生成',workspace_open:'工作区打开与排队',presence:'工作区保活',
     web_entry:'网页入口',web_chat:'聊天页面',session_send:'提交消息',session_create:'新建会话',
     upload:'上传文件',files:'文件访问',session:'会话管理',workspace:'其他工作区操作',

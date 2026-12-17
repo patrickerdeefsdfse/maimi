@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {prepareDesktopProfile} from '../shell/maimi/profile-state.mjs';
 const fixture=()=>{const root=fs.mkdtempSync(path.join(os.tmpdir(),'maimi-profile-r104-'));return {root,profileRoot:path.join(root,'desktop')};};
 test('new bundled options reach existing profiles once and respect employee removal',()=>{
@@ -105,5 +106,22 @@ test('RC.2 migrates only a seeded Computer Use bundle and preserves explicit per
       assert.equal(pkg.dependencies[old],explicit?'file:custom-bundle':undefined);
       assert.deepEqual(fs.readFileSync(file),original);
     } finally {fs.rmSync(f.root,{recursive:true,force:true});}
+  }
+});
+
+const runtime = process.env.MAIMI_TEST_DSH_ROOT;
+test('Windows Computer Use defaults to on and preserves explicit personal settings', {skip:!runtime}, async()=>{
+  const moduleUrl = name => pathToFileURL(path.join(runtime,'node_modules/@deepseek-ai',name,'lib/index.js'));
+  const {Config} = await import(moduleUrl('dsh-cua'));
+  const {composeEntries} = await import(moduleUrl('dsh-app-boot'));
+  const initial = [{insert:[{id:'ui-cua',name:'@deepseek-ai/dsh-cua'}]}];
+  for (const config of [undefined, {}, {blockPreview:true}, {enabled:false}, {enabled:true}, {enabled:true,blockPreview:true}]) {
+    const personal = config ? [{id:'ui-cua',config}] : [];
+    const [row] = composeEntries([initial,personal]);
+    const settings = Config(row.config ?? {});
+    assert.equal(settings.enabled.get(),config?.enabled ?? true);
+    assert.equal(settings.blockPreview.get(),config?.blockPreview ?? false);
+    assert.equal(settings.blockSystemInput.get(),true);
+    assert.equal(settings.blockAnimations.get(),false);
   }
 });

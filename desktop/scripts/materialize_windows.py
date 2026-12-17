@@ -59,6 +59,19 @@ def retained_modules(source, target):
         visit(name,source)
 
 
+def stage_renderer(repo, app):
+    source = repo / "shell/renderer"
+    target = app / "renderer"
+    for item in source.iterdir():
+        if item.name not in ("update-dialog.rc2.css", "demo-brand.svg"):
+            copy(item, target / item.name)
+    copy(source / "update-dialog.rc2.css", target / "update-dialog.css")
+    # Site artwork is provisioned separately. The public example ships only
+    # a neutral mark, mapped to the same URL that the sign-in UI expects.
+    if not (source / "megmeet-wordmark.svg").is_file():
+        copy(source / "demo-brand.svg", target / "megmeet-wordmark.svg")
+
+
 def stage(args):
     repo=Path(__file__).resolve().parents[1]
     cfg=load(repo/"deps/current-windows.json")
@@ -104,15 +117,16 @@ def overlay(repo,work,target,previous,mime_archive,cfg):
                      ("node_modules/@deepseek-ai/dsh-desktop-host/package.json","hostManifestSha256")):
         if hashlib.sha256((app/"dsh"/name).read_bytes()).hexdigest()!=metadata[key]:
             raise ValueError(f"Unexpected desktop manifest: {name}")
-    copy(repo/"shell/package.json",app/"package.json")
+    shell = repo/"shell/package.json"
+    for name, expected in load(shell)["dependencies"].items():
+        if load(app/"node_modules"/name/"package.json").get("version") != expected:
+            raise ValueError(f"Windows shell dependency differs from the installer: {name}")
+    copy(shell,app/"package.json")
     # Only desktop-specific company modules belong in the installed app.
     for item in (repo/"shell/maimi").iterdir():
         if item.name not in {"local-enterprise","dws","desktop-connectors.mjs","enterprise-users.json"}:
             copy(item,app/"maimi"/item.name)
-    for item in (repo/"shell/renderer").iterdir():
-        if item.name!="update-dialog.rc2.css":
-            copy(item,app/"renderer"/item.name)
-    copy(repo/"shell/renderer/update-dialog.rc2.css",app/"renderer/update-dialog.css")
+    stage_renderer(repo, app)
     # The application mark is supplied by the company renderer package.
     copy(repo/"shell/renderer/maimi-icon.png",target/"resources/icon.png")
     managed=Path("dsh/plugins/managed/runtime")

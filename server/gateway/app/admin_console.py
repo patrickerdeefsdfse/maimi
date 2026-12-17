@@ -7,8 +7,10 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
+from .builtin_skill_grants import BUNDLED, PROJECT_NAMES, READONLY_CONNECTORS, bundled_skills_for_workspace
 from .observability.cluster_monitor import ASSETS as MONITOR_DIR, monitor_readers
-from .plugin_admin import ASSETS as PLUGIN_DIR, employee_identity, lookup_role
+from .plugin_admin import ASSETS as PLUGIN_DIR, PROJECTS, employee_identity, lookup_role
+from .plugin_distribution import list_for_employee
 from .portal_assets import ADMIN, MONITOR, PLUGIN, asset_response, version_links
 
 router = APIRouter()
@@ -21,6 +23,9 @@ HEADERS = {
     'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
 }
 TITLES = {'monitor': '运行监控', 'logs': '日志与告警', 'skills': '技能与权限', 'system': '系统与版本'}
+EMPLOYEE_TITLES = {'monitor': '运行看板', 'skills': '插件中心'}
+VIEW_CAPS = {'monitor': 'cluster_monitor', 'skills': 'plugin_admin'}
+SKILL_NAMES = {**BUNDLED, **READONLY_CONNECTORS, **{skill: PROJECTS[key] for key, skill in PROJECT_NAMES.items()}}
 ICONS = {
     'monitor': '<path d="M3 12h4l2-6 4 12 2-6h6"/>',
     'logs': '<path d="M5 3h11l3 3v15H5zM8 9h7M8 13h8M8 17h5"/>',
@@ -52,15 +57,123 @@ def section(view):
     return existing_panel(view)
 
 
+def browser_navigation(request):
+    if request.headers.get('authorization') or request.headers.get('sec-fetch-mode', 'navigate') != 'navigate':
+        return False
+    for entry in request.headers.get('accept', '').lower().split(','):
+        media, *args = entry.split(';')
+        if media.strip() == 'text/html':
+            params = dict(arg.split('=', 1) for arg in args if '=' in arg)
+            weight = next((v for k, v in params.items() if k.strip() == 'q'), '1')
+            try:
+                return 0 < float(weight) <= 1
+            except ValueError:
+                return False
+    return False
+
+
+def employee_skills(employee):
+    # Resolve the signed-in employee's grants, never the admin inventory or client receipts.
+    items, missing, packages = [], [], {}
+    try:
+        bundled = bundled_skills_for_workspace(employee, 'public')
+    except Exception:
+        bundled = []
+        missing.append('内置技能')
+    for skill in bundled:
+        if skill in SKILL_NAMES:
+            clients = '网页版、Windows 版' if skill in READONLY_CONNECTORS else '网页版'
+            items.append((SKILL_NAMES[skill], '内置技能', clients, ''))
+    for client, label in (('web', '网页版'), ('desktop', 'Windows 版')):
+        try:
+            releases = list_for_employee(employee, client)
+        except Exception:
+            missing.append(label + '插件')
+            continue
+        for row in releases:
+            key = row['plugin_key'], row['version']
+            _, clients = packages.setdefault(key, (row, []))
+            clients.append(label)
+    for row, clients in packages.values():
+        items.append((row['name'], '企业插件', '、'.join(clients), row['description']))
+
+    cards = []
+    for name, kind, clients, description in items:
+        note = f'<p>{escape(description)}</p>' if description else ''
+        cards.append(f'<li><span class="pill">{kind}</span><h2>{escape(name)}</h2>{note}'
+                     f'<span class="platforms">{clients}</span></li>')
+    warning = (f'<p role="alert">暂时无法读取{"、".join(missing)}。请稍后刷新，或联系管理员核对授权。</p>'
+               if missing else '')
+    if not items and not missing:
+        warning = '<p role="status">当前账号还没有获授权的插件或技能。</p>'
+    return ('<p>这里列出当前账号已获授权的技能和插件。是否已安装或同步，请在对应客户端查看。</p>'
+            + warning + '<ul class="employee-grid">' + ''.join(cards) + '</ul>'
+            '<p>在麦米对话里打开「技能」或输入 <kbd>/</kbd> 查看可用命令。需要其他插件时，请联系管理员核对授权。</p>'
+            '<p><a href="/maimi/web/">打开麦米对话</a> · <a href="/maimi/download">下载 Windows 版</a> · '
+            '<a href="/v1/connectors/ew/credentials">EW 个人密钥</a></p>')
+
+
+def employee_monitor():
+    # The existing self-check script reads only the employee-safe overview and personal checks.
+    return (
+        '<p>查看麦米服务和排队情况，并检查当前账号的使用环境。检查不会启动工作区或发送消息。</p>'
+        '<section id="service-overview" aria-label="服务概况" aria-live="polite">'
+        '<dl class="employee-grid"><div><dt>应用服务</dt><dd id="app-state">待检查</dd></div>'
+        '<div><dt>聊天排队</dt><dd id="chat-wait">待检查</dd></div>'
+        '<div><dt>任务排队</dt><dd id="task-wait">待检查</dd></div></dl>'
+        '<p id="sample">若未显示结果，请刷新页面或稍后再试。</p></section>'
+        '<div class="employee-toolbar"><h2>我的环境</h2><button type="button" id="run">刷新看板</button>'
+        '<button type="button" id="copy" hidden>复制自检结果</button></div>'
+        '<p role="status" id="status"></p><ul id="checks"></ul>'
+        '<textarea aria-label="可复制的诊断摘要" readonly hidden></textarea>'
+        '<noscript>请启用 JavaScript 后刷新页面查看状态。</noscript>'
+        '<script defer src="/maimi/download?view=check-js"></script>')
+
+
+def employee_page(request, view, title, body, status=200):
+    links = []
+    for tab, text in EMPLOYEE_TITLES.items():
+        current = ' aria-current="page"' if tab == view and status == 200 else ''
+        links.append(f'<a href="/maimi/admin/?view={tab}"{current}>'
+                     f'<svg aria-hidden="true" viewBox="0 0 24 24">{ICONS[tab]}</svg>{text}</a>')
+    html = version_links(
+        '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        f'<title>{title} · 麦米办公助手</title><link rel="stylesheet" href="/maimi/admin/assets/admin.css">'
+        f'<script defer src="/maimi/web/web-idle.js"></script></head><body class="employee-view" data-tab="{escape(view)}">'
+        '<nav aria-label="麦米导航"><a class="employee-brand" href="/maimi/">麦米首页</a>'
+        + ''.join(links) + f'</nav><main><h1>{title}</h1>{body}</main>'
+        '<footer><a href="/maimi/web/">麦米对话</a><a href="/maimi/download?view=guide">使用指南</a>'
+        '<a href="/maimi/download?view=check">环境自检</a></footer></body></html>')
+    return HTMLResponse(html if request.method == 'GET' else '', status_code=status,
+                        headers={**HEADERS, 'Vary': 'Cookie, Accept, Sec-Fetch-Mode',
+                                 'Content-Length': str(len(html.encode('utf8')))})
+
+
 @router.api_route('/maimi/admin/', methods=['GET', 'HEAD'], include_in_schema=False)
 def console(request: Request, view: str = ''):
     if os.getenv('MAIMI_DEPLOYMENT_MODE') != 'production-ha':
         raise HTTPException(404)
-    caps = capabilities(employee_identity(request))
+    employee = employee_identity(request)
+    browser = browser_navigation(request) and (not view or view in TITLES)
+    try:
+        caps = capabilities(employee)
+    except Exception:
+        if not browser:
+            raise
+        return employee_page(request, view, '暂时无法核对权限',
+                             '<p>请稍后刷新页面。如果仍然无法打开，请联系管理员。</p>', 503)
+    if browser and view in VIEW_CAPS and not caps[VIEW_CAPS[view]]:
+        panel = employee_skills(employee) if view == 'skills' else employee_monitor()
+        return employee_page(request, view, EMPLOYEE_TITLES[view], panel)
     if not any(caps.values()):
+        if browser:
+            return employee_page(request, view, '此页仅向管理员开放',
+                                 '<p>你可以查看运行看板和插件中心。如需管理权限，请联系管理员。</p>'
+                                 '<p><a href="/maimi/">返回麦米首页</a></p>', 403)
         raise HTTPException(403, 'admin_access_required', headers={'Cache-Control':'no-store'})
     available = [tab for tab in TITLES
-                 if tab in ('logs', 'system') or caps['plugin_admin' if tab == 'skills' else 'cluster_monitor']]
+                 if tab in ('logs', 'system') or caps[VIEW_CAPS[tab]]]
     if view and view not in available:
         raise HTTPException(403 if view in TITLES else 404, 'admin_view_unavailable')
     selected = view or ('monitor' if caps['cluster_monitor'] else 'skills')

@@ -1,5 +1,5 @@
 // Enterprise policy layered over the complete, unmodified upstream profile.
-export const REVIEWED_RUNTIME = '0.3.0-rc.2';
+export const REVIEWED_RUNTIME = '0.3.0-rc.3';
 export function enterpriseProfile({ manageBundledSkills = false } = {}) {
   return [
     ...(process.env.MAIMI_WORKSPACE_STATE_BACKEND==='postgres'?[

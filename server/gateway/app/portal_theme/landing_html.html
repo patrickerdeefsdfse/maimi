@@ -1,4 +1,298 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#040815"><link rel="stylesheet" href="/maimi/web/cosmos/df995358f7975ea84a3b.css"><link rel="icon" type="image/png" href="/maimi/web/cosmos/17432e1a34777091a186-maimi.png"><title>麦米办公助手</title></head><body class="stationary"><div class="cosmos" aria-hidden="true"><div class="nebula"></div></div><header class="topbar"><a class="brand" href="/maimi/" aria-label="麦米办公助手首页"><strong>MEGMEET</strong><span>麦米办公助手</span></a></header><main class="home"><div class="app-mark"><img src="/maimi/web/cosmos/17432e1a34777091a186-maimi.png" width="120" height="120" alt="麦米软件图标" fetchpriority="high"></div><span class="eyebrow">MAIMI · YOUR WORKSPACE</span><h1>麦米办公助手</h1><p class="lead">让 AI 走进每一天的工作。<br>从一个想法出发，让工作更进一步。</p><div class="cards">
-<a class="card primary" href="/maimi/web/"><span class="badge">即刻开始</span><span class="card-icon" aria-hidden="true">✧</span><h2>打开网页版</h2><p>无需安装，进入你的云端工作区。<br>对话、处理文件，完成日常工作。</p><span class="card-action">进入云端 <span aria-hidden="true">↗</span></span></a>
-__DESKTOP_CARD__
-<a class="card" href="/maimi/monitor/"><span class="card-icon" aria-hidden="true">⌁</span><h2>运行监控</h2><p>查看服务、资源与告警。<br>需要公司管理员权限。</p><span class="card-action">管理员入口 <span aria-hidden="true">↗</span></span></a></div></main><footer class="footer"><span>MEGMEET · 企业 AI 工作空间</span><span>安全登录 · 专属工作区</span></footer></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#050913">
+  <title>麦米办公助手 · MEGMEET</title>
+  <link rel="icon" href="/maimi/web/cosmos/17432e1a34777091a186-maimi.png">
+  <link rel="apple-touch-icon" href="/maimi/web/cosmos/17432e1a34777091a186-maimi.png">
+  <link rel="preload" as="image" href="{{home-1.webp}}" fetchpriority="high">
+  <link rel="stylesheet" href="{{home.css}}">
+  <script defer src="{{home.js}}"></script>
+</head>
+<body id="top" tabindex="-1">
+<a class="skip" href="#start">跳至网页版入口</a>
+<svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <defs>
+    <symbol id="up" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+    <symbol id="right" viewBox="0 0 24 24"><path d="M3 12h18m-8-8 8 8-8 8"/></symbol>
+    <symbol id="next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="book" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></symbol>
+    <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M3 16v3a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3"/></symbol>
+    <symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.3"/><rect x="14" y="3" width="7" height="7" rx="1.3"/><rect x="3" y="14" width="7" height="7" rx="1.3"/><rect x="14" y="14" width="7" height="7" rx="1.3"/></symbol>
+    <symbol id="arrow-top" viewBox="0 0 24 24"><path d="M12 21V3m-7 7 7-7 7 7"/></symbol>
+  </defs>
+</svg>
+<header class="mast">
+  <div class="wrap bar">
+    <a href="#top" aria-label="麦格米特 · 麦米首页" class="brand"><img src="{{home-brand.svg}}" alt="MEGMEET" width="155" height="15"></a>
+    <nav id="navigation" aria-label="主导航">
+      <a href="#top" aria-current="location">首页</a>
+      <a href="#apps">企业应用</a>
+      <a href="#news">AI 动态</a>
+      <a href="#models">模型中心</a>
+      <a class="guide-mobile" href="/maimi/download?view=guide">使用指南</a>
+    </nav>
+    <div class="tools">
+      <a class="chat-shortcut" href="/maimi/web/">进入网页版 <svg aria-hidden="true" class="icon"><use href="#right"/></svg></a>
+      <a class="guide" href="/maimi/download?view=guide"><svg aria-hidden="true" class="icon"><use href="#book"/></svg>使用指南</a>
+      <a class="admin" title="仅管理员可操作" href="/maimi/admin/"><svg aria-hidden="true" class="icon"><use href="#grid"/></svg>管理后台</a>
+      <button id="menu" type="button" aria-label="切换导航菜单" aria-controls="navigation" aria-expanded="false"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M3 7h18M3 17h18"/></svg></button>
+    </div>
+  </div>
+</header>
+<main>
+  <section class="intro" aria-labelledby="title">
+    <div id="space" aria-hidden="true">
+      <div class="sky">
+        <img id="still" width="1920" height="1080" src="{{home-1.webp}}" fetchpriority="high" alt="">
+        <video id="orbit" preload="none" data-src="{{home-orbit.mp4}}" muted loop playsinline disablepictureinpicture></video>
+      </div>
+      <canvas id="dust"></canvas>
+      <canvas id="stars"></canvas>
+    </div>
+    <div class="wrap stage">
+      <div class="message">
+        <h1 id="title"><img src="/maimi/web/cosmos/17432e1a34777091a186-maimi.png" width="92" height="92" alt="" decoding="async"><span>麦米办公助手</span></h1>
+        <p class="lead">查资料、读文档、办业务，从一次对话开始。</p>
+        <div class="actions" id="start">
+          <a href="/maimi/web/" class="primary">进入 DSH 网页版 <svg aria-hidden="true" class="icon"><use href="#right"/></svg></a>
+          <a href="/maimi/download" class="secondary"><svg aria-hidden="true" class="icon"><use href="#download"/></svg>下载客户端</a>
+        </div>
+      </div>
+    </div>
+    <div class="wrap app-heading" id="apps" tabindex="-1">
+      <h2>企业应用</h2>
+      <div class="scenes" hidden role="group" aria-label="星空背景">
+        <span class="scene-caption" aria-live="polite">星系旋臂</span>
+        <div class="selector" role="group" aria-label="选择背景">
+          <button type="button" aria-pressed="true" data-src="{{home-1.webp}}" title="星系旋臂" aria-label="星系旋臂">01</button>
+          <button type="button" aria-pressed="false" data-src="{{home-2.webp}}" title="星云深处" aria-label="星云深处">02</button>
+          <button type="button" aria-pressed="false" data-src="{{home-3.webp}}" title="行星初生" aria-label="行星初生">03</button>
+        </div>
+        <button id="motion" type="button" aria-label="暂停背景动效" title="暂停背景动效">
+          <svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path class="pause" d="M8 6v12m8-12v12"/><path class="play" d="M7 5v14l11-7Z"/></svg>
+        </button>
+      </div>
+    </div>
+    <nav class="wrap apps" aria-label="企业应用">
+      <a class="app" {{knowledgeLink}}>
+        <div><h2>企业知识库<svg aria-hidden="true" class="icon"><use href="#up"/></svg></h2><p>{{knowledgeDescription}}</p></div>
+        <svg class="art" viewBox="0 0 192 152" fill="none" aria-hidden="true" stroke-linejoin="round" stroke-linecap="round">
+          <defs>
+            <linearGradient id="kb-glass" x1="0" y1="0" x2=".95" y2=".65"><stop stop-color="currentColor" stop-opacity=".84"/><stop offset=".57" stop-color="currentColor" stop-opacity=".19"/><stop offset="1" stop-color="currentColor" stop-opacity=".45"/></linearGradient>
+            <linearGradient id="kb-facet" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".6"/><stop offset="1" stop-color="currentColor" stop-opacity=".02"/></linearGradient>
+            <linearGradient id="kb-lit" x1=".85" x2=".27" y2="1"><stop stop-color="white" stop-opacity=".92"/><stop offset=".46" stop-color="currentColor" stop-opacity=".78"/><stop offset="1" stop-color="currentColor" stop-opacity=".36"/></linearGradient>
+            <linearGradient id="kb-rim" x2=".18" y2="1"><stop stop-color="#fff" stop-opacity=".88"/><stop offset=".6" stop-color="currentColor" stop-opacity=".74"/><stop offset="1" stop-color="currentColor" stop-opacity=".16"/></linearGradient>
+            <radialGradient id="kb-light"><stop stop-color="currentColor" stop-opacity=".68"/><stop offset=".5" stop-color="currentColor" stop-opacity=".24"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></radialGradient>
+          </defs>
+          <ellipse cx="99" cy="107" rx="89" ry="38" fill="url(#kb-light)" opacity=".52"/>
+          <g stroke="currentColor" stroke-width=".75">
+            <ellipse cx="98" cy="102" rx="80" ry="29" opacity=".25" stroke-dasharray="2 5"/>
+            <ellipse cx="98" cy="102" rx="65" ry="23" opacity=".32"/>
+          </g>
+          <g fill="currentColor"><circle cx="32" cy="86" r="1.7"/><circle cx="144" cy="126" r="1.7"/><circle cx="165" cy="51" r="1.5"/><path d="M46 35q1 6 6 6-5 1-6 6-1-5-6-6 5 0 6-6Z"/></g>
+          <g stroke="url(#kb-rim)" stroke-width="1.1">
+            <path d="m35 90 40-37q24 2 35 16 17-4 50 12l-43 38q-22-16-42-10Q61 95 35 90Z" fill="#146c7d"/>
+            <path d="m35 86 40-37q24 2 35 16 17-4 50 12l-43 38q-22-16-42-10Q61 91 35 86Z" fill="url(#kb-glass)"/>
+            <path d="m41 80 36-35 34 13 40 14v8l-35 32q-21-16-42-10Q62 88 41 88Z" fill="url(#kb-facet)"/>
+            <path d="m41 80 36-36q24 1 34 16 16-4 40 12l-35 33q-22-15-42-9Q62 82 41 80Z" fill="url(#kb-glass)"/>
+            <path d="M74 96Q60 77 42 74l28-39q26 5 41 25Z" fill="url(#kb-lit)"/>
+            <path d="m74 96 37-36q14-12 38 7l-33 33q-22-14-42-4Z" fill="url(#kb-lit)"/>
+            <path d="M74 96Q59 66 46 61l23-36q27 10 42 35Z" fill="url(#kb-glass)"/>
+            <path d="m74 96 37-36q16-19 34-3l-34 36q-19-11-37 3Z" fill="url(#kb-glass)"/>
+            <path d="m74 97 37-37" stroke="#edfffa" stroke-width="1.9"/>
+            <path d="M65 43q12 6 19 17M60 50q10 5 14 11m26 16q9-7 18-1m-11-7q10-7 18-2" stroke="#edfffa" opacity=".82" stroke-width="2"/>
+          </g>
+        </svg>
+      </a>
+      <a class="app" href="/maimi/admin/?view=monitor">
+        <div><h2>运行看板<svg aria-hidden="true" class="icon"><use href="#up"/></svg></h2><p>查看服务状态和排队情况</p></div>
+        <svg class="art" viewBox="0 0 192 152" fill="none" aria-hidden="true" stroke-linejoin="round" stroke-linecap="round">
+          <defs>
+            <linearGradient id="plot-glass" x1="0" y1="0" x2=".95" y2=".65"><stop stop-color="currentColor" stop-opacity=".84"/><stop offset=".57" stop-color="currentColor" stop-opacity=".19"/><stop offset="1" stop-color="currentColor" stop-opacity=".45"/></linearGradient>
+            <linearGradient id="plot-facet" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".6"/><stop offset="1" stop-color="currentColor" stop-opacity=".02"/></linearGradient>
+            <linearGradient id="plot-lit" x1=".85" x2=".27" y2="1"><stop stop-color="white" stop-opacity=".92"/><stop offset=".46" stop-color="currentColor" stop-opacity=".78"/><stop offset="1" stop-color="currentColor" stop-opacity=".36"/></linearGradient>
+            <linearGradient id="plot-rim" x2=".18" y2="1"><stop stop-color="#fff" stop-opacity=".88"/><stop offset=".6" stop-color="currentColor" stop-opacity=".74"/><stop offset="1" stop-color="currentColor" stop-opacity=".16"/></linearGradient>
+            <radialGradient id="plot-light"><stop stop-color="currentColor" stop-opacity=".68"/><stop offset=".5" stop-color="currentColor" stop-opacity=".24"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></radialGradient>
+          </defs>
+          <ellipse cx="99" cy="107" rx="89" ry="38" fill="url(#plot-light)" opacity=".52"/>
+          <g stroke="currentColor" stroke-width=".75">
+            <ellipse cx="98" cy="102" rx="80" ry="29" opacity=".25" stroke-dasharray="2 5"/>
+            <ellipse cx="98" cy="102" rx="65" ry="23" opacity=".32"/>
+          </g>
+          <g fill="currentColor"><circle cx="32" cy="86" r="1.7"/><circle cx="144" cy="126" r="1.7"/><circle cx="165" cy="51" r="1.5"/><path d="M46 35q1 6 6 6-5 1-6 6-1-5-6-6 5 0 6-6Z"/></g>
+          <g transform="translate(49 85)" stroke="url(#plot-rim)" stroke-width="1.1">
+            <path d="m0 0 13 8v22l-13-8Z" fill="url(#plot-glass)"/>
+            <path d="m13 8 13-8v22l-13 8Z" fill="url(#plot-facet)"/>
+            <path d="m0 0 13-8 13 8-13 8Z" fill="url(#plot-lit)" stroke="#cfe9ff"/>
+            <path d="M13 8v22" opacity=".9" stroke="#caeaff"/>
+          </g>
+          <g transform="translate(84 63)" stroke="url(#plot-rim)" stroke-width="1.1">
+            <path d="m0 0 13 8v37l-13-8Z" fill="url(#plot-glass)"/>
+            <path d="m13 8 13-8v37l-13 8Z" fill="url(#plot-facet)"/>
+            <path d="m0 0 13-8 13 8-13 8Z" fill="url(#plot-lit)" stroke="#cfe9ff"/>
+            <path d="M13 8v37" opacity=".9" stroke="#caeaff"/>
+          </g>
+          <g transform="translate(119 37)" stroke="url(#plot-rim)" stroke-width="1.1">
+            <path d="m0 0 13 8v53l-13-8Z" fill="url(#plot-glass)"/>
+            <path d="m13 8 13-8v53l-13 8Z" fill="url(#plot-facet)"/>
+            <path d="m0 0 13-8 13 8-13 8Z" fill="url(#plot-lit)" stroke="#cfe9ff"/>
+            <path d="M13 8v53" opacity=".9" stroke="#caeaff"/>
+          </g>
+          <path d="M36 79 67 52l24 1 38-36m-15 2 15-2v15" stroke="currentColor" stroke-width="6" opacity=".16"/>
+          <path d="M36 79 67 52l24 1 38-36m-15 2 15-2v15" stroke="#c1ebff" stroke-width="2.7"/>
+          <g fill="#f0ffff"><circle cx="67" cy="52" r="3.1"/><circle cx="91" cy="53" r="3.1"/></g>
+        </svg>
+      </a>
+      <a class="app" href="/maimi/admin/?view=skills">
+        <div><h2>插件中心<svg aria-hidden="true" class="icon"><use href="#up"/></svg></h2><p>查看已授权的插件和技能</p></div>
+        <svg class="art" viewBox="0 0 192 152" fill="none" aria-hidden="true" stroke-linejoin="round" stroke-linecap="round">
+          <defs>
+            <linearGradient id="box-glass" x1="0" y1="0" x2=".95" y2=".65"><stop stop-color="currentColor" stop-opacity=".84"/><stop offset=".57" stop-color="currentColor" stop-opacity=".19"/><stop offset="1" stop-color="currentColor" stop-opacity=".45"/></linearGradient>
+            <linearGradient id="box-facet" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".6"/><stop offset="1" stop-color="currentColor" stop-opacity=".02"/></linearGradient>
+            <linearGradient id="box-lit" x1=".85" x2=".27" y2="1"><stop stop-color="white" stop-opacity=".92"/><stop offset=".46" stop-color="currentColor" stop-opacity=".78"/><stop offset="1" stop-color="currentColor" stop-opacity=".36"/></linearGradient>
+            <linearGradient id="box-rim" x2=".18" y2="1"><stop stop-color="#fff" stop-opacity=".88"/><stop offset=".6" stop-color="currentColor" stop-opacity=".74"/><stop offset="1" stop-color="currentColor" stop-opacity=".16"/></linearGradient>
+            <radialGradient id="box-light"><stop stop-color="currentColor" stop-opacity=".68"/><stop offset=".5" stop-color="currentColor" stop-opacity=".24"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></radialGradient>
+          </defs>
+          <ellipse cx="99" cy="107" rx="89" ry="38" fill="url(#box-light)" opacity=".52"/>
+          <g stroke="currentColor" stroke-width=".75">
+            <ellipse cx="98" cy="102" rx="80" ry="29" opacity=".25" stroke-dasharray="2 5"/>
+            <ellipse cx="98" cy="102" rx="65" ry="23" opacity=".32"/>
+          </g>
+          <g fill="currentColor"><circle cx="32" cy="86" r="1.7"/><circle cx="144" cy="126" r="1.7"/><circle cx="165" cy="51" r="1.5"/><path d="M46 35q1 6 6 6-5 1-6 6-1-5-6-6 5 0 6-6Z"/></g>
+          <path d="m58 72 40-24 40 24m-40-26v46" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3 4"/>
+          <g transform="translate(63 64)" stroke="url(#box-rim)" stroke-width="1">
+            <path d="M0-12 23 0 0 12-23 0Z" fill="url(#box-lit)"/>
+            <path d="M0 12 23 0v25L0 37Z" fill="url(#box-facet)"/>
+            <path d="M0 12-23 0v25L0 37Z" fill="url(#box-glass)"/>
+            <path d="M-23 0 0 12 23 0M0 12v25" stroke="#f1e8ff" opacity=".7"/>
+            <path d="M-18 22 0 13l18 9-18 10Z" fill="url(#box-light)" opacity=".4"/>
+          </g>
+          <g transform="translate(132 64)" stroke="url(#box-rim)" stroke-width="1">
+            <path d="M0-12 23 0 0 12-23 0Z" fill="url(#box-lit)"/>
+            <path d="M0 12 23 0v25L0 37Z" fill="url(#box-facet)"/>
+            <path d="M0 12-23 0v25L0 37Z" fill="url(#box-glass)"/>
+            <path d="M-23 0 0 12 23 0M0 12v25" stroke="#f1e8ff" opacity=".7"/>
+            <path d="M-18 22 0 13l18 9-18 10Z" fill="url(#box-light)" opacity=".4"/>
+          </g>
+          <g transform="translate(98 84)" stroke="url(#box-rim)" stroke-width="1">
+            <path d="M0-12 23 0 0 12-23 0Z" fill="url(#box-lit)"/>
+            <path d="M0 12 23 0v25L0 37Z" fill="url(#box-facet)"/>
+            <path d="M0 12-23 0v25L0 37Z" fill="url(#box-glass)"/>
+            <path d="M-23 0 0 12 23 0M0 12v25" stroke="#f1e8ff" opacity=".7"/>
+            <path d="M-18 22 0 13l18 9-18 10Z" fill="url(#box-light)" opacity=".4"/>
+          </g>
+          <g transform="translate(98 30)" stroke="url(#box-rim)" stroke-width="1">
+            <path d="M0-12 23 0 0 12-23 0Z" fill="url(#box-lit)"/>
+            <path d="M0 12 23 0v25L0 37Z" fill="url(#box-facet)"/>
+            <path d="M0 12-23 0v25L0 37Z" fill="url(#box-glass)"/>
+            <path d="M-23 0 0 12 23 0M0 12v25" stroke="#f1e8ff" opacity=".7"/>
+            <path d="M-18 22 0 13l18 9-18 10Z" fill="url(#box-light)" opacity=".4"/>
+          </g>
+
+        </svg>
+      </a>
+    </nav>
+  </section>
+  <div class="wrap editorial">
+    <section id="news" tabindex="-1" aria-labelledby="news-title">
+      <div class="section-title"><h2 id="news-title">AI 动态</h2><span class="curated">展开阅读</span></div>
+      <details class="brief" name="news-briefs">
+        <summary class="story">
+          <div class="thumb decision" aria-hidden="true"><svg viewBox="0 0 120 82" fill="none" stroke="currentColor" stroke-width=".65"><ellipse cx="60" cy="41" rx="24" ry="46" transform="rotate(0 60 41)"/><ellipse cx="60" cy="41" rx="24" ry="46" transform="rotate(9 60 41)"/><ellipse cx="60" cy="41" rx="24" ry="46" transform="rotate(18 60 41)"/><ellipse cx="60" cy="41" rx="24" ry="46" transform="rotate(27 60 41)"/><ellipse cx="60" cy="41" rx="24" ry="46" transform="rotate(36 60 41)"/><ellipse cx="60" cy="41" rx="24" ry="46" transform="rotate(45 60 41)"/><ellipse cx="60" cy="41" rx="24" ry="46" transform="rotate(54 60 41)"/><ellipse cx="60" cy="41" rx="24" ry="46" transform="rotate(63 60 41)"/><ellipse cx="60" cy="41" rx="24" ry="46" transform="rotate(72 60 41)"/><ellipse cx="60" cy="41" rx="24" ry="46" transform="rotate(81 60 41)"/><ellipse cx="60" cy="41" rx="24" ry="46" transform="rotate(90 60 41)"/><ellipse cx="60" cy="41" rx="24" ry="46" transform="rotate(99 60 41)"/><ellipse cx="60" cy="41" rx="24" ry="46" transform="rotate(108 60 41)"/><ellipse cx="60" cy="41" rx="24" ry="46" transform="rotate(117 60 41)"/><ellipse cx="60" cy="41" rx="24" ry="46" transform="rotate(126 60 41)"/></svg></div>
+          <div><p>{{news1.label}} <time datetime="{{news1.date}}">{{news1.stamp}}</time></p><h3>{{news1.title}}</h3></div>
+          <svg class="icon" aria-hidden="true" viewBox="0 0 20 20"><path d="m4 7 6 6 6-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"/></svg>
+        </summary>
+        <div class="brief-copy"><p>{{news1.summary}}</p>
+          <a href="{{news1.source}}" target="_blank" rel="noopener noreferrer">查看官方原文（外网）<svg aria-hidden="true" class="icon"><use href="#up"/></svg></a>
+        </div>
+      </details>
+      <details class="brief" name="news-briefs">
+        <summary class="story">
+          <div class="thumb steps" aria-hidden="true"><svg viewBox="0 0 120 82" fill="none" stroke="currentColor" stroke-width=".7"><path d="M-5 8Q46 15 63 32T130 -16"/><path d="M-5 11Q46 19 63 34T130 -12"/><path d="M-5 14Q46 23 63 36T130 -8"/><path d="M-5 17Q46 27 63 38T130 -4"/><path d="M-5 20Q46 31 63 40T130 0"/><path d="M-5 23Q46 35 63 42T130 4"/><path d="M-5 26Q46 39 63 44T130 8"/><path d="M-5 29Q46 43 63 46T130 12"/><path d="M-5 32Q46 47 63 48T130 16"/><path d="M-5 35Q46 51 63 50T130 20"/><path d="M-5 38Q46 55 63 52T130 24"/><path d="M-5 41Q46 59 63 54T130 28"/><path d="M-5 44Q46 63 63 56T130 32"/><path d="M-5 47Q46 67 63 58T130 36"/><path d="M-5 50Q46 71 63 60T130 40"/><path d="M-5 53Q46 75 63 62T130 44"/><path d="M-5 56Q46 79 63 64T130 48"/><path d="M-5 59Q46 83 63 66T130 52"/><path d="M-5 62Q46 87 63 68T130 56"/><path d="M-5 65Q46 91 63 70T130 60"/><path d="M-5 68Q46 95 63 72T130 64"/><path d="M-5 71Q46 99 63 74T130 68"/><path d="M-5 74Q46 103 63 76T130 72"/></svg></div>
+          <div><p>{{news2.label}} <time datetime="{{news2.date}}">{{news2.stamp}}</time></p><h3>{{news2.title}}</h3></div>
+          <svg class="icon" aria-hidden="true" viewBox="0 0 20 20"><path d="m4 7 6 6 6-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"/></svg>
+        </summary>
+        <div class="brief-copy"><p>{{news2.summary}}</p>
+          <a href="{{news2.source}}" target="_blank" rel="noopener noreferrer">查看官方原文（外网）<svg aria-hidden="true" class="icon"><use href="#up"/></svg></a>
+        </div>
+      </details>
+      <details class="brief" name="news-briefs">
+        <summary class="story">
+          <div class="thumb wind" aria-hidden="true"><svg viewBox="0 0 120 82" fill="none" stroke="currentColor" stroke-width=".6"><path d="M-1 11C47 10 50 -9 85 16T140 11"/><path d="M-1 14C47 13 50 -7.4 85 18T140 13"/><path d="M-1 17C47 16 50 -5.8 85 20T140 15"/><path d="M-1 20C47 19 50 -4.199999999999999 85 22T140 17"/><path d="M-1 23C47 22 50 -2.5999999999999996 85 24T140 19"/><path d="M-1 26C47 25 50 -1 85 26T140 21"/><path d="M-1 29C47 28 50 0.6000000000000014 85 28T140 23"/><path d="M-1 32C47 31 50 2.200000000000001 85 30T140 25"/><path d="M-1 35C47 34 50 3.8000000000000007 85 32T140 27"/><path d="M-1 38C47 37 50 5.4 85 34T140 29"/><path d="M-1 41C47 40 50 7 85 36T140 31"/><path d="M-1 44C47 43 50 8.600000000000001 85 38T140 33"/><path d="M-1 47C47 46 50 10.200000000000003 85 40T140 35"/><path d="M-1 50C47 49 50 11.8 85 42T140 37"/><path d="M-1 53C47 52 50 13.400000000000002 85 44T140 39"/><path d="M-1 56C47 55 50 15 85 46T140 41"/><path d="M-1 59C47 58 50 16.6 85 48T140 43"/><path d="M-1 62C47 61 50 18.200000000000003 85 50T140 45"/><path d="M-1 65C47 64 50 19.8 85 52T140 47"/><path d="M-1 68C47 67 50 21.400000000000002 85 54T140 49"/><path d="M-1 71C47 70 50 23 85 56T140 51"/><path d="M-1 74C47 73 50 24.6 85 58T140 53"/></svg></div>
+          <div><p>{{news3.label}} <time datetime="{{news3.date}}">{{news3.stamp}}</time></p><h3>{{news3.title}}</h3></div>
+          <svg class="icon" aria-hidden="true" viewBox="0 0 20 20"><path d="m4 7 6 6 6-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"/></svg>
+        </summary>
+        <div class="brief-copy"><p>{{news3.summary}}</p>
+          <a href="{{news3.source}}" target="_blank" rel="noopener noreferrer">查看官方原文（外网）<svg aria-hidden="true" class="icon"><use href="#up"/></svg></a>
+        </div>
+      </details>
+    </section>
+    <section id="models" tabindex="-1" aria-labelledby="models-title">
+      <div class="section-title"><h2 id="models-title">模型中心</h2>
+        <div class="tabs" role="group" aria-label="模型列表">
+          <button type="button" id="recent-tab" aria-controls="recent" aria-pressed="true">发布记录</button>
+          <button type="button" id="mine-tab" aria-controls="mine" aria-pressed="false" hidden>我的模型</button>
+        </div>
+      </div>
+      <div class="lists">
+      <div id="recent">
+        <p class="hint">点开查看简介。已开通的模型请看「我的模型」。</p>
+        <details class="brief" name="model-briefs">
+        <summary class="model">
+          <svg class="glyph gemini" viewBox="0 0 32 32" aria-hidden="true" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3C15 11 11 15 3 16c8 1 12 5 13 13 1-8 5-12 13-13C21 15 17 11 16 3Z" fill="currentColor" stroke="none"/></svg>
+          <div><h3>{{model1.title}}</h3><p>{{model1.label}}</p></div><time datetime="{{model1.date}}">{{model1.stamp}}</time>
+          <svg class="icon" aria-hidden="true" viewBox="0 0 20 20"><path d="m4 7 6 6 6-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"/></svg>
+        </summary>
+        <div class="brief-copy"><p>{{model1.summary}}</p>
+          <a href="{{model1.source}}" target="_blank" rel="noopener noreferrer">查看官方原文（外网）<svg aria-hidden="true" class="icon"><use href="#up"/></svg></a>
+        </div>
+      </details>
+        <details class="brief" name="model-briefs">
+        <summary class="model">
+          <svg class="glyph flash" viewBox="0 0 32 32" aria-hidden="true" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M19 3 6 18h9l-2 11 13-16h-9Z" fill="currentColor" stroke="none"/></svg>
+          <div><h3>{{model2.title}}</h3><p>{{model2.label}}</p></div><time datetime="{{model2.date}}">{{model2.stamp}}</time>
+          <svg class="icon" aria-hidden="true" viewBox="0 0 20 20"><path d="m4 7 6 6 6-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"/></svg>
+        </summary>
+        <div class="brief-copy"><p>{{model2.summary}}</p>
+          <a href="{{model2.source}}" target="_blank" rel="noopener noreferrer">查看官方原文（外网）<svg aria-hidden="true" class="icon"><use href="#up"/></svg></a>
+        </div>
+      </details>
+        <details class="brief" name="model-briefs">
+        <summary class="model">
+          <svg class="glyph astra" viewBox="0 0 32 32" aria-hidden="true" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="16" cy="16" rx="6" ry="12" transform="rotate(0 16 16)"/><ellipse cx="16" cy="16" rx="6" ry="12" transform="rotate(60 16 16)"/><ellipse cx="16" cy="16" rx="6" ry="12" transform="rotate(120 16 16)"/></svg>
+          <div><h3>{{model3.title}}</h3><p>{{model3.label}}</p></div><time datetime="{{model3.date}}">{{model3.stamp}}</time>
+          <svg class="icon" aria-hidden="true" viewBox="0 0 20 20"><path d="m4 7 6 6 6-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"/></svg>
+        </summary>
+        <div class="brief-copy"><p>{{model3.summary}}</p>
+          <a href="{{model3.source}}" target="_blank" rel="noopener noreferrer">查看官方原文（外网）<svg aria-hidden="true" class="icon"><use href="#up"/></svg></a>
+        </div>
+      </details>
+        <details class="brief" name="model-briefs">
+        <summary class="model">
+          <svg class="glyph sound" viewBox="0 0 32 32" aria-hidden="true" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M5 14v4m5-9v14m6-20v26m6-18v10m5-7v4" stroke-width="2.4"/></svg>
+          <div><h3>{{model4.title}}</h3><p>{{model4.label}}</p></div><time datetime="{{model4.date}}">{{model4.stamp}}</time>
+          <svg class="icon" aria-hidden="true" viewBox="0 0 20 20"><path d="m4 7 6 6 6-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"/></svg>
+        </summary>
+        <div class="brief-copy"><p>{{model4.summary}}</p>
+          <a href="{{model4.source}}" target="_blank" rel="noopener noreferrer">查看官方原文（外网）<svg aria-hidden="true" class="icon"><use href="#up"/></svg></a>
+        </div>
+      </details>
+      </div>
+      <div id="mine" hidden aria-live="polite"></div>
+      </div>
+    </section>
+  </div>
+</main>
+<footer>
+  <div class="wrap">
+    <span>© MEGMEET <span>麦格米特</span></span>
+    <a href="/maimi/download?view=guide">使用指南</a>
+    <a href="/maimi/download?view=check">环境自检</a>
+    <a class="back" href="#top" aria-label="返回顶部"><svg aria-hidden="true" class="icon"><use href="#arrow-top"/></svg></a>
+  </div>
+</footer>
+</body>
+</html>

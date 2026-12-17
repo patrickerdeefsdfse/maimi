@@ -59,7 +59,7 @@ for(const relative of files){
 
 const registryFile=installed.resolve('@deepseek-ai/dsh-agent-preset-registry/package.json');
 const registry=JSON.parse(await readFile(registryFile,'utf8'));
-assert.equal(registry.version,'0.3.0-rc.2');
+assert.equal(registry.version,'0.3.0-rc.3');
 assert.equal(registry.main,'lib/index.js');
 assert.equal(registry.exports['.'].default,'./lib/index.js');
 registry.main='lib/maimi-web.js';

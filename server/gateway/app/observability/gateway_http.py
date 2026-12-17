@@ -24,13 +24,32 @@ _INTERNAL = {
     '/internal/personal-cloud/search/messages': 'worker_search',
     '/internal/personal-cloud/search/bing': 'worker_search',
 }
+_ROOT_ASSETS = frozenset((
+    '/manifest.webmanifest', '/favicon.svg', '/favicon-dark.svg', '/apple-touch-icon.png',
+    '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png',
+))
 _PUBLIC = {
+    '/': 'portal',
+    '/maimi': 'portal',
+    '/maimi/': 'portal',
+    '/maimi/download': 'download',
+    '/maimi/admin': 'admin',
+    '/maimi/admin/': 'admin',
+    '/maimi/plugins': 'plugins',
+    '/maimi/plugins/': 'plugins',
+    '/__megmeet/enterprise/plugins': 'plugins',
+    '/v1/models': 'model_catalog',
+    '/v1/personal-model/models': 'model_catalog',
+    '/v1/personal-cloud/models/refresh': 'model_catalog',
+    '/__megmeet/desktop/models': 'model_catalog',
+    '/__megmeet/desktop/models/refresh': 'model_catalog',
     '/v1/personal-model/chat/completions': 'model',
     '/v1/chat/run': 'model',
     '/v1/personal-cloud/open': 'workspace_open',
     '/v1/personal-cloud/queue/cancel': 'workspace_open',
     '/v1/personal-cloud/presence': 'presence',
     '/v1/personal-cloud/web/activity': 'presence',
+    '/maimi/web': 'web_entry',
     '/maimi/web/': 'web_entry',
     '/maimi/web/chat': 'web_chat',
     '/api/session/prompt': 'session_send',
@@ -38,12 +57,16 @@ _PUBLIC = {
     '/api/session/uploadFileBinary': 'upload',
 }
 _PREFIXES = (
+    (('/maimi/updates/windows/',), 'download'),
+    (('/v1/plugin-admin/', '/v1/plugins/', '/__megmeet/enterprise/plugins/'), 'plugins'),
+    (('/v1/connectors/', '/__megmeet/enterprise/connectors/'), 'connectors'),
+    (('/plugins/', '/assets/', '/maimi/web/', '/maimi/plugins/assets/',
+      '/maimi/admin/assets/', '/maimi/monitor/assets/'), 'assets'),
     (('/v1/storage/', '/api/workspaceFiles/', '/v1/personal-cloud/web/file'), 'files'),
     (('/api/session/', '/api/workspace/', '/v1/chat/history'), 'session'),
-    (('/v1/personal-cloud/', '/api/', '/__megmeet/'), 'workspace'),
+    (('/v1/personal-cloud/', '/api/', '/__megmeet/', '/ext/'), 'workspace'),
     (('/v1/iam/', '/v1/desktop/auth/'), 'login'),
     (('/v1/developer-monitor/', '/maimi/monitor/'), 'monitor'),
-    (('/plugins/', '/assets/', '/maimi/web/', '/maimi/plugins/assets/'), 'assets'),
 )
 _WORKER_KINDS = frozenset(_INTERNAL.values())
 _KINDS = _WORKER_KINDS | set(_PUBLIC.values()) | {kind for _, kind in _PREFIXES} | {'other'}
@@ -59,6 +82,14 @@ def route_kind(path):
         return _INTERNAL.get(path)
     if path.startswith('/v1/personal-cloud/native/'):
         path = path[len('/v1/personal-cloud/native'):]
+        # The proxied DSH root is a workspace, not the gateway home page.
+        # A path within a workspace cannot impersonate a gateway endpoint.
+        if path == '/' or path.startswith('/__megmeet/'):
+            return 'workspace'
+        if path not in _ROOT_ASSETS and not path.startswith(('/api/', '/plugins/', '/assets/', '/ext/')):
+            return 'other'
+    if path in _ROOT_ASSETS:
+        return 'assets'
     kind = _PUBLIC.get(path)
     if kind:
         return kind

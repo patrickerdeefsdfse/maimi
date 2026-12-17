@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+from urllib.parse import quote
 from typing import Any, Awaitable, Callable
 
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -9,7 +10,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, RedirectResponse, Response
 
 from .auth_client import AuthServiceUnavailable, query_user
-from .iam_oauth import IAMFailure, PUBLIC_PATHS, authenticate_request
+from .iam_oauth import ADMIN_RETURNS, IAMFailure, PUBLIC_PATHS, authenticate_request
 from .desktop_auth import PUBLIC_PATHS as DESKTOP_PUBLIC_PATHS, BEARER_SCOPES, authenticate_desktop_request
 
 
@@ -28,6 +29,10 @@ _BROWSER_ENTRIES = {
 
 def login_required(request: Request, detail: str) -> Response:
     destination = _BROWSER_ENTRIES.get(request.url.path)
+    if request.url.path in ("/maimi/admin", "/maimi/admin/"):
+        view = "/maimi/admin/?" + request.url.query
+        if view in ADMIN_RETURNS:
+            destination = "/v1/iam/login?return_to=" + quote(view, safe="")
     if re.fullmatch(r"/v1/connectors/ew/review/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", request.url.path):
         destination = _BROWSER_ENTRIES["/v1/connectors/ew/reviews"]
     if (destination and request.method in {"GET", "HEAD"}

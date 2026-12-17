@@ -1,4 +1,4 @@
-// Packaged alongside the unmodified 0.3.0-rc.2 registry in the cloud chat image.
+// Packaged alongside the unmodified 0.3.0-rc.3 registry in the cloud chat image.
 import NativeRegistry, {agentPresetProjectionDefinition as projection} from './index.js';
 export * from './index.js';
 

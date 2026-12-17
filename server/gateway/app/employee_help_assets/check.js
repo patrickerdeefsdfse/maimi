@@ -5,8 +5,41 @@ const statusLine = document.querySelector('#status');
 const checks = document.querySelector('#checks');
 const fallback = document.querySelector('textarea');
 const labels = {gateway:'公司网关', session:'IAM 登录', models:'模型目录', workspace:'云端工作区','ew-skills':'物料与知识库技能授权'};
-const severity = {ok:'正常',warn:'待确认',fail:'异常'};
+const severity = {ok:'正常',warn:'待确认',fail:'异常',inactive:'未就绪',unassigned:'未开通'};
 let summary = '';
+
+// Only the IAM-protected employee dashboard requests the aggregate service overview.
+const overview = document.querySelector('#service-overview');
+async function refreshOverview() {
+  const service = overview.querySelector('#app-state');
+  const chat = overview.querySelector('#chat-wait');
+  const task = overview.querySelector('#task-wait');
+  const sample = overview.querySelector('#sample');
+  const waiting = n => Number.isSafeInteger(n) && n >= 0 ? n + ' 个' : '未知';
+  service.textContent = chat.textContent = task.textContent = '检查中';
+  sample.textContent = '正在读取服务概况…';
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8500);
+  try {
+    const response = await fetch('/v1/developer-monitor/overview', {credentials:'same-origin',
+      mode:'same-origin', redirect:'error', cache:'no-store', signal:controller.signal});
+    if (!response.ok) throw Error();
+    const data = await response.json();
+    const time = new Date(data.sampled_at * 1000);
+    const fresh = data.freshness === 'fresh' && Number.isFinite(data.sampled_at) &&
+      data.sampled_at > 0 && Number.isFinite(time.getTime());
+    service.textContent = !fresh ? '未知' : ['available','application_ready'].includes(data.app_status)
+      ? '可用' : data.app_status === 'unhealthy' ? '异常' : '未知';
+    chat.textContent = waiting(data.waiting?.chat);
+    task.textContent = waiting(data.waiting?.execution);
+    sample.textContent = (fresh ? '应用采样时间 ' + time.toLocaleString('zh-CN') :
+      data.freshness === 'stale' ? '应用采样已过期' : '应用采样暂不可用') +
+      '。排队数为全站等候中的请求，未知项请稍后刷新。';
+  } catch {
+    service.textContent = chat.textContent = task.textContent = '未知';
+    sample.textContent = '暂时无法读取服务概况，请稍后刷新。你仍可查看下方的个人自检结果。';
+  } finally { clearTimeout(timer); }
+}
 
 async function probe(key) {
   const controller = new AbortController();
@@ -29,9 +62,10 @@ async function probe(key) {
       if (key === 'ew-skills' && result.status === 'grants_checked' && Array.isArray(result.granted)) {
         const names = {'material-selection':'物料选型','enterprise-knowledge':'企业知识库'};
         const granted = result.granted.filter(id => Object.hasOwn(names,id)).map(id => names[id]);
-        return ['ok',granted.length ? '本人工号已开通：'+granted.join('、')+'。' : '本人工号尚未开通这两项。需要试用时可联系管理员。',trace];
+        return granted.length ? ['ok','已开通'+granted.join('、')+'。',trace] :
+          ['unassigned','需要使用时可联系管理员开通。',trace];
       }
-      if (key === 'workspace' && result.status === 'inactive') return ['warn','当前没有就绪工作区。打开麦米对话即可申请工作区。',trace];
+      if (key === 'workspace' && result.status === 'inactive') return ['inactive','打开麦米对话即可申请工作区。',trace];
       if (key === 'models' && result.status === 'empty') return ['warn','当前账号没有可用模型。请联系管理员核对模型授权。',trace];
       if (result.status !== 'ready') throw Error();
     }
@@ -61,9 +95,10 @@ run.addEventListener('click', async () => {
       if (trace && level === 'fail') body.textContent+=' 诊断码 '+trace;
       row.replaceChildren(head,body);
     }
+    const overviewResult = overview && refreshOverview();
     const gateway = probe('gateway').then(result=>show('gateway',result));
     const session = await probe('session'); show('session',session);
-    await Promise.all([gateway,...['models','workspace','ew-skills'].map(async key=>{
+    await Promise.all([overviewResult,gateway,...['models','workspace','ew-skills'].map(async key=>{
       show(key,session[0] === 'ok'?await probe(key):['warn','登录检查通过后可检查此项。','']);
     })]);
     summary=['麦米环境自检（网页）',new Date().toISOString(),...keys.map(key=>{
@@ -77,3 +112,4 @@ copy.addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(summary); statusLine.textContent='已复制诊断摘要。'; }
   catch { fallback.value=summary; fallback.hidden=false; fallback.focus(); fallback.select(); statusLine.textContent='请复制已选中的摘要。'; }
 });
+if (overview) run.click();

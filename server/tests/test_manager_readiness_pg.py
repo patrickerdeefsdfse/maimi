@@ -126,7 +126,7 @@ async def run(role, baseline):
             await service.client.aclose()
             return checks
         original_record = await store.get(owner)
-        for admitted_version in ('0.2.2-rc.3', '0.2.2-rc.5', '0.2.3-alpha.4', '0.3.0-rc.1', '0.3.0-rc.2'):
+        for admitted_version in ('0.2.2-rc.3', '0.2.2-rc.5', '0.2.3-alpha.4', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3'):
             provider.config.image_admission.runtime = admitted_version
             reported = (await client.get('/v1/status', headers=AUTH)).json()
             check('status_reports_new_workspace_version_' + admitted_version,

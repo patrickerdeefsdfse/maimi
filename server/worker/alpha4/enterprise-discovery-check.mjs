@@ -1,4 +1,4 @@
-// Runs against the installed 0.3.0-rc.2 runtime and the code in the assembled worker.
+// Runs against the installed 0.3.0-rc.3 runtime and the code in the assembled worker.
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import path from 'node:path';

@@ -7,7 +7,11 @@ $resources=Join-Path $Work 'windows/win-unpacked/resources'
 $installer=Join-Path $PSScriptRoot '../assets/installer'
 New-Item -Type Directory -Path $installer -Force | Out-Null
 $mark=[Drawing.Image]::FromFile((Resolve-Path (Join-Path $source 'maimi-icon.png')))
-$svg=Get-Content -Raw -Encoding utf8 (Join-Path $source 'megmeet-wordmark.svg')
+$wordmark=Join-Path $source 'megmeet-wordmark.svg'
+if (-not (Test-Path -LiteralPath $wordmark -PathType Leaf)){
+ $wordmark=Join-Path $source 'demo-brand.svg'
+}
+$svg=Get-Content -Raw -Encoding utf8 -LiteralPath $wordmark
 $bytes=[Convert]::FromBase64String([Regex]::Match($svg,'base64,([A-Za-z0-9+/=]+)').Groups[1].Value)
 $stream=[IO.MemoryStream]::new($bytes)
 $word=[Drawing.Image]::FromStream($stream)
