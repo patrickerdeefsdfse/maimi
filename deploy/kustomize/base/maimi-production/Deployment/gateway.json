@@ -563,6 +563,36 @@
                     "name": "maimi-gateway-settings-942df2937fabf88f"
                   }
                 }
+              },
+              {
+                "name": "MAIMI_EW_SERVICE_READ_SKILLS",
+                "valueFrom": {
+                  "configMapKeyRef": {
+                    "key": "service-read-skills",
+                    "name": "maimi-ew-access",
+                    "optional": true
+                  }
+                }
+              },
+              {
+                "name": "MAIMI_EW_CASE_CODES",
+                "valueFrom": {
+                  "configMapKeyRef": {
+                    "key": "case-codes",
+                    "name": "maimi-ew-access",
+                    "optional": true
+                  }
+                }
+              },
+              {
+                "name": "MAIMI_EW_TECHNICAL_CODES",
+                "valueFrom": {
+                  "configMapKeyRef": {
+                    "key": "technical-codes",
+                    "name": "maimi-ew-access",
+                    "optional": true
+                  }
+                }
               }
             ],
             "envFrom": [
@@ -572,7 +602,7 @@
                 }
               }
             ],
-            "image": "docker.io/library/maimi-secured-gateway@sha256:ba1be381559f8ce43bb0729c1020fac8c022aaa37962fd3c6e955d9e76c6f5f2",
+            "image": "docker.io/library/maimi-secured-gateway@sha256:827b75984621ed4bc511e69b0acb42b69b08f56fc6f3e70c674c66fb5824e7c6",
             "imagePullPolicy": "Never",
             "livenessProbe": {
               "failureThreshold": 6,

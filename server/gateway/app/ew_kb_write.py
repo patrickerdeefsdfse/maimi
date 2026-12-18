@@ -13,7 +13,8 @@ import re
 from urllib.parse import urlsplit
 
 from .ew_origin import origin_for
-from .ew_readonly import KNOWLEDGE, valid_personal_key
+from .ew_readonly import KNOWLEDGE, EwFailure, _result_window, valid_personal_key
+from .ew_access import AUTHORING
 
 
 class KbWriteFailure(Exception):
@@ -308,7 +309,7 @@ def _receipt(action, data, p):
 
 async def _context(actor, svc, binding_fingerprint):
     owner = actor.user_no
-    await svc.require_readonly_access(actor, KNOWLEDGE)
+    await svc.require_readonly_access(actor, AUTHORING)
     bound = await svc.store.ew_binding(owner, KNOWLEDGE)
     if binding_fingerprint is not None and (not _matches(re.compile(r"[0-9a-f]{64}"), binding_fingerprint) or not isinstance(bound,str)
             or not hmac.compare_digest(hashlib.sha256(bound.encode()).hexdigest(), binding_fingerprint)):
@@ -329,15 +330,15 @@ async def _context(actor, svc, binding_fingerprint):
 
 
 async def _still_bound(actor, svc, owner, bound):
-    await svc.require_readonly_access(actor, KNOWLEDGE)
+    await svc.require_readonly_access(actor, AUTHORING)
     if await svc.store.ew_binding(owner, KNOWLEDGE) != bound:
         raise KbWriteFailure("kb_key_changed",409,"个人密钥已经改变，请重新核对并确认。")
 
 
-async def list_write_targets(actor, svc):
+async def list_write_targets(actor, svc, *, result_offset=0, result_snapshot=None):
     """Return exact EW repository codes and supported operations for this employee only."""
     try:
-        owner,bound,_,_,identity,repos = await _context(actor,svc,None)
+        owner,bound,_,headers,identity,repos = await _context(actor,svc,None)
         actions = {("basic","published"):["basic_document"], ("deep","draft"):["blueprint"],
                    ("deep","published"):["insert_rows"]}
         items = []
@@ -346,11 +347,18 @@ async def list_write_targets(actor, svc):
             if not isinstance(mode,str) or not isinstance(status,str) or (mode,status) not in actions:
                 continue
             code, name = repo["code"],repo.get("name")
-            items.append({"code":code,"name":name[:200] if isinstance(name,str) else code,"mode":mode,"status":status,
+            items.append({"code":code,"name":name if isinstance(name,str) else code,"mode":mode,"status":status,
                           "actions":actions[mode,status]})
         await _still_bound(actor,svc,owner,bound)
-        return {"items":items[:200],"total":len(items),"truncated":len(items)>200}
-    except KbWriteFailure:
+        # Re-read rights and identity on every page. Never store a list of writable
+        # targets in a client cursor, nor truncate the target the employee chooses.
+        result = {"items": items, "total": len(items), "truncated": False}
+        encoded = json.dumps(result, ensure_ascii=False, sort_keys=True, allow_nan=False)
+        if json.dumps(headers["X-API-Key"], ensure_ascii=False)[1:-1] in encoded:
+            raise EwFailure("ew_invalid_response")
+        query = (AUTHORING, "list_write_targets", owner, hashlib.sha256(bound.encode()).hexdigest())
+        return _result_window(result, encoded, query, result_offset, result_snapshot)
+    except (KbWriteFailure, EwFailure):
         raise
     except Exception as exc:
         if getattr(exc,"status",None) in (401,403):

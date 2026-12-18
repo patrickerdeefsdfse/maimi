@@ -20,6 +20,7 @@ from urllib.parse import unquote
 import httpx
 from fastapi import APIRouter, Request, WebSocket
 from fastapi.responses import JSONResponse, StreamingResponse, Response
+from .method_routes import method_routes
 from starlette.background import BackgroundTask
 
 from .desktop_auth import TrustedActor, authenticate_desktop_request, desktop_store, _actor
@@ -426,7 +427,7 @@ async def client_presence(request:Request):
     return JSONResponse({'status':'ready','closed_retention_seconds':7200,'busy':busy},headers=HEADERS)
 
 
-@router.api_route(PREFIX+'/web/activity',methods=['GET','POST'])
+@method_routes(router, PREFIX+'/web/activity',methods=['GET','POST'])
 async def web_activity(request:Request):
     if request.headers.get('authorization'):raise IAMFailure(403,'web_session_required')
     actor=await actor_for(request)
@@ -590,7 +591,7 @@ async def native_install_icon(request: Request):
     return icon_response(request)
 
 
-@router.api_route(PREFIX+'/native/{path:path}',methods=['GET','POST','PUT','PATCH','DELETE','HEAD'])
+@method_routes(router, PREFIX+'/native/{path:path}',methods=['GET','POST','PUT','PATCH','DELETE','HEAD'])
 async def native_http(request:Request,path:str):
     plugins=plugin_plan(request.method,'/'+path,request.url.query,request.headers)
     if request.method == 'POST' and path == 'api/session/uploadFileBinary':
@@ -922,7 +923,7 @@ def _model_failure_category(error):
     return 'generic'
 
 
-@router.api_route('/internal/personal-cloud/model/v1/{operation:path}',methods=['GET','POST'])
+@method_routes(router, '/internal/personal-cloud/model/v1/{operation:path}',methods=['GET','POST'])
 async def worker_model(request:Request,operation:str):
     try:
         return await _worker_model_response(request,operation)
@@ -941,7 +942,7 @@ async def worker_model(request:Request,operation:str):
         return JSONResponse({'error':{'message':message,'type':'api_error','code':code}},status_code=status,headers=HEADERS)
 
 
-@router.api_route('/internal/personal-cloud/connectors/{operation}',methods=['GET','POST'])
+@method_routes(router, '/internal/personal-cloud/connectors/{operation}',methods=['GET','POST'])
 async def worker_connector(request:Request,operation:str):
     from . import enterprise_connectors as connectors
     from pydantic import ValidationError
@@ -957,11 +958,20 @@ async def worker_connector(request:Request,operation:str):
     raw=bytearray()
     async for chunk in request.stream():
         raw.extend(chunk)
-        if len(raw)>32768:raise IAMFailure(413,'connector_request_too_large')
+        # A 24,000-unit JSON argument containing CJK can exceed 32 KiB on the wire.
+        # Bound the stream before parsing, then keep the original cap for all other calls.
+        if len(raw)>80*1024:raise IAMFailure(413,'connector_request_too_large')
     try:
         schema=connectors.InvokeRequest
         body=schema.model_validate_json(bytes(raw))
     except ValidationError:raise IAMFailure(400,'connector_request_invalid') from None
+    if (body.connector == connectors.ew_access.AUTHORING and body.action in connectors.ew_kb_actions.ACTIONS
+            and body.action.startswith("prepare_")):
+        args = json.dumps(body.arguments, ensure_ascii=False, separators=(",", ":"))
+        if len(args.encode("utf-16-le")) > 48_000:
+            raise IAMFailure(413,'connector_request_too_large')
+    elif len(raw)>32768:
+        raise IAMFailure(413,'connector_request_too_large')
     async def validate(current):
         fresh=await lease_actor(lease)
         if current!=actor or fresh!=actor:raise IAMFailure(403,'connector_identity_changed')

@@ -39,6 +39,7 @@ for relative in (
     "dsh/plugins/managed/r73/genui/package.json",
     "dsh/toolkit/adapter/index.mjs",
     "dsh/toolkit/adapter/project-tool-request.mjs",
+    "dsh/toolkit/connector-failure.mjs",
     "dsh/toolkit/project-routing.mjs",
     "dsh/toolkit/project-bridge.mjs",
     "dsh/toolkit/enterprise-task-skills.mjs",

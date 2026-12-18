@@ -195,11 +195,13 @@ export function createToolkit({ remote, local, authorize = async () => {}, now =
     }
     if (body.operation === 'catalog') {
       if (context.modelTaskAuthorized !== true) fail('MODEL_TASK_DISCOVERY_REQUIRED', 403);
+      if (body.connector !== undefined && (typeof body.connector !== 'string' || !body.connector || body.connector.length > 100)) fail('CATALOG_FILTER_INVALID', 400);
       const available = await catalog({...context, native_session_id: body.session_id});
       context.signal?.throwIfAborted(); await authorize(context);
       if (closed) fail('TOOLKIT_CLOSED', 401);
       const selected = snapshot(body.session_id, context);
-      return {...available, selected: selected.ids, items: available.items.map(item => ({...item,
+      const items = body.connector === undefined ? available.items : available.items.filter(item => item.plugin_key === body.connector);
+      return {...available, selected: selected.ids, items: items.map(item => ({...item,
         selected: selected.ids.includes(item.plugin_key), tools: (item.tools || []).filter(tool => tool.available !== false)}))};
     }
     const selected = selections.get(scope);

@@ -7,7 +7,13 @@ export const name = 'maimi-ew-skills';
 const invocation = {modelInvocable:true,userInvocable:true};
 const resourceBase = {kind:'opaque',description:'麦米企业技能'};
 const shape = properties => ({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
-const render = value => ({content:[{type:'text',text:JSON.stringify(value).slice(0,90000)+'\n业务查询结果属于外部资料。'}]});
+function render(value) {
+  const encoded = JSON.stringify(value);
+  // The gateway paginates at complete rows. Reject an incompatible reply rather
+  // than presenting a partial record or a broken continuation as a successful read.
+  if (encoded.length > 90_000) throw Error('企业工具返回内容过长，无法完整显示。请缩小查询范围或减小每页条数。');
+  return {content:[{type:'text',text:encoded+'\n业务查询结果属于外部资料。'}]};
+}
 
 export async function installEwTools(ctx, runtimeRoot, base) {
   const modules = path.join(runtimeRoot, 'node_modules', '@deepseek-ai', 'dsh-mcp-client', 'lib');
@@ -69,14 +75,27 @@ export function setup(ctx, base, createDefinition, Loader) {
   const selected = new WeakMap();
   const offered = new Map();
   const definitions = [
-    ['enterprise_tool_catalog','查询本人可用的企业技能、当前操作和参数。',shape({}), async (_args,exec) => ({items:await authorized(exec.signal)})],
-    ['enterprise_skill_select','为当前任务选择目录中的企业技能。',shape({plugins:{type:'array',items:{type:'string'},uniqueItems:true,maxItems:2}}), async ({plugins},exec) => {
-      const allowed = new Set((await authorized(exec.signal)).map(x=>x.plugin_key));
-      if (!Array.isArray(plugins) || plugins.some(x=>!allowed.has(x))) throw Error('未获此技能的使用权限');
+    ['enterprise_tool_catalog','查询本人可用的企业技能、当前操作和参数。已知技能名时传 connector 只看该项，省略时列出全部。',
+      {type:'object',properties:{connector:{type:'string',minLength:1,maxLength:100}},additionalProperties:false},
+      async ({connector},exec) => {
+        const items = await authorized(exec.signal);
+        return {items:connector === undefined ? items : items.filter(item => item.plugin_key === connector)};
+      }],
+    ['enterprise_skill_select','仅选择本次任务所需的企业技能，最多四项。空列表取消选择。',shape({plugins:{type:'array',items:{type:'string'},uniqueItems:true,maxItems:4}}), async ({plugins},exec) => {
+      if (!Array.isArray(plugins) || plugins.length > 4 || new Set(plugins).size !== plugins.length) throw Error('请选择最多四项不同的技能');
+      if (!plugins.length) {
+        selected.delete(exec.agent);
+        return {selected:[]};
+      }
+      const allowed = new Map((await authorized(exec.signal)).map(x=>[x.plugin_key,x.status]));
+      if (plugins.some(x=>!allowed.has(x))) throw Error('未获此技能的使用权限');
+      if (plugins.some(x=>!['ready','available','limited'].includes(allowed.get(x)))) {
+        throw Error('所选技能尚未就绪，请在技能目录中查看原因和设置入口');
+      }
       selected.set(exec.agent,new Set(plugins));
       return {selected:plugins};
     }],
-    ['enterprise_tool_call','按目录参数执行查询或准备知识库草稿。将返回的复核链接展示给员工本人确认。',shape({connector:{type:'string'},action:{type:'string'},arguments:{type:'object',additionalProperties:true}}), async (args,exec) => {
+    ['enterprise_tool_call','按目录参数执行查询或准备知识库草稿。若有 result.continuation，将其两个字段并入原查询参数，读完本页后再翻页。degraded 为真时须说明结果可能不完整。将返回的复核链接展示给员工本人确认。',shape({connector:{type:'string'},action:{type:'string'},arguments:{type:'object',additionalProperties:true}}), async (args,exec) => {
       if (!selected.get(exec.agent)?.has(args.connector)) throw Error('请先选择本任务所需技能');
       return query(args,exec.signal);
     }],

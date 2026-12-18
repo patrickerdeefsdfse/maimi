@@ -14,6 +14,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from . import ew_credentials as settings
 from . import ew_kb_write as upstream
+from .ew_access import AUTHORING
 from .history_store import _connect
 
 class ReviewRoute(APIRoute):
@@ -33,7 +34,7 @@ INDEX = "/v1/connectors/ew/reviews"
 DETAIL = "/v1/connectors/ew/review/"
 TTL = 1800
 LIMIT = 32
-SKILL = "enterprise-knowledge"
+SKILL = "enterprise-knowledge"  # Binding namespace, never the write entitlement.
 LABELS = {"basic_document":"新建文档", "blueprint":"解析并写入知识库", "insert_rows":"新增数据行"}
 STATUS = {"pending":"待本人确认", "submitting":"已发送或正在提交，等待核对，请勿重复提交",
           "unknown":"结果待核对，请到 EW 确认", "completed":"EW 已返回成功回执", "rejected":"EW 写入未完成"}
@@ -124,7 +125,9 @@ class Drafts:
 async def prepare_draft(actor, svc, action, payload, *, request_id=None):
     from .enterprise_connectors import owner_of
     owner = owner_of(actor)
-    await svc.require_readonly_access(actor,SKILL)
+    await svc.require_readonly_access(actor, AUTHORING)
+    # Do not persist an orphan draft when a review link cannot be issued.
+    review_list_url = settings.company_link(INDEX)
     binding = await svc.store.ew_binding(owner,SKILL)
     if not binding:
         raise HTTPException(409,"请先在麦米绑定自己的知识库密钥。")
@@ -147,7 +150,7 @@ async def prepare_draft(actor, svc, action, payload, *, request_id=None):
             previous=None
         await drafts.put(draft,sealed,previous)
     return {"status":"needs_confirmation" if state in {"pending","rejected"} else state,
-            "draft_id":draft,"review_url":settings.company_link(DETAIL+draft),"review_list_url":settings.company_link(INDEX)}
+            "draft_id":draft,"review_url":settings.company_link(DETAIL+draft),"review_list_url":review_list_url}
 
 
 def response(title, content, status_code=200):
@@ -224,7 +227,7 @@ async def review_detail(request: Request, draft_id: UUID):
     if state in {"pending","rejected"} and content:
         binding=await svc.store.ew_binding(owner,SKILL)
         if settings.fingerprint(binding)==content["binding"]:
-            await svc.require_readonly_access(actor,SKILL)
+            await svc.require_readonly_access(actor, AUTHORING)
             token=svc.seal(owner,{"purpose":"ew-kb-confirm","draft":draft,"revision":settings.fingerprint(raw),
                 "session":settings.fingerprint(actor.auth_session_id),"attempt":row["attempt"] if row else 0})
             body+=(f'<form method="post" action="{DETAIL}{draft}"><input type="hidden" name="revision" value="{token}">')
@@ -267,7 +270,7 @@ async def confirm(request: Request, draft_id: UUID):
             or proof.get("revision")!=settings.fingerprint(raw) or proof.get("session")!=settings.fingerprint(actor.auth_session_id)
             or type(proof.get("attempt")) is not int):
         raise HTTPException(409,"确认页面已经变更，请重新打开。")
-    await svc.require_readonly_access(actor,SKILL)
+    await svc.require_readonly_access(actor, AUTHORING)
     binding=await svc.store.ew_binding(owner,SKILL)
     if not binding or settings.fingerprint(binding)!=content["binding"]:
         raise HTTPException(409,"个人密钥已经更换，请重新准备草稿。")

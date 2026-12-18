@@ -3,9 +3,19 @@ from .history_store import _connect
 
 PROJECT_NAMES = {'meeting': 'meeting-documents', 'infrastructure-monitor': 'infrastructure-monitor',
                  'sales-orders': 'sales-orders', 'sales-order-approval': 'sales-order-approval'}
+# Keep the existing registry/runner identifiers for persisted grants. Each EW
+# capability needs its own explicit grant, including write preparation.
 READONLY_CONNECTORS = {
     'material-selection': '电子元器件物料选型',
+    'material-alternatives': '替代料分析',
+    'datasheet-assistant': '规格书助手',
+    'bom-draft': 'BOM 智能制作（草稿）',
+    'bom-optimization': 'BOM 优化分析',
     'enterprise-knowledge': '企业知识库检索',
+    'knowledge-authoring': '知识库建设助手（本人确认）',
+    'ew-case-search': '企业案例查询',
+    'component-compare': '产品参数对比',
+    'technical-research': '技术资料助手',
 }
 READONLY_GRANTS = {'builtin:' + key: key for key in READONLY_CONNECTORS}
 READONLY_RUNNER = 'maimi-readonly-connector'

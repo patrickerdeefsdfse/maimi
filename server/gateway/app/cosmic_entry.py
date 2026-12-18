@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, Response
+from .method_routes import method_routes
 
 router = APIRouter()
 THEME = Path(__file__).with_name("portal_theme")
@@ -127,7 +128,7 @@ PUBLIC_PATHS = frozenset(ASSETS)
 ETAGS = {url: '"' + sha256(body).hexdigest() + '"' for url, (body, _) in ASSETS.items()}
 
 
-@router.api_route("/maimi/web/cosmos/{name}", methods=["GET", "HEAD"])
+@method_routes(router, "/maimi/web/cosmos/{name}", methods=["GET", "HEAD"])
 async def cosmic_asset(request: Request, name: str):
     url = request.url.path
     item = ASSETS.get(url)

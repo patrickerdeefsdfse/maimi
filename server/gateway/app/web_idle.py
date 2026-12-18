@@ -5,6 +5,7 @@ import gzip
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
+from .method_routes import method_routes
 from .portal_assets import accepts_gzip
 
 router = APIRouter()
@@ -49,7 +50,7 @@ async def window(store, sid, active=False):
     return int(await store.redis.eval(WINDOW, 2, *keys(sid), int(active), IDLE_SECONDS))
 
 
-@router.api_route('/v1/iam/web-activity', methods=['GET', 'POST'])
+@method_routes(router, '/v1/iam/web-activity', methods=['GET', 'POST'])
 async def activity(request: Request):
     from . import iam_oauth as iam
     sid = request.cookies.get(iam.SESSION_COOKIE, '')
@@ -75,7 +76,7 @@ _COMPRESSED = gzip.compress(_SCRIPT, compresslevel=6, mtime=0)
 _VALIDATOR = '"' + sha256(_SCRIPT).hexdigest() + '"'
 
 
-@router.api_route(PROGRAM_URL, methods=['GET', 'HEAD'])
+@method_routes(router, PROGRAM_URL, methods=['GET', 'HEAD'])
 async def program(request: Request):
     headers = {'Cache-Control': 'public, max-age=300, must-revalidate',
                'ETag': 'W/' + _VALIDATOR, 'Vary': 'Accept-Encoding',

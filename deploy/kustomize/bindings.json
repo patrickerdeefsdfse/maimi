@@ -2,6 +2,9 @@
   "maimi-production-execution/ConfigMap/maimi-native-execution-01c07d53e65b88aa": [
     "/data"
   ],
+  "maimi-production-execution/ConfigMap/maimi-native-execution-04e103ca5d629834": [
+    "/data"
+  ],
   "maimi-production-execution/ConfigMap/maimi-native-execution-163beff88dadaf8c": [
     "/data"
   ],
@@ -86,6 +89,9 @@
     "/spec/clusterIPs"
   ],
   "maimi-production/ConfigMap/maimi-ebstest-validation-09b607ff5f1a": [
+    "/data"
+  ],
+  "maimi-production/ConfigMap/maimi-native-chat-09521c70e5ba5d24": [
     "/data"
   ],
   "maimi-production/ConfigMap/maimi-native-chat-418aa4e3f700e6ea": [

@@ -9,8 +9,8 @@
     "bytes": 312768616
   },
   "previousInstaller": {
-    "version": "0.15.24",
-    "sha256": "b5cf1c96818edfb3d3ca04dc9725b9335b063e5f656d3b6d2a479b606d7e5ce8"
+    "version": "0.15.25",
+    "sha256": "cc83b8ee6352f42f78aaf8cebe7e43087bbb8a10f84e3f1d6d311828668d9d4e"
   },
   "primaryRuntimeDigest": "f26c091257a7f4d68fc4a2584d7dac9f93a959b75bb95b210767628b7ba82060",
   "removedOptionalModules": [

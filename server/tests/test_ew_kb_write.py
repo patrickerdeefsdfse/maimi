@@ -53,6 +53,33 @@ class ConfirmedWrites(unittest.IsolatedAsyncioTestCase):
     async def submit(self, action="basic_document", p=None, **kwargs):
         return await kb.write_confirmed(self.actor,self.svc,action,self.doc if p is None else p,**kwargs)
 
+    async def test_target_list_pages_all_names_and_rechecks_rights_without_writes(self):
+        mine = [{**self.book, "code": f"kb_{number}", "name": f"{number}-" + "🟢"*210}
+                for number in range(315)]
+        self.repo_list = {"mine": mine}
+        first = await kb.list_write_targets(self.actor,self.svc)
+        current = first
+        pages, collected = 0, []
+        while True:
+            pages += 1
+            self.assertLess(pages, 8)
+            self.assertLessEqual(len(json.dumps(current,ensure_ascii=False).encode("utf-16-le")), 2*86000)
+            self.assertEqual(current["total"],315)
+            collected.extend((item["code"],item["name"]) for item in current["items"])
+            if "continuation" not in current: break
+            current = await kb.list_write_targets(self.actor,self.svc,**current["continuation"])
+        self.assertGreater(pages,1)
+        self.assertEqual(collected,[(row["code"],row["name"]) for row in mine])
+        self.assertEqual(sum(path=="kb/my-repos" for path, _ in self.lookup),pages)
+        mine.pop()
+        with self.assertRaises(kb.EwFailure) as changed:
+            await kb.list_write_targets(self.actor,self.svc,**first["continuation"])
+        self.assertEqual(changed.exception.code,"ew_result_changed")
+        self.me["user"]["username"]="foreign"
+        with self.assertRaises(kb.KbWriteFailure):
+            await kb.list_write_targets(self.actor,self.svc,**first["continuation"])
+        self.assertFalse(self.posts)
+
     async def test_targets_match_actor_key_owner_mode_and_exact_code(self):
         self.repo_list = {"mine":[{**self.book,"name":"资料","private_metadata":"omit"},
                                   {**self.book,"code":"kb_rows","mode":"deep"},

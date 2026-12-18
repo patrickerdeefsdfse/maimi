@@ -4,7 +4,7 @@ const copy = document.querySelector('#copy');
 const statusLine = document.querySelector('#status');
 const checks = document.querySelector('#checks');
 const fallback = document.querySelector('textarea');
-const labels = {gateway:'公司网关', session:'IAM 登录', models:'模型目录', workspace:'云端工作区','ew-skills':'物料与知识库技能授权'};
+const labels = {gateway:'公司网关', session:'IAM 登录', models:'模型目录', workspace:'云端工作区','ew-skills':'物料与知识库技能'};
 const severity = {ok:'正常',warn:'待确认',fail:'异常',inactive:'未就绪',unassigned:'未开通'};
 let summary = '';
 
@@ -41,6 +41,33 @@ async function refreshOverview() {
   } finally { clearTimeout(timer); }
 }
 
+function ewResult({granted,configuration},trace) {
+  if (!granted.length) return ['unassigned','需要使用时可联系管理员开通。',trace];
+  const sources = {'material-selection':'物料','enterprise-knowledge':'知识库'};
+  const states = {configured:'已配置',binding_required:'需绑定本人密钥',scope_required:'请管理员设置允许检索的库',
+    service_required:'请管理员核对接口和服务凭据',review_required:'请管理员配置本人写入复核入口',unknown:'配置暂时无法核实'};
+  const ready = [], pending = new Map();
+  let needsBinding = false;
+  for (const key of granted) {
+    const item = configuration?.[key];
+    const name = item?.name || key;
+    if (item?.status === 'configured') { ready.push(name); continue; }
+    const parts = [];
+    for (const [source,state] of Object.entries(item?.sources || {})) {
+      if (!Object.hasOwn(sources,source)) continue;
+      if (state === 'binding_required') needsBinding = true;
+      parts.push(sources[source] + (Object.hasOwn(states,state) ? states[state] : states.unknown));
+    }
+    const reason = (item?.status === 'partial' ? '部分就绪，' : '') + (parts.join('，') || states.unknown);
+    if (!pending.has(reason)) pending.set(reason,[]);
+    pending.get(reason).push(name);
+  }
+  const lines = ['已分发 ' + granted.length + ' 项。仅检查本地配置，未查询业务数据。'];
+  if (ready.length) lines.push('已配置　' + ready.join('、'));
+  for (const [reason,names] of pending) lines.push(names.join('、') + '　' + reason);
+  return [pending.size?'warn':'ok',lines.join('\n'),trace,needsBinding];
+}
+
 async function probe(key) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8500);
@@ -60,10 +87,7 @@ async function probe(key) {
       const result = await response.json();
       if (result.check !== key) throw Error();
       if (key === 'ew-skills' && result.status === 'grants_checked' && Array.isArray(result.granted)) {
-        const names = {'material-selection':'物料选型','enterprise-knowledge':'企业知识库'};
-        const granted = result.granted.filter(id => Object.hasOwn(names,id)).map(id => names[id]);
-        return granted.length ? ['ok','已开通'+granted.join('、')+'。',trace] :
-          ['unassigned','需要使用时可联系管理员开通。',trace];
+        return ewResult(result,trace);
       }
       if (key === 'workspace' && result.status === 'inactive') return ['inactive','打开麦米对话即可申请工作区。',trace];
       if (key === 'models' && result.status === 'empty') return ['warn','当前账号没有可用模型。请联系管理员核对模型授权。',trace];
@@ -88,11 +112,20 @@ run.addEventListener('click', async () => {
     const results = new Map();
     function show(key, result) {
       results.set(key,result);
-      const [level,message,trace] = result;
+      const [level,message,trace,needsBinding] = result;
       const row=rows.get(key); row.dataset.level=level;
       const head=document.createElement('strong'); head.textContent=labels[key]+' · '+severity[level];
-      const body=document.createElement('span'); body.textContent=message;
-      if (trace && level === 'fail') body.textContent+=' 诊断码 '+trace;
+      const body=document.createElement('span');
+      message.split('\n').forEach((line,index)=>{
+        if (index) body.append(document.createElement('br'));
+        body.append(line);
+      });
+      if (trace && level === 'fail') body.append(' 诊断码 '+trace);
+      if (key === 'ew-skills' && needsBinding) {
+        const link=document.createElement('a');
+        link.href='/v1/connectors/ew/credentials'; link.textContent='管理 EW 个人密钥';
+        body.append(document.createElement('br'),link);
+      }
       row.replaceChildren(head,body);
     }
     const overviewResult = overview && refreshOverview();

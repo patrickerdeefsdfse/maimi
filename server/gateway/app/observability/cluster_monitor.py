@@ -10,6 +10,7 @@ from collections import defaultdict, deque
 from pathlib import Path
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
+from ..method_routes import method_routes
 from ..portal_assets import MONITOR, accepts_gzip, asset_response, version_links
 from .alert_catalog import enrich_snapshot
 from .monitor import actual_iam, DEVELOPERS, Denied, HEADERS, USER
@@ -280,7 +281,7 @@ def install(app, environ=None):
     async def admin_bookmark():
         return RedirectResponse('/maimi/admin/?view=monitor', status_code=307, headers={'Cache-Control':'no-store'})
 
-    @router.api_route('/maimi/monitor/assets/{name}', methods=['GET','HEAD'])
+    @method_routes(router, '/maimi/monitor/assets/{name}', methods=['GET','HEAD'])
     async def asset(request: Request, name: str = 'index.html'):
         # The public shell contains no system data. Data API always checks IAM.
         types = {'index.html': 'text/html', 'app.js': 'text/javascript', 'app.css': 'text/css'}

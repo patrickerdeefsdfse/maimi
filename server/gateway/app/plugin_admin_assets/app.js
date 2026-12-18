@@ -107,7 +107,10 @@ function render() {
     if (employee) return scope === 'retained' ? retainedGrant(p) : !retainedGrant(p) && p.effective === (scope === 'on');
     return (grantTotals.get(releaseKey(p))?.[scope] || 0) > 0;
   }
-  const results = plugins.filter(p => (p.name + ' ' + p.plugin_key).toLowerCase().includes(query) && matchesScope(p));
+  const results = plugins.filter(p => {
+    const text = [p.skill_group, p.name, p.plugin_key].join(' ').toLowerCase();
+    return (query === 'ew' ? p.skill_group === 'EW' : text.includes(query)) && matchesScope(p);
+  });
   const enabled = plugins.filter(p => p.effective).length;
   const retained = plugins.filter(retainedGrant).length;
   el('count').textContent = employee
@@ -139,8 +142,14 @@ function render() {
     }
     pick.append(node('span',plugin.name));
     const kind = plugin.delivery === 'bundled_skill' ? '内置技能' : plugin.kind === 'native' ? '桌面插件' : plugin.kind === 'skill' ? '工作技能' : '';
-    info.append(pick, node('small',[kind,'版本 ' + plugin.version,plugin.restricted ? '受岗位权限限制' : '',
+    info.append(pick, node('small',[plugin.skill_group,kind,'版本 ' + plugin.version,plugin.restricted ? '受岗位权限限制' : '',
       grantable(plugin) ? '' : '在“停用后保留授权”筛选中可收回'].filter(Boolean).join(' · ')));
+    if (plugin.skill_group === 'EW') {
+      const access = plugin.skill === 'knowledge-authoring'
+        ? '可准备写入草稿，需本人绑定密钥并逐次确认'
+        : '只读查询';
+      info.append(node('small', access + ' · /' + plugin.skill, 'surfaces'));
+    }
     row.append(info);
     if (employee) {
       row.append(clientStatusPanel(plugin));

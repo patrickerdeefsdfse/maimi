@@ -18,18 +18,58 @@ ASSETS = Path(__file__).with_name("employee_help_assets")
 NO_STORE = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
 
 
+async def ew_configuration(employee, visible):
+    """Check only the local configuration for granted skills. Do not query EW."""
+    from . import enterprise_connectors, ew_access
+    from .builtin_skill_grants import READONLY_CONNECTORS
+    if not visible:
+        return {}
+    rows = {key: {"name": READONLY_CONNECTORS[key], "status": "unknown"} for key in visible}
+    try:
+        async with asyncio.timeout(3):
+            store = enterprise_connectors.service().store
+            bindings = await ew_access.binding_flags(store, employee, visible)
+            issues = await asyncio.to_thread(ew_access.setup_issues, visible, bindings)
+    except Exception:
+        # A failed configuration check does not erase the actual grants.
+        return rows
+    states = {
+        "": "configured",
+        ew_access.EwFailure("ew_user_key_missing").message: "binding_required",
+        ew_access.EwFailure("ew_public_scope_missing").message: "scope_required",
+        ew_access.EwFailure("ew_configuration_missing").message: "service_required",
+        ew_access.EwFailure("ew_review_missing").message: "review_required",
+    }
+    for key, row in rows.items():
+        sources = {source: states.get(issues.get((key, source)), "unknown")
+                   for source in ew_access.sources_for(key)}
+        if not sources:
+            continue
+        ready = sum(value == "configured" for value in sources.values())
+        row["sources"] = sources
+        if ready == len(sources):
+            row["status"] = "configured"
+        elif ready:
+            row["status"] = "partial"
+        elif "unknown" not in sources.values():
+            row["status"] = "not_configured"
+    return rows
+
+
 @router.get("/v1/personal-cloud/self-check/{check}", include_in_schema=False)
 async def employee_status(request: Request, check: str):
     if os.getenv('MAIMI_DEPLOYMENT_MODE') != 'production-ha' or check not in {"session", "models", "workspace", "ew-skills"}:
         raise HTTPException(404)
     actor = await cloud.actor_for(request)
     if check == "ew-skills":
-        from .builtin_skill_grants import granted_readonly_connectors
+        from .builtin_skill_grants import READONLY_CONNECTORS, granted_readonly_connectors
         try:
             async with asyncio.timeout(4):
                 keys = await asyncio.to_thread(granted_readonly_connectors, actor.user_no)
-            visible = sorted({"material-selection", "enterprise-knowledge"} & set(keys))
-            return JSONResponse({"check": check, "status": "grants_checked", "granted": visible}, headers=NO_STORE)
+            visible = sorted(READONLY_CONNECTORS.keys() & set(keys))
+            configuration = await ew_configuration(actor.user_no, visible)
+            return JSONResponse({"check": check, "status": "grants_checked", "granted": visible,
+                                 "configuration": configuration}, headers=NO_STORE)
         except Exception:
             return JSONResponse({"check": check, "status": "unavailable"}, status_code=503, headers=NO_STORE)
     status, http = "ready", 200

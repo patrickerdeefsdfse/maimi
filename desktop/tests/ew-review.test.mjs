@@ -11,7 +11,7 @@ const draft={status:'needs_confirmation',draft_id:id,review_url:review,review_li
 const owner={owner:'fixture',token:'fixture',generation:1,expiresAt:Date.now()+3_600_000};
 
 async function bridge(value, listing=false) {
-  const req=Readable.from(listing?[]:[Buffer.from(JSON.stringify({connector:'enterprise-knowledge',
+  const req=Readable.from(listing?[]:[Buffer.from(JSON.stringify({connector:'knowledge-authoring',
     action:'prepare_basic_document',arguments:{code:'kb_demo',doc_title:'Example',content:'x'.repeat(32_000)}}))]);
   req.method=listing?'GET':'POST';req.url=listing?'/v1/ew/catalog':'/v1/ew/invoke';
   const res={writeHead(status){this.status=status;},end(body){this.body=JSON.parse(body);}};
@@ -27,7 +27,7 @@ test('both draft receipt envelopes survive desktop transport and lead to the emp
   }
   assert.equal((await bridge({...draft,review_url:reviews})).status,502);
   assert.equal((await bridge({...draft,review_list_url:'https://other.invalid/v1/connectors/ew/reviews'})).status,502);
-  const result=await bridge({items:[{plugin_key:'enterprise-knowledge',settings_url:settings,tools:[{name:'list_write_targets',
+  const result=await bridge({items:[{plugin_key:'knowledge-authoring',settings_url:settings,tools:[{name:'list_write_targets',
     input_schema:{type:'object',properties:{}}},{name:'prepare_basic_document',input_schema:{type:'object'}}]}]},true);
   assert.equal(result.body.items[0].settings_url,settings);
   assert.deepEqual(result.body.items[0].tools.map(x=>x.name),['list_write_targets','prepare_basic_document']);

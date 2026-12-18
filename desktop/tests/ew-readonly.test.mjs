@@ -7,7 +7,8 @@ import {readFile} from 'node:fs/promises';
 import {createCompanyModelBridge} from '../shell/maimi/company-model-bridge.mjs';
 import {installEwTools} from '../shell/maimi/ew-tools.mjs';
 
-const keys = ['material-selection','enterprise-knowledge'];
+const keys = ['material-selection','enterprise-knowledge','material-alternatives','datasheet-assistant',
+  'bom-draft','bom-optimization','knowledge-authoring','ew-case-search','component-compare','technical-research'];
 const account = {owner:'fixture',generation:1,token:'fixture-session',expiresAt:Date.now()+60000,models:[]};
 
 test('only named employee connectors pass the parent bridge; switching identity discards results',async()=>{
@@ -54,7 +55,7 @@ test('installed DSH runtime discovers only granted slash commands, isolates agen
   const calls=[];
   const bridge=await createCompanyModelBridge({getAuthorization:()=>account,gatewayOrigin:'http://127.0.0.1:9',testOnly:true,
     fetchImpl:async(url,options)=>{
-      if(url.endsWith('/catalog'))return Response.json({items:[...allowed].map(plugin_key=>({plugin_key}))});
+      if(url.endsWith('/catalog'))return Response.json({items:[...allowed].map(plugin_key=>({plugin_key,status:'ready'}))});
       const {connector,action,arguments:args}=JSON.parse(options.body);
       calls.push({connector,action,arguments:args});
       return allowed.has(connector)?Response.json({status:'completed',result:{rows:[]}}):Response.json({detail:'未获权限'},{status:403});
@@ -81,7 +82,7 @@ test('installed DSH runtime discovers only granted slash commands, isolates agen
     await invoke(a,'enterprise_tool_call',replacements);
     assert.deepEqual(calls,[arg,materialQuery,replacements]);
     allowed.delete(keys[0]);
-    assert.deepEqual((await ctx.skills.list()).map(x=>x.name),[keys[1]]);
+    assert.deepEqual((await ctx.skills.list()).map(x=>x.name).sort(),keys.slice(1).sort());
     assert.equal(await ctx.skills.get(keys[0]),undefined);
     await assert.rejects(invoke(a,'enterprise_tool_call',arg));
   } finally {

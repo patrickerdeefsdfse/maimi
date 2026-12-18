@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from . import enterprise_tasks as cloud
+from . import ew_access
 from .builtin_skill_grants import READONLY_CONNECTORS, granted_readonly_connectors
 from .ew_readonly import valid_personal_key
 from .iam_oauth import SESSION_COOKIE
@@ -59,7 +60,7 @@ def platform_guide():
             label = f'<a href="{html.escape(configured, quote=True)}" rel="noreferrer">{label}</a>'
     except ValueError:
         pass
-    return f"从{label}进入对应平台的接口中心，获取个人 API Key。绑定后可回到麦米使用技能。"
+    return f"公司已开通的公共查询可直接使用。如需个人权限，可从{label}进入对应平台的接口中心获取个人 API Key。绑定后优先使用个人身份。"
 
 
 async def browser_actor(request):
@@ -85,7 +86,7 @@ async def read_form(request):
         expected = {"connector","revision","action"}
         if form.get("action") == "bind": expected.add("key")
         if (len(fields) != len(form) or form.keys() != expected or form["action"] not in {"bind","remove"}
-                or form.get("connector") not in READONLY_CONNECTORS or len(form["revision"]) > 2048):
+                or form.get("connector") not in ew_access.SOURCES or len(form["revision"]) > 2048):
             raise ValueError()
         if "key" in form and not valid_personal_key(form["key"]):
             raise ValueError()
@@ -98,16 +99,33 @@ async def page(actor, svc):
     owner = actor.user_no
     grants = await asyncio.to_thread(granted_readonly_connectors, owner)
     sections = []
-    for connector, title in READONLY_CONNECTORS.items():
-        stored = await svc.store.ew_binding(owner, connector)
-        if connector not in grants and not stored:
+    for connector in ew_access.SOURCES:
+        title = READONLY_CONNECTORS[connector]
+        skills = [skill for skill in grants if connector in ew_access.sources_for(skill)]
+        try:
+            async with asyncio.timeout(2.5):
+                stored = await svc.store.ew_binding(owner, connector)
+        except Exception:
+            if skills:
+                sections.append(f'<section><h2>{html.escape(title)}</h2><p>暂时无法核实个人绑定状态，请稍后重试。</p></section>')
+            continue
+        if not skills and not stored:
             continue
         revision = svc.seal(owner, {"purpose":"ew-settings", "connector":connector,
                             "session":fingerprint(actor.auth_session_id), "current":fingerprint(stored)})
         hidden = f'<input type="hidden" name="connector" value="{connector}"><input type="hidden" name="revision" value="{revision}">'
         status = "已绑定" if stored else "待绑定"
+        if stored is None:
+            issues = await asyncio.to_thread(ew_access.setup_issues, skills, {connector: None})
+            ready = [READONLY_CONNECTORS[key] for key in sorted(skills) if not issues[key, connector]]
+            if ready:
+                status = "公司只读查询免绑定 · " + html.escape("、".join(ready))
+                if ew_access.AUTHORING in skills:
+                    status += "。写入知识库仍需绑定本人身份并逐次确认。"
+            elif all(ew_access.managed(key, connector) for key in skills):
+                status = "公司只读查询尚未配置完整，请联系管理员。"
         section = f'<section><h2>{html.escape(title)}</h2><p>{status}</p>'
-        if connector in grants:
+        if skills:
             button = "更换密钥" if stored else "保存密钥"
             section += (f'<form method="post" action="{PATH}">{hidden}<label>个人 API Key'
                         f'<input name="key" type="password" autocomplete="off" required minlength="8" maxlength="4096"></label>'
@@ -132,7 +150,7 @@ async def change(actor, svc, form):
         raise HTTPException(409, "账号或密钥绑定已有变化，请重新打开此页。")
     replacement = None
     if form["action"] == "bind":
-        await svc.require_readonly_access(actor, connector)
+        await svc.require_ew_source(actor, connector)
         replacement = svc.seal(owner, {"purpose":"ew-api-key","connector":connector,"key":form["key"]})
     if not await svc.store.change_ew_binding(owner, connector, stored, replacement):
         raise HTTPException(409, "密钥绑定已更新，请重新打开此页。")

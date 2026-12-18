@@ -42,7 +42,7 @@ class DraftReview(unittest.IsolatedAsyncioTestCase):
                 r=await ledger("id",owner,kw["draft"]);r.update(state=kw["state"],outcome=kw["outcome"])
         for module,name,value in [(conn,"service",lambda:self.svc),(d,"Drafts",Drafts),(d,"ledger",ledger),
                 (conn.cloud,"_actor",AsyncMock(side_effect=lambda _:self.actor)),
-                (conn,"granted_readonly_connectors",lambda owner:{d.SKILL})]:
+                (conn,"granted_readonly_connectors",lambda owner:{d.AUTHORING})]:
             self.enterContext(patch.object(module,name,value))
         self.enterContext(patch.dict(os.environ,IAM_PUBLIC_ORIGIN="https://company.invalid"))
         app=FastAPI();app.include_router(conn.router)
@@ -62,6 +62,25 @@ class DraftReview(unittest.IsolatedAsyncioTestCase):
 
     async def post(self,url,form,origin="https://company.invalid"):
         return await self.http.post(url,data=form,headers={"Origin":origin})
+
+    async def test_missing_review_origin_leaves_no_orphan_draft(self):
+        from fastapi import HTTPException
+        with patch.dict(os.environ, IAM_PUBLIC_ORIGIN=""):
+            with self.assertRaises(HTTPException) as exc:
+                await self.make()
+            self.assertEqual(exc.exception.status_code, 503)
+        self.assertFalse(self.volatile)
+        self.assertFalse(self.rows)
+
+    async def test_revoked_authoring_blocks_open_review_even_when_search_is_retained(self):
+        url = (await self.make())["review_url"]
+        form = await self.form(url)
+        with patch.object(conn, "granted_readonly_connectors", return_value={d.SKILL}), \
+             patch.object(d.upstream, "write_confirmed", AsyncMock()) as submit:
+            self.assertEqual((await self.post(url, form)).status_code, 403)
+            self.assertEqual((await self.http.get(url)).status_code, 403)
+            submit.assert_not_awaited()
+            self.assertFalse(self.rows)
 
     async def test_full_review_then_concurrent_claim_once(self):
         response=await self.make()

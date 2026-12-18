@@ -29,7 +29,14 @@ def checksum(path):
 
 
 def source_digests(source, role):
-    return {target: checksum(source / path) for target, path in ROLE_FILES[role].items()}
+    digests = {target: checksum(source / path) for target, path in ROLE_FILES[role].items()}
+    # Both workers import the same response adapter. An inherited copy from a
+    # prior image may have a different export surface than the current worker.
+    for relative in ("dsh/toolkit/connector-failure.mjs", "dsh/toolkit/adapter/index.mjs"):
+        digests[relative] = checksum(source / relative)
+    for skill in (source / "dsh/toolkit/skills").glob("*/SKILL.md"):
+        digests[skill.relative_to(source).as_posix()] = checksum(skill)
+    return digests
 
 
 def verify(installed, expected):

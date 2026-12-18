@@ -40,8 +40,7 @@ class ReadonlyConnectorAccess(unittest.IsolatedAsyncioTestCase):
             second = await self.service.catalog(self.actor)
         self.assertEqual([x['plugin_key'] for x in second['items']], ['web-search', 'enterprise-knowledge'])
         self.assertEqual({t['name'] for t in second['items'][1]['tools']},
-                         {'search_kb','list_repos','list_write_targets','prepare_basic_document',
-                          'prepare_insert_rows','prepare_blueprint'})
+                         {'search_kb','list_repos'})
 
     async def test_denied_modes_and_revocation_without_upstream(self):
         with patch.object(connectors, 'granted_readonly_connectors', return_value=set()), patch.object(connectors.ew_readonly, 'invoke_ew', new_callable=AsyncMock) as upstream:
@@ -78,7 +77,8 @@ class ReadonlyConnectorAccess(unittest.IsolatedAsyncioTestCase):
             with patch.object(connectors, 'granted_readonly_connectors', return_value={'material-selection'}), patch.object(connectors.ew_readonly, 'invoke_ew', new_callable=AsyncMock, return_value={'rows':[]}) as upstream:
                 result = await self.service.invoke(self.actor,self.body,actor_validator=validator)
                 self.assertEqual(result,{'status':'completed','result':{'rows':[]}})
-                upstream.assert_awaited_once_with('material-selection','categories',{},trace_id='a'*32,personal_key=self.fixture_key)
+                upstream.assert_awaited_once_with('material-selection','categories',{'result_offset': 0},
+                                                  trace_id='a'*32,personal_key=self.fixture_key)
                 validator.assert_awaited_once_with(self.actor)
                 with self.assertRaises(connectors.ConnectorFailure):
                     await self.service.invoke(self.actor,self.body.model_copy(update={'action':'create_bom'}))

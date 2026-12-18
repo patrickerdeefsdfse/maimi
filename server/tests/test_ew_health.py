@@ -51,11 +51,18 @@ class EwDiagnostics(unittest.IsolatedAsyncioTestCase):
     async def test_self_check_projects_only_current_employee_grants(self):
         req = Request({"type": "http", "method": "GET", "query_string": b""})
         actor = SimpleNamespace(user_no="test-employee")
-        with patch.dict(os.environ, MAIMI_DEPLOYMENT_MODE="production-ha"), \
+        store = SimpleNamespace(ew_binding=AsyncMock(return_value=None))
+        with patch.dict(os.environ, clear=True, MAIMI_DEPLOYMENT_MODE="production-ha",
+                        MAIMI_EW_MATERIAL_ORIGIN="https://material.example.invalid"), \
              patch.object(employee_self_check.cloud, "actor_for", AsyncMock(return_value=actor)), \
+             patch("app.enterprise_connectors.service", return_value=SimpleNamespace(store=store)), \
              patch("app.builtin_skill_grants.granted_readonly_connectors",
                    return_value={"material-selection", "unrelated"}) as grants:
             response = await employee_self_check.employee_status(req, "ew-skills")
         grants.assert_called_once_with(actor.user_no)
-        self.assertEqual(json.loads(response.body), {"check": "ew-skills", "status": "grants_checked",
-                                                     "granted": ["material-selection"]})
+        store.ew_binding.assert_awaited_once_with(actor.user_no, "material-selection")
+        payload = json.loads(response.body)
+        self.assertEqual(payload["granted"], ["material-selection"])
+        self.assertEqual(payload["status"], "grants_checked")
+        self.assertEqual(payload["configuration"]["material-selection"]["sources"],
+                         {"material-selection": "binding_required"})

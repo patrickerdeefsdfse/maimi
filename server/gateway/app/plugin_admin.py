@@ -180,7 +180,8 @@ WHERE (p.enabled OR (g.enabled AND r.state='withdrawn'))
     for row in rows.values():
         key = row['plugin_key']
         if key in READONLY_GRANTS and row['version'] == VERSION:
-            row.update(kind='skill', skill=READONLY_GRANTS[key], delivery='bundled_skill', clients=['web','desktop'], receipts=None)
+            row.update(kind='skill', skill=READONLY_GRANTS[key], delivery='bundled_skill',
+                       skill_group='EW', clients=['web','desktop'], receipts=None)
         elif key in BUNDLED_GRANTS and row['version'] == VERSION:
             row.update(kind='skill', skill=BUNDLED_GRANTS[key], delivery='bundled_skill', clients=['web'], receipts=None)
         elif row.get('kind'):

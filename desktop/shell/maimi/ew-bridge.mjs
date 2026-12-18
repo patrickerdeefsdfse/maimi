@@ -1,7 +1,10 @@
 import {randomUUID} from 'node:crypto';
 import {ewPageLink} from './ew-links.mjs';
 
-export const EW_KEYS = new Set(['material-selection', 'enterprise-knowledge']);
+export const EW_KEYS = new Set([
+  'material-selection', 'material-alternatives', 'datasheet-assistant', 'bom-draft', 'bom-optimization',
+  'enterprise-knowledge', 'knowledge-authoring', 'ew-case-search', 'component-compare', 'technical-research',
+]);
 const catalog = '/v1/ew/catalog', invoke = '/v1/ew/invoke';
 export function isEwRoute(path) { return path === catalog || path === invoke; }
 

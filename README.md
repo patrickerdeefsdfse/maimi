@@ -2,7 +2,7 @@
 
 麦米提供浏览器云工作区和 Windows 本地客户端。员工通过企业 IAM 登录，在原生技能菜单或用 `/` 命令选择已授权的能力。管理员可以按工号批量分发或收回权限，并分别核对设备同步与实际使用回执。
 
-2026 年 12 月 17 日，云端与 Windows 0.15.25 构建采用 [DSH 0.3.0-rc.3 候选版](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.3)。新版 Windows 客户端默认开启电脑操作，保留员工已关闭的设置，访问目标应用仍需授权。网页版使用 Linux 云工作区，无法控制员工本机。云端部署和桌面交付独立发布，见[服务清单](server/release.json)与[Windows 构建说明](desktop/README.md)。
+2026 年 12 月 18 日，云端与 Windows 0.15.26 构建采用 [DSH 0.3.0-rc.3 候选版](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.3)。新版 Windows 客户端默认开启电脑操作，保留员工已关闭的设置，访问目标应用仍需授权。网页版使用 Linux 云工作区，无法控制员工本机。云端部署和桌面交付独立发布，见[服务清单](server/release.json)与[Windows 构建说明](desktop/README.md)。
 
 新会话优先使用本人获授权的 `deepseek-v4.1-flash-1214`，保留员工已选的可用模型。新增授权后，请退出麦米再通过 IAM 登录。普通刷新只重读当前会话的授权，短时间内多次登录最多复用 60 秒的目录。公司网关可以在原有名称下更新后端版本。[官方 API 更新说明](https://api-docs.deepseek.com/zh-cn/updates/)中的 `deepseek-flash` 也是滚动更新的名称。需要核实具体版本时，以服务商实际返回的版本信息为准。
 

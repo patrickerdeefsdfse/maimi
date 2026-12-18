@@ -7,17 +7,19 @@ import hmac
 import json
 import os
 import re
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID
 
 from cryptography.fernet import InvalidToken
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from . import enterprise_tasks as cloud
-from . import ew_readonly
+from . import ew_access, ew_readonly
 from . import ew_credentials
 from . import ew_kb_actions, ew_kb_write
 from .builtin_skill_grants import READONLY_CONNECTORS, granted_readonly_connectors
@@ -30,8 +32,9 @@ PROTOCOL = "megmeet-connectors-v1"
 VERSION = "1.0.0"
 ACCOUNT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 class ConnectorFailure(Exception):
-    def __init__(self, status: int, code: str):
+    def __init__(self, status: int, code: str, *, ew_error=None):
         self.status, self.code = status, code
+        self.ew_error = ew_error
         super().__init__(code)
 
 
@@ -122,10 +125,16 @@ ACTIONS = {
 
 class InvokeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    connector: Literal["web-search", "material-selection", "enterprise-knowledge"]
+    connector: Literal["web-search", *ew_access.SCOPES]
     action: str = Field(max_length=80)
     arguments: dict[str, Any] = Field(default_factory=dict)
     request_id: UUID
+
+
+@lru_cache(maxsize=64)
+def _tool_schema(model):
+    # Immutable API metadata only. Identity, grants, tools, and replies remain request-local.
+    return model.model_json_schema()
 
 
 class ConnectorService:
@@ -156,17 +165,28 @@ class ConnectorService:
             except Exception:
                 # A grant-store outage hides optional enterprise data while preserving existing search.
                 grants = set()
+            bindings = await ew_access.binding_flags(self.store, owner, grants)
+            issues = await asyncio.to_thread(ew_access.setup_issues, grants, bindings) if bindings else {}
             for key, title in READONLY_CONNECTORS.items():
-                if key in grants:
-                    bound = await self.store.ew_binding(owner, key)
-                    reason = ew_readonly.setup_issue(key, personal=True, bound=bool(bound))
-                    actions = ew_readonly.EW_ACTIONS[key]
-                    if key == ew_readonly.KNOWLEDGE:
-                        actions = {**actions, **ew_kb_actions.ACTIONS}
-                    item = self.catalog_item(key, title, title, actions, builtin_version, reason)
-                    item["connect_url"] = ew_credentials.PATH
-                    item["settings_url"] = ew_credentials.company_link(ew_credentials.PATH, required=False)
-                    items.append(item)
+                if key not in grants or not ew_access.sources_for(key):
+                    continue
+                actions, unavailable, reasons = {}, {}, {}
+                for source in ew_access.sources_for(key):
+                    reason = issues[key, source]
+                    tools = ew_access.actions_for(key, source)
+                    if reason:
+                        reasons[source] = reason
+                        unavailable.update(tools)
+                    else:
+                        actions.update(tools)
+                # A combined research skill can still use its working source.
+                item = self.catalog_item(key, title, title, actions or unavailable, builtin_version,
+                                         "" if actions else next(iter(reasons.values())))
+                if reasons and len(ew_access.sources_for(key)) > 1:
+                    item["unavailable_sources"] = reasons
+                item["connect_url"] = ew_credentials.PATH
+                item["settings_url"] = ew_credentials.company_link(ew_credentials.PATH, required=False)
+                items.append(item)
         return {"protocol": PROTOCOL, "items": items}
 
     @staticmethod
@@ -175,7 +195,7 @@ class ConnectorService:
 
     @staticmethod
     def catalog_item(key, title, description, actions, version, reason=""):
-        tools = [{"name": action, "description": text, "input_schema": model.model_json_schema(),
+        tools = [{"name": action, "description": text, "input_schema": _tool_schema(model),
                   "requires_confirmation": False, "available": not reason} for action, (model, text, _) in actions.items()]
         return {"plugin_key": key, "version": version, "name": title, "description": description,
                 "status": "not_configured" if reason else "ready", "reason": reason,
@@ -185,46 +205,61 @@ class ConnectorService:
         if not self.online(actor) or key not in await asyncio.to_thread(granted_readonly_connectors, owner_of(actor)):
             raise ConnectorFailure(403, "未获此技能的使用权限")
 
+    async def require_ew_source(self, actor, source):
+        grants = await asyncio.to_thread(granted_readonly_connectors, owner_of(actor))
+        if not self.online(actor) or not any(source in ew_access.sources_for(skill) for skill in grants):
+            raise ConnectorFailure(403, "未获此平台的技能授权")
+
     async def invoke(self, actor, body: InvokeRequest, *, actor_validator=None):
         owner = owner_of(actor)
         await self.store.budget(owner)
-        is_readonly = body.connector in READONLY_CONNECTORS
-        if is_readonly:
+        is_ew = body.connector in READONLY_CONNECTORS
+        if is_ew:
             await self.require_readonly_access(actor, body.connector)
-        actions = ew_readonly.EW_ACTIONS if is_readonly else ACTIONS
-        knowledge_task = body.connector == ew_readonly.KNOWLEDGE and body.action in ew_kb_actions.ACTIONS
-        spec = (ew_kb_actions.ACTIONS if knowledge_task else actions.get(body.connector, {})).get(body.action)
+        source = ew_access.source_for(body.connector, body.action)
+        knowledge_task = body.connector == ew_access.AUTHORING
+        actions = ew_access.actions_for(body.connector, source) if is_ew else ACTIONS.get(body.connector, {})
+        spec = actions.get(body.action)
         if not spec:
             raise ConnectorFailure(404, "connector_action_unknown")
         try:
-            args = spec[0].model_validate(body.arguments).model_dump(exclude_none=is_readonly)
+            args = spec[0].model_validate(body.arguments).model_dump(exclude_none=is_ew)
         except ValidationError:
             raise ConnectorFailure(400, "connector_arguments_invalid") from None
-        if is_readonly:
-            credential = await self.store.ew_binding(owner, body.connector)
-            if not credential:
-                raise ConnectorFailure(409, ew_readonly.EwFailure("ew_user_key_missing").message)
-            secret = self.unseal(owner, credential)
-            if (not isinstance(secret, dict) or secret.get("purpose") != "ew-api-key"
-                    or secret.get("connector") != body.connector or not ew_readonly.valid_personal_key(secret.get("key"))):
-                raise ConnectorFailure(403, "connector_state_invalid")
+        if is_ew:
+            credential = await self.store.ew_binding(owner, source)
+            personal_key = None
+            if credential is not None:
+                secret = self.unseal(owner, credential)
+                if (not isinstance(secret, dict) or secret.get("purpose") != "ew-api-key"
+                        or secret.get("connector") != source or not ew_readonly.valid_personal_key(secret.get("key"))):
+                    raise ConnectorFailure(403, "connector_state_invalid")
+                personal_key = secret["key"]
+            elif not ew_access.managed(body.connector, source):
+                raise ConnectorFailure(409, ew_readonly.EwFailure("ew_user_key_missing").message,
+                                       ew_error="ew_user_key_missing")
             try:
                 if knowledge_task:
                     if actor_validator:
                         await actor_validator(actor)
                     result = await ew_kb_actions.call(actor, self, body.action, args, body.request_id)
                 else:
-                    result = await ew_readonly.invoke_ew(body.connector, body.action, args,
-                        trace_id=request_trace.get() or '', personal_key=secret["key"])
+                    codes = ew_access.repo_codes(body.connector, source, bound=credential is not None)
+                    result = await ew_readonly.invoke_ew(source, body.action, args,
+                        trace_id=request_trace.get() or '', personal_key=personal_key,
+                        **({"repo_codes": codes} if codes is not None else {}))
+                    if (credential is None and not ew_access.managed(body.connector, source)
+                            or codes != ew_access.repo_codes(body.connector, source, bound=credential is not None)):
+                        raise ew_readonly.EwFailure("ew_access_denied")
             except ew_kb_write.KbWriteFailure as exc:
                 raise ConnectorFailure(exc.status, exc.message) from None
             except ew_readonly.EwFailure as exc:
-                remember("TRACE_EW_MATERIAL" if body.connector == "material-selection" else "TRACE_EW_KB")
-                raise ConnectorFailure(exc.status, exc.message) from None
+                remember("TRACE_EW_MATERIAL" if source == ew_readonly.MATERIAL else "TRACE_EW_KB")
+                raise ConnectorFailure(exc.status, exc.message, ew_error=exc.code) from None
             if actor_validator:
                 await actor_validator(actor)
             await self.require_readonly_access(actor, body.connector)
-            if credential != await self.store.ew_binding(owner, body.connector):
+            if credential != await self.store.ew_binding(owner, source):
                 raise ConnectorFailure(409, "个人密钥已变更，请重新查询。")
             return {"status": "completed", "result": result}
         return {"status": "completed", "result": await self.search(body.action, args, actor=actor, actor_validator=actor_validator)}
@@ -265,7 +300,11 @@ async def respond(operation):
     try:
         return await operation
     except ConnectorFailure as exc:
-        raise HTTPException(exc.status, exc.code) from None
+        headers = None
+        if exc.ew_error in {"ew_result_changed", "ew_result_too_large", "ew_repo_denied",
+                            "ew_user_key_missing", "ew_user_key_invalid"}:
+            headers = {"X-Maimi-EW-Error": exc.ew_error}
+        raise HTTPException(exc.status, exc.code, headers=headers) from None
     except HTTPException:
         raise
     except Exception:
@@ -287,7 +326,9 @@ async def change_ew_credentials(request: Request):
 
 @router.get("/catalog")
 async def get_catalog(request: Request):
-    return await respond(service().catalog(await cloud._actor(request)))
+    # The catalog already contains plain JSON data. Match the worker path and
+    # avoid traversing every schema twice. CloudRoute still sets no-store.
+    return JSONResponse(await respond(service().catalog(await cloud._actor(request))))
 
 
 @router.post("/invoke")

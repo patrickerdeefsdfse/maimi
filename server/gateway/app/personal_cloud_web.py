@@ -6,6 +6,7 @@ import re
 import httpx
 from fastapi import APIRouter, Request, WebSocket
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from .method_routes import method_routes
 from . import web_login_entry
 from .portal_assets import version_links
 from . import personal_cloud as cloud
@@ -356,7 +357,7 @@ def workspace_script(request):
 
 ENTRY_PROGRAM_URL=web_login_entry.program_url('entry',WEB_SCRIPTS['entry_script'])
 PUBLIC_WEB_PATHS=PUBLIC_WEB_PATHS|{'/maimi/confidential'}|frozenset(COSMIC_ASSETS)|frozenset(BRIDGE_ASSETS)|{web_idle.PROGRAM_URL}
-@router.api_route('/maimi/web/static/{name}',methods=['GET','HEAD'])
+@method_routes(router, '/maimi/web/static/{name}',methods=['GET','HEAD'])
 async def fixed_bridge(request:Request,name:str):
     item=BRIDGE_ASSETS.get(request.url.path)
     if item is None or request.url.query:return Response(status_code=404,headers={'Cache-Control':'no-store'})
@@ -488,15 +489,15 @@ async def image_script(request:Request):
 async def websocket(socket:WebSocket):
     await cloud.native_ws(socket)
 
-@router.api_route('/api/{path:path}',methods=['GET','POST','PUT','PATCH','DELETE','HEAD'])
+@method_routes(router, '/api/{path:path}',methods=['GET','POST','PUT','PATCH','DELETE','HEAD'])
 async def api(request:Request,path:str):
     if request.method=='POST' and path in ('officeToPdf/render', 'officeKit/render'):return await render_preview(request)
     return await cloud.native_http(request,'api/'+path)
-@router.api_route('/plugins/{path:path}',methods=['GET','HEAD'])
+@method_routes(router, '/plugins/{path:path}',methods=['GET','HEAD'])
 async def plugins(request:Request,path:str):return await cloud.native_http(request,'plugins/'+path)
-@router.api_route('/assets/{path:path}',methods=['GET','HEAD'])
+@method_routes(router, '/assets/{path:path}',methods=['GET','HEAD'])
 async def assets(request:Request,path:str):return await cloud.native_http(request,'assets/'+path)
-@router.api_route('/ext/{path:path}',methods=['GET','POST','PUT','PATCH','DELETE','HEAD'])
+@method_routes(router, '/ext/{path:path}',methods=['GET','POST','PUT','PATCH','DELETE','HEAD'])
 async def extensions(request:Request,path:str):return await cloud.native_http(request,'ext/'+path)
 @router.get('/manifest.webmanifest')
 async def manifest(request:Request):
@@ -528,7 +529,7 @@ async def open_cloud(request:Request):
     response=await cloud.open_workspace(request)
     return response if response.status_code!=200 else JSONResponse(WEB_STATE,headers=HEADERS)
 
-@router.api_route('/__megmeet/desktop/models{suffix:path}',methods=['GET','POST'])
+@method_routes(router, '/__megmeet/desktop/models{suffix:path}',methods=['GET','POST'])
 async def models(request:Request,suffix:str):
     if suffix=='/refresh' and request.method=='POST':return await cloud.refresh_models(request)
     if suffix=='' and request.method=='GET':
@@ -539,7 +540,7 @@ async def models(request:Request,suffix:str):
             'preferredAvailable':preferred is not None,'notice':''},headers=HEADERS)
     raise iam.IAMFailure(404,'not_found')
 
-@router.api_route('/__megmeet/tools/{path:path}',methods=['GET','POST'])
+@method_routes(router, '/__megmeet/tools/{path:path}',methods=['GET','POST'])
 async def tools(request:Request,path:str):
     methods={'catalog':'GET','state':'GET','selection':'POST','confirm':'POST','stop':'POST',
              'invoke':'POST','cancel-job':'POST','form-ticket':'POST','secure-form':'POST'}
@@ -556,7 +557,7 @@ def enterprise_target(method,path,query):
     if path.startswith('connectors/') and re.fullmatch(r'connectors/[a-zA-Z0-9_/-]{1,160}',path):return '/v1/'+path
     raise iam.IAMFailure(404,'not_found')
 
-@router.api_route('/__megmeet/enterprise/{path:path}',methods=['GET','POST'])
+@method_routes(router, '/__megmeet/enterprise/{path:path}',methods=['GET','POST'])
 async def enterprise(request:Request,path:str):
     await cloud.actor_for(request)
     target=enterprise_target(request.method,path,request.url.query)

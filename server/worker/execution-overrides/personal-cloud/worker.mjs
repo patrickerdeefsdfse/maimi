@@ -30,7 +30,7 @@ import {createPortability} from './state-portability.mjs';
 import { createVisionAdmission, visionError, hasImage } from './vision-admission.mjs';
 import { gatewayProjectFailureCode } from '/opt/dsh/toolkit/project-failure.mjs';
 import { createToolkit } from '/opt/dsh/toolkit/session-tools.mjs';
-import { connectorFailure } from '/opt/dsh/toolkit/connector-failure.mjs';
+import { connectorFailure, gatewayConnectorError } from '/opt/dsh/toolkit/connector-failure.mjs';
 import { imagePromptMode, prepareImageModelRequest } from './image-description.mjs';
 import { createProjectBridge, boundedResponse } from '/opt/dsh/toolkit/project-bridge.mjs';
 import { createProjectRouter, startProjectHeartbeat, writeProjectCompletion } from '/opt/dsh/toolkit/project-routing.mjs';
@@ -323,7 +323,7 @@ toolkit=createToolkit({projects:projectBridge,
      ...(path==='/confirm'?{'X-Megmeet-User-Confirm':context.confirmationProof||''}:{})},
    ...(body===undefined?{}:{body:JSON.stringify(body)}),
    signal:AbortSignal.any([AbortSignal.timeout(120000),context.signal].filter(Boolean))});
-  if(!response.ok)throw Object.assign(Error('云端连接器暂时不可用。'),{status:response.status});
+  if(!response.ok)throw gatewayConnectorError(path,response);
   return response.json();
  }
 });
