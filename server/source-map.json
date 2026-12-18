@@ -19,7 +19,7 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "e4231a3ade2d6363be0cec27ad38bee3317419cbca9d1c2f4b66f3539e4e50cf"
+      "sha256": "d967189bd56addf7c2ddc0e5a3bcb23184011e019306e4cc70763e87a81b8da6"
     },
     {
       "path": "CONTRIBUTING.md",
@@ -463,7 +463,7 @@
     },
     {
       "path": "desktop/README.md",
-      "sha256": "43abe3b24faffc3f31d034cd9e9caaf192893a3de995e332eb758ea7ddd66bec"
+      "sha256": "3aa56791cf89e9229c04983c993635f6ea1fd24d087b4a749adf21e9d30a0060"
     },
     {
       "path": "desktop/assets/Montserrat-OFL.txt",
@@ -475,7 +475,7 @@
     },
     {
       "path": "desktop/deps/current-windows.json",
-      "sha256": "57eae1bb93bb799f33edd25d03b8ac6a93632cb4fc31f606d95d1ce98d66d1b4"
+      "sha256": "a65690c9479112e8ca485333d7a5c34e834fe53d59234e14b60abd9d168a6e06"
     },
     {
       "path": "desktop/deps/pins.json",
@@ -703,7 +703,7 @@
     },
     {
       "path": "desktop/runtime/plugins/managed/runtime/policy.mjs",
-      "sha256": "c72dceaa0d7b0ba97e0e1ad320143d88bc11058538c61b8159fcb7cae416853e"
+      "sha256": "7f16c7e72389f755f5abede3fe678c203a0b87ccdae46ba2f7f2b1970d9d1b93"
     },
     {
       "path": "desktop/runtime/plugins/managed/runtime/sidebar/LICENSE",
@@ -943,7 +943,7 @@
     },
     {
       "path": "desktop/shell/maimi/company-desktop-session.mjs",
-      "sha256": "df9eba004b9b586f4459556d15a1279f3a09cd8dccf2e4057d0040cb4b23798f"
+      "sha256": "0e9734ff427a4bdc417fe3be1b4871c01690cc1326e46e95e90305a4a239c79c"
     },
     {
       "path": "desktop/shell/maimi/company-device-login.mjs",
@@ -1051,7 +1051,7 @@
     },
     {
       "path": "desktop/shell/maimi/managed-plugin-source/policy.mjs",
-      "sha256": "c72dceaa0d7b0ba97e0e1ad320143d88bc11058538c61b8159fcb7cae416853e"
+      "sha256": "7f16c7e72389f755f5abede3fe678c203a0b87ccdae46ba2f7f2b1970d9d1b93"
     },
     {
       "path": "desktop/shell/maimi/managed-plugin-source/profile.mjs",
@@ -1115,7 +1115,7 @@
     },
     {
       "path": "desktop/shell/package.json",
-      "sha256": "2beb381ee0f52a3b19b18ab03388508c78a2c71ec8c880cb58d824602711900c"
+      "sha256": "3be5a1aa2d4323c3d6fa41c1bae065aa71c177158d170d76f815c3b7695cb93b"
     },
     {
       "path": "desktop/shell/pnpm-lock.yaml",
@@ -1632,6 +1632,10 @@
     {
       "path": "desktop/tests/self-check.test.mjs",
       "sha256": "cc989199a5cd52df654f645ab47d5c974fb0589e7a95cfca88b455d60060e1ac"
+    },
+    {
+      "path": "desktop/tests/sidebar-admission.test.mjs",
+      "sha256": "93adadde2b3d08506c4bdd3f2938e9f34974094f85c9626c4b39e14c10ddc297"
     },
     {
       "path": "desktop/tests/windows-release.test.mjs",
@@ -3047,7 +3051,7 @@
     },
     {
       "path": "server/release.json",
-      "sha256": "b3937377ac963c795e5ebbf3582523173d252bccafe756ad114ab5a0ac5fe500"
+      "sha256": "72ab25ce389986817139a8fa91833a583019b44c3e49544d60434b66435d620f"
     },
     {
       "path": "server/storage/nfs_owner_provisioner.py",

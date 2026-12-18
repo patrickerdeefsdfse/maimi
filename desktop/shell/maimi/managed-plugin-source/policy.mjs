@@ -98,12 +98,55 @@ export function sidebarRouteAllowed(url, config={}) {
  return true;
 }
 export function sidebarFacade(ctx,config) {
- const webServer=new Proxy(ctx.webServer,{get(target,key){
-  if(key!=='register'){const v=Reflect.get(target,key,target);return typeof v==='function'?v.bind(target):v;}
-  return route=>target.register({...route,handler:async(req,res)=>{
-   if(!sidebarRouteAllowed(req.url??'/',config)){res.writeHead(403,{'content-type':'application/json'});res.end(JSON.stringify({ok:false,error:{code:'maimi/task-authority-required',message:'此功能需要公司任务授权。'}}));return;}
-   return route.handler(req,res);
-  }});
+ // RC.3 authorizes before dispatch. Bind that exact request to its live peer
+ // only while handling it. Old sidebar code consults this synchronous fence.
+ const admitted=new WeakMap();
+ const connection=new Proxy(ctx.connection,{get(target,key){
+  if(key==='requestRejection')return req=>{
+   if(admitted.get(req)?.signal?.aborted!==false)return 'unauthorized';
+   const legacy=target.requestRejection;
+   return typeof legacy==='function'?legacy.call(target,req):undefined;
+  };
+  const value=Reflect.get(target,key,target);
+  return typeof value==='function'?value.bind(target):value;
  }});
- return new Proxy(ctx,{get(target,key){if(key==='webServer')return webServer;const v=Reflect.get(target,key,target);return typeof v==='function'?v.bind(target):v;}});
+ const webServer=new Proxy(ctx.webServer,{get(target,key){
+  if(key!=='register'&&key!=='registerUpgrade'){
+   const v=Reflect.get(target,key,target);return typeof v==='function'?v.bind(target):v;
+  }
+  const upgrade=key==='registerUpgrade';
+  return route=>{
+   if(route.auth!==undefined&&route.auth!=='required')throw Error('SIDEBAR_REQUIRES_AUTHENTICATION');
+   if('resource' in route||typeof route.handler!=='function')throw Error('SIDEBAR_REQUIRES_HANDLER');
+   return target[key]({...route,auth:'required',handler:async(req,res,...args)=>{
+    const peer=args[upgrade?1:0];
+    if(!(peer?.signal instanceof AbortSignal)||peer.signal.aborted||admitted.has(req)||!sidebarRouteAllowed(req.url??'/',config)){
+     if(upgrade){res.destroy();return;}
+     res.writeHead(403,{'content-type':'application/json'});
+     res.end(JSON.stringify({ok:false,error:{code:'maimi/task-authority-required',message:'此功能需要公司任务授权。'}}));
+     return;
+    }
+    // Streaming handlers may return while the response is still in flight.
+    // End the transport on revocation. A completed side effect cannot be undone.
+    const revoke=()=>{res.destroy();if(!upgrade)req.destroy();};
+    const cleanup=()=>{
+     peer.signal.removeEventListener('abort',revoke);
+     res.off('close',cleanup);
+     if(!upgrade)res.off('finish',cleanup);
+    };
+    peer.signal.addEventListener('abort',revoke,{once:true});
+    res.once('close',cleanup);
+    if(!upgrade)res.once('finish',cleanup);
+    admitted.set(req,peer);
+    try{return await route.handler(req,res,...args);}
+    catch(error){cleanup();throw error;}
+    finally{admitted.delete(req);}
+   }});
+  };
+ }});
+ return new Proxy(ctx,{get(target,key){
+  if(key==='webServer')return webServer;
+  if(key==='connection')return connection;
+  const v=Reflect.get(target,key,target);return typeof v==='function'?v.bind(target):v;
+ }});
 }

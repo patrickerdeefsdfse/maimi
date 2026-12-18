@@ -1,7 +1,7 @@
 {
   "snapshot_date": "2026-12-18",
   "upstream_desktop": {
-    "version": "0.15.26",
+    "version": "0.15.27",
     "dsh": "0.3.0-rc.3",
     "commit": "181d6850adc0aee018af2e4d66def7f42f23e3be",
     "binary_commit": "4dc8703c334f03becd46d65654a70ca4303424be"
@@ -71,11 +71,11 @@
     "iam_idle": 7200
   },
   "desktop_build_target": {
-    "version": "0.15.26",
+    "version": "0.15.27",
     "dsh": "0.3.0-rc.3",
     "distribution": "independent of this source snapshot",
-    "windows_x64_bytes": 329982016,
-    "windows_x64_sha256": "41e8875e666a93a609d7eb5e7a1a29692c990020ea2d59e852e45cae52b0af0c",
+    "windows_x64_bytes": 329984300,
+    "windows_x64_sha256": "4894e2e7bb2396bcece085d15e79d11fc2d58e408cd44c8775cfdd4ddf2e8df8",
     "authenticode": "unsigned",
     "stable_feed_observed_version": "0.15.10"
   }
