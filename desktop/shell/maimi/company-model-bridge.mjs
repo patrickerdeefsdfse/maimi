@@ -2,6 +2,7 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import {forwardEw, isEwRoute} from './ew-bridge.mjs';
 import {companyModelDescription} from './company-model-description.mjs';
+import {createCompletionGuard, emptyResponse, modelFailure} from './company-model-response.mjs';
 
 const MAX_BODY = 16 * 1024 * 1024;
 const deny = (res, status, code) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify({error:{code}})); };
@@ -56,8 +57,15 @@ export async function createCompanyModelBridge({ getAuthorization, gatewayOrigin
     req.on('aborted', ()=>controller.abort());res.on('close',()=>controller.abort());
     try {
       const chunks=[];let size=0;
-      for await (const part of req) {size+=part.length;if(size>(search?4096:MAX_BODY)){deny(res,413,'REQUEST_TOO_LARGE');return;}chunks.push(part);}
+      for await (const part of req) {
+        size+=part.length;
+        if (search && size>4096) return deny(res,413,'REQUEST_TOO_LARGE');
+        // Consume the rest of a large local upload without retaining it. An
+        // early socket reset can mask the actionable error on the client.
+        if (size<=MAX_BODY) chunks.push(part);
+      }
       clearTimeout(inputDeadline);
+      if (size>MAX_BODY) return modelFailure(res,413);
       const bytes=Buffer.concat(chunks);let body;
       try {body=JSON.parse(bytes);} catch {deny(res,400,'INVALID_JSON');return;}
       if (search) {
@@ -72,19 +80,36 @@ export async function createCompanyModelBridge({ getAuthorization, gatewayOrigin
       idle.refresh();
       const after=await getAuthorization();
       if (!active(after)||after.owner!==owner.owner||after.generation!==owner.generation||after.token!==owner.token) {controller.abort();deny(res,401,'COMPANY_SESSION_CHANGED');return;}
-      if (!response.ok) {await response.body?.cancel();deny(res,response.status>=400&&response.status<=599?response.status:502,search?'COMPANY_SEARCH_FAILED':'COMPANY_MODEL_REQUEST_FAILED');return;}
-      res.writeHead(response.status,{'content-type':body.stream?'text/event-stream':'application/json','cache-control':'no-store'});
+      if (!response.ok) {
+        await response.body?.cancel();
+        const status=response.status>=400&&response.status<=599?response.status:502;
+        return search ? deny(res,status,'COMPANY_SEARCH_FAILED') : modelFailure(res,status,response.headers);
+      }
+      const guard=search ? undefined : createCompletionGuard(body.stream);
+      const start=()=>res.writeHead(response.status,{'content-type':body.stream?'text/event-stream':'application/json','cache-control':'no-store'});
+      if (body.stream || search) start();
       if(response.body)for await(const part of response.body){
         idle.refresh();
         const state=await getAuthorization();
         if(!active(state)||state.owner!==owner.owner||state.generation!==owner.generation||state.token!==owner.token){controller.abort();res.destroy();return;}
-        if (!res.write(part)) await new Promise((resolve,reject)=>{
+        const output=guard ? guard(part) : part;
+        if (output===null) return emptyResponse(res,body.stream);
+        if (!output.length) continue;
+        if (!res.headersSent) start();
+        if (!res.write(output)) await new Promise((resolve,reject)=>{
           const drained=()=>{res.off('close',closed);resolve();};
           const closed=()=>{res.off('drain',drained);reject(Error('CLOSED'));};
           res.once('drain',drained);res.once('close',closed);
         });
       }
-      res.end();
+      const tail=guard?.();
+      if (tail===null) return emptyResponse(res,body.stream);
+      if (tail) {
+        const state=await getAuthorization();
+        if(!active(state)||state.owner!==owner.owner||state.generation!==owner.generation||state.token!==owner.token){controller.abort();res.destroy();return;}
+      }
+      if (!res.headersSent) start();
+      res.end(tail);
     } catch {if(!res.headersSent)deny(res,502,'COMPANY_MODEL_UNAVAILABLE');else res.destroy();}
     finally {clearTimeout(inputDeadline);clearTimeout(idle);requests.delete(controller);}
   });

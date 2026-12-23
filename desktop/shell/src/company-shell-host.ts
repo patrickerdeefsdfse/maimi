@@ -17,8 +17,18 @@ interface CompanySession extends DesktopHostReady {
  blockResume():Promise<void>
  deviceStatus():{remembered:boolean;storageAvailable:boolean;pendingRevocation:boolean}
 }
+export type CompanyCatalogProblem='empty'|'denied'|'unavailable'
+export type CompanyCatalogAction='retry-models'|'switch-account'|'expired'|'cancelled'
 interface CompanyAdapter {
- signInAndStartCompanyNativeSession(options:{runtimeRoot:string;stateRoot:string;safeStorage:typeof safeStorage;primaryRuntime?:string;packageManager?:{pnpm:string;nodeBin:string};signal:AbortSignal;onFailure:(error:Error)=>void;onProfileReady?:(profile:string)=>void;openBrowser:(url:string,details?:{verificationCode?:string})=>Promise<void>}):Promise<CompanySession>
+ signInAndStartCompanyNativeSession(options:{
+  runtimeRoot:string;stateRoot:string;safeStorage:typeof safeStorage;primaryRuntime?:string
+  packageManager?:{pnpm:string;nodeBin:string};signal:AbortSignal;onFailure:(error:Error)=>void
+  onProfileReady?:((profile:string)=>void)|undefined
+  onAuthenticated?:(()=>void)|undefined
+  onStatus?:((stage:string)=>void)|undefined
+  onCatalogProblem:(problem:CompanyCatalogProblem,expiresAt:number)=>Promise<CompanyCatalogAction>
+  openBrowser:(url:string,details?:{verificationCode?:string})=>Promise<void>
+ }):Promise<CompanySession>
 }
 
 /** Fixed at build time. This candidate never joins the official account/update channel. */
@@ -28,12 +38,21 @@ export class CompanyNativeDesktopHost {
  private operation:Promise<CompanySession>|undefined
  private active:CompanySession|undefined
  private readonly abort=new AbortController()
- constructor(private readonly runtimeRoot:string,private readonly onFailure:(error:Error)=>void,private readonly confirmBrowser:(code:string,signal:AbortSignal)=>Promise<boolean>,private readonly primaryRuntime?:string,private readonly packageManager?:{pnpm:string;nodeBin:string},private readonly onProfileReady?:(profile:string)=>void){}
+ constructor(
+  private readonly runtimeRoot:string, private readonly onFailure:(error:Error)=>void,
+  private readonly confirmBrowser:(code:string,signal:AbortSignal)=>Promise<boolean>,
+  private readonly primaryRuntime?:string, private readonly packageManager?:{pnpm:string;nodeBin:string},
+  private readonly onProfileReady?:(profile:string)=>void, private readonly onAuthenticated?:()=>void,
+  private readonly onCatalogProblem?:(problem:CompanyCatalogProblem,expiresAt:number,signal:AbortSignal)=>Promise<CompanyCatalogAction>,
+  private readonly onStatus?:(stage:string)=>void,
+ ){}
  async start():Promise<DesktopHostReady & {readonly desktopCookie:string}>{
   const entry=pathToFileURL(join(app.getAppPath(),'maimi','company-desktop-session.mjs')).href
   const adapter=await import(entry) as CompanyAdapter
   this.operation??=adapter.signInAndStartCompanyNativeSession({
-   runtimeRoot:this.runtimeRoot,stateRoot:join(app.getPath('userData'),'native-company-state'),safeStorage,...(this.primaryRuntime===undefined?{}:{primaryRuntime:this.primaryRuntime}),...(this.packageManager===undefined?{}:{packageManager:this.packageManager}),signal:this.abort.signal,onFailure:this.onFailure,onProfileReady:this.onProfileReady,
+   runtimeRoot:this.runtimeRoot,stateRoot:join(app.getPath('userData'),'native-company-state'),safeStorage,...(this.primaryRuntime===undefined?{}:{primaryRuntime:this.primaryRuntime}),...(this.packageManager===undefined?{}:{packageManager:this.packageManager}),signal:this.abort.signal,onFailure:this.onFailure,onProfileReady:this.onProfileReady,onAuthenticated:this.onAuthenticated,
+   onStatus:this.onStatus,
+   onCatalogProblem:(problem,expiresAt)=>this.onCatalogProblem?.(problem,expiresAt,this.abort.signal)??Promise.resolve<CompanyCatalogAction>('cancelled'),
    openBrowser:async(url,details)=>{
     const parsed=new URL(url)
     const code=details?.verificationCode??''

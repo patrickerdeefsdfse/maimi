@@ -10,6 +10,9 @@ export function apply(ctx,{endpoint}) {
     available:()=>Boolean(process.env.MAIMI_LOCAL_MODEL_TOKEN),
     ready:()=>Boolean(process.env.MAIMI_LOCAL_MODEL_TOKEN),
     async search({query},signal) {
+      if(typeof query!=='string'||!query.trim()||query.length>400||/[\u0000-\u001f]/u.test(query)) {
+        throw Error('请使用单行搜索关键词，长度为 1 到 400 个字符，去掉换行或制表符后重试。');
+      }
       const response=await fetch(url,{method:'POST',redirect:'error',signal,
         headers:{authorization:'Bearer '+process.env.MAIMI_LOCAL_MODEL_TOKEN,'content-type':'application/json'},
         body:JSON.stringify({query})});

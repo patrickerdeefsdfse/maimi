@@ -59,6 +59,27 @@ test('installation success requires a confirmed handoff and a launch at that ver
   assert.equal(open('1.2.3-unverified'),undefined);
 });
 
+test('reopening the old release warns once without reporting a false failure or losing a later successful launch',t=>{
+  const dir=fixture(t), open=(v='1.0.0')=>openDesktopOutcomes(dir,v);
+  const first=open();
+  first.armInstall('1.1.0');
+  assert.equal(first.pendingTarget(),undefined);
+  const old=open();
+  assert.equal(old.pendingTarget(),'1.1.0');
+  assert.equal(old.pendingTarget(),undefined);
+  assert.equal(open().pendingTarget(),undefined);
+  assert.equal(open().peek(),undefined);
+  const updated=open('1.1.0');
+  assert.equal(updated.pendingTarget(),undefined);
+  assert.equal(updated.peek().kind,'installed');
+  updated.armInstall('1.2.0');
+  assert.equal(open('1.3.0').pendingTarget(),undefined);
+  assert.equal(open('1.1.0').pendingTarget(),undefined);
+  open().armInstall('1.5.0');
+  open().updateError({failedOperation:'install'});
+  assert.equal(open().pendingTarget(),undefined);
+});
+
 test('transient failure retains event; rejected outcome does not block the heartbeat or the next event',async t=>{
   const queue=openDesktopOutcomes(fixture(t),'1.1.0');
   queue.fatal('renderer',new Error('example'));

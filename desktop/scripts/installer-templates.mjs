@@ -35,7 +35,68 @@ function replacePinned(file, hash, anchor, updated) {
   fs.writeFileSync(file, original.replace(anchor, () => updated));
 }
 
-// The pinned template retains the upstream uninstall and registration logic.
+// The per-user registry is part of the install transaction. Snapshot only
+// the values that this pinned electron-builder macro actually changes.
+function reversibleRegistration(source) {
+  const pattern = /^ +WriteReg(Str|DWORD) (SHELL_CONTEXT "\$\{(?:UN)?INSTALL_REGISTRY_KEY\}" "?[\w]+"?) .+$/gm;
+  const rollback = [];
+  const body = source.replace(pattern, (write, type, name) => {
+    const index = rollback.length;
+    const old = '$maimiOld' + index;
+    const action = '$maimiAction' + index;
+    const defined = 'MAIMI_REG_' + index;
+    rollback.unshift([
+      '!ifdef ' + defined,
+      '  ${If} ' + action + ' == "restore"',
+      '    WriteReg' + type + ' ' + name + ' ' + old,
+      '  ${ElseIf} ' + action + ' == "remove"',
+      '    DeleteRegValue ' + name,
+      '  ${EndIf}',
+      '  StrCpy ' + action + ' ""',
+      '!endif',
+    ].join('\n'));
+    return [
+      '!define ' + defined,
+      '  Var /GLOBAL ' + old.slice(1),
+      '  Var /GLOBAL ' + action.slice(1),
+      '  ClearErrors',
+      '  ReadReg' + type + ' ' + old + ' ' + name,
+      '  StrCpy ' + action + ' "restore"',
+      '  IfErrors 0 +2',
+      '    StrCpy ' + action + ' "remove"',
+      '  ClearErrors', write,
+      '  IfErrors MaimiUndoRegistration',
+    ].join('\n');
+  });
+  if (rollback.length !== 19) throw Error('Review changed application registry writes');
+  return body.replace('!macroend', () => [
+    '  WriteRegStr HKCU "${INSTALL_REGISTRY_KEY}" MaimiCommittedRoot "$maimiRoot"',
+    '  IfErrors MaimiUndoRegistration',
+    '  Goto MaimiRegistered', '  MaimiUndoRegistration:',
+    ...rollback, '  SetErrors', '  Goto MaimiRegistrationComplete',
+    '  MaimiRegistered:', '  ClearErrors', '  MaimiRegistrationComplete:', '!macroend',
+  ].join('\n'));
+}
+
+// Keep user-deleted shortcuts absent during updates, including when a single
+// shortcut was removed. Rewrite links owned by this installation in place.
+function prepareInstallMacros(file, extract) {
+  replacePinned(file, '0e319437dd01dcbf911f3f48f664fde0cefbaef704f1cdb1739f63d563f5d4a0', extract, '!insertmacro MaimiCommitFiles');
+  const modified = fs.readFileSync(file, 'utf8')
+    .replace('  File "/oname=${UNINSTALL_FILENAME}" "${UNINSTALLER_OUT_FILE}"', '')
+    .replace(/!macro registryAddInstallInfo[\s\S]*?!macroend/, reversibleRegistration)
+    .replace('${if} $keepShortcuts  == "false"', [
+      '${if} $keepShortcuts == "false"',
+      '    ${orIf} ${FileExists} "$newStartMenuLink"',
+    ].join('\n'))
+    .replace('      ${if} $keepShortcuts == "false"\n        CreateShortCut', [
+      '      ${if} $keepShortcuts == "false"',
+      '      ${orIf} ${FileExists} "$newDesktopLink"',
+      '        CreateShortCut',
+    ].join('\n'));
+  fs.writeFileSync(file, modified);
+}
+
 export function prepareInstallerTemplates(builderRequire, work) {
   const nsis = builderRequire('app-builder-lib/out/targets/nsis/nsisUtil.js');
   const templates = fs.mkdtempSync(path.join(work, 'nsis-'));
@@ -48,19 +109,27 @@ export function prepareInstallerTemplates(builderRequire, work) {
   const tools = prepareExtractor(templates);
   const start = source.indexOf('  Push $OUTDIR');
   const end = source.indexOf('  DoneExtract7za:', start);
-  const replacement = fs.readFileSync(path.join(import.meta.dirname, 'install-files.nsh'), 'utf8');
+  const commit = fs.readFileSync(path.join(import.meta.dirname, 'install-files.nsh'), 'utf8');
+  const helpers = fs.readFileSync(path.join(import.meta.dirname, 'installer-recovery.nsh'), 'utf8');
   const staged = fs.readFileSync(path.join(import.meta.dirname, 'stage-installer-files.nsh'), 'utf8')
-    .replace('@SEVEN_EXE@', () => nsisPath(tools.exe));
-  const commit = replacement
+    .replace('@SEVEN_EXE@', () => nsisPath(tools.exe))
     .replace('@SEVEN_LICENSE@', () => nsisPath(tools.license))
     .replace('@SEVEN_SOURCE@', () => nsisPath(tools.source));
   if (start < 0 || end < 0) throw Error('Missing archive stage in pinned NSIS template');
   const tail = source.slice(end + '  DoneExtract7za:'.length);
-  fs.writeFileSync(file, source.slice(0, start) + staged + '\n!macroend\n\n!macro MaimiCommitFiles\n' + commit + tail);
+  fs.writeFileSync(file, source.slice(0, start) + staged + '\n!macroend\n\n!macro MaimiCommitFiles\n' + commit + tail + '\n' + helpers);
   const extract = '!insertmacro extractEmbeddedAppPackage';
+  const section = path.join(templates, 'installSection.nsh');
   const uninstall = '!insertmacro uninstallOldVersion SHELL_CONTEXT';
-  replacePinned(path.join(templates, 'installSection.nsh'), '74c4dbb4163cdd90ca4850b75d304e916235c882d6af7b5cdad63bffbc977072', uninstall, 'Call MaimiValidateDestination\nIfErrors 0 +3\n  SetErrorLevel 2\n  Quit\n' + extract + '\n\n' + uninstall);
-  replacePinned(path.join(templates, 'include/installer.nsh'), '0e319437dd01dcbf911f3f48f664fde0cefbaef704f1cdb1739f63d563f5d4a0', extract, '!insertmacro MaimiCommitFiles');
+  replacePinned(section, '74c4dbb4163cdd90ca4850b75d304e916235c882d6af7b5cdad63bffbc977072', uninstall, uninstall);
+  const ready = fs.readFileSync(section, 'utf8');
+  const before = ready.indexOf(uninstall);
+  const after = ready.indexOf('!insertmacro addStartMenuLink', before);
+  if (before < 0 || after < 0) throw Error('Review changed installation handoff');
+  fs.writeFileSync(section, ready.slice(0, before) + [
+    extract, '!insertmacro installApplicationFiles', '',
+  ].join('\n') + ready.slice(after));
+  prepareInstallMacros(path.join(templates, 'include/installer.nsh'), extract);
   const progressPage = '!insertmacro MUI_PAGE_INSTFILES';
   const headers = '!define MUI_PAGE_HEADER_TEXT "正在安装麦米办公助手"\n  !define MUI_PAGE_HEADER_SUBTEXT "正在展开工作区与 Office 组件。请保持此窗口打开。"\n  ';
   const assisted = path.join(templates, 'assistedInstaller.nsh');
@@ -80,19 +149,32 @@ export function prepareInstallerTemplates(builderRequire, work) {
   const previous = fs.readFileSync(util,'utf8').replaceAll('\r\n','\n');
   if (createHash('sha256').update(previous).digest('hex') !== '97bd546b5cd2aaf16b77bc9e2be8a18962dd74ab5c4d23b35b163ca89bf4dd2a')
     throw Error('Review changed legacy uninstaller handoff before building');
-  const helpers = fs.readFileSync(path.join(import.meta.dirname,'legacy-paths.nsh'),'utf8');
-  const updated = previous.replace('Function uninstallOldVersion', helpers + '\nFunction uninstallOldVersion')
-    .replace('  StrCpy $uninstallerFileNameTemp', '  StrCpy $maimiPath $installationDir\n  Call MaimiExtendedPath\n  StrCpy $maimiLegacyDirectory $maimiPath\n  StrCpy $uninstallerFileNameTemp')
-    .replaceAll('_?=$installationDir', '_?=$maimiLegacyDirectory')
-    .replace('  Push "${ROOT_KEY}"\n  Call uninstallOldVersion\n!macroend','  !insertmacro MaimiRunOldUninstall ${ROOT_KEY}\n!macroend')
-    .replace('"$(uninstallFailed): $R0"', '"$(uninstallFailed): $R0" /SD IDOK');
-  fs.writeFileSync(util,updated);
-  // Restore a previous interrupted handoff before the install mode resolves
-  // INSTDIR. This desktop product uses a per-user install.
+  // Keep only the copy and shortcut helpers. Do not run the old uninstall
+  // operation, which could destroy the sole working copy before handoff.
+  const legacy = fs.readFileSync(path.join(import.meta.dirname,'legacy-paths.nsh'),'utf8');
+  const legacyRecovery = legacy.slice(legacy.indexOf('Function MaimiExtendedPath'), legacy.indexOf('!macro MaimiRunOldUninstall'));
+  fs.writeFileSync(util, [
+    previous.slice(0, previous.indexOf('Function GetInQuotes')),
+    previous.slice(previous.indexOf('Var /GLOBAL isTryToKeepShortcuts'), previous.indexOf('!macro readReg')),
+    'Var maimiPath', 'Var maimiSavedDirectory', 'Var maimiCurrentDirectory', legacyRecovery,
+    'Function MaimiRecoverPerUserLocation',
+    '  !insertmacro MaimiRecoverLocation HKEY_CURRENT_USER',
+    '  Call MaimiRecoverPending', 'FunctionEnd',
+  ].join('\n'));
   const installer = path.join(templates,'installer.nsi');
-  const program = fs.readFileSync(installer,'utf8');
-  fs.writeFileSync(installer, program.replace('    !insertmacro initMultiUser',
-    '    Call MaimiRecoverPerUserLocation\n    !insertmacro initMultiUser'));
-  fs.appendFileSync(util,'\nFunction MaimiRecoverPerUserLocation\n  !insertmacro MaimiRecoverLocation HKEY_CURRENT_USER\nFunctionEnd\n');
+  const init = '    !insertmacro initMultiUser';
+  replacePinned(installer, '8811964416d122612c3e7601728af5d3f998d677918df829a4e8b4c739c8b9f8', init, [
+    '    Call MaimiRecoverPerUserLocation', init,
+    '    ${If} $installMode == "all"',
+    '    ${OrIf} ${isForAllUsers}',
+    '      StrCpy $maimiIssue "此安装包仅支持当前用户。若本机已有全局安装，请联系公司 IT。"',
+    '      Call MaimiNotifyFailure', '    ${EndIf}',
+  ].join('\n'));
+  const program = fs.readFileSync(installer, 'utf8');
+  const elevate = program.indexOf('    # If we\'re running a silent upgrade');
+  const include = program.indexOf('    !include "installSection.nsh"', elevate);
+  if (elevate < 0 || include < 0) throw Error('Review changed silent installation mode');
+  fs.writeFileSync(installer, program.slice(0, elevate) + program.slice(include)
+    .replace('SectionEnd', 'SectionEnd\n!ifndef BUILD_UNINSTALLER\n  !insertmacro MaimiInstallHelpers\n!endif'));
   nsis.nsisTemplatesDir = templates;
 }

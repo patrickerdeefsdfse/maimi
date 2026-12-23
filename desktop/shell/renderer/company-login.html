@@ -14,8 +14,10 @@
       <div class="mark" aria-hidden="true"><img src="chat-hero.png" width="84" height="84" alt=""></div>
       <h1 id="title">正在连接公司登录</h1>
       <p id="detail" role="status">正在准备企业身份验证，请稍候。</p>
+      <progress aria-labelledby="title" id="progress" hidden></progress>
       <div class="code" id="code-area" hidden><span>本次验证码</span><strong id="code"></strong></div>
       <button id="retry" class="primary" hidden>重新登录</button>
+      <button id="switch-account" class="secondary" hidden>切换账号</button>
     </section>
   </main>
   <footer><button id="update" class="text-button">检查更新</button></footer>

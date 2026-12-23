@@ -17,33 +17,297 @@ BrandingText "麦米办公助手"
   ; The uninstaller owns this whole directory. Reuse the registered location,
   ; otherwise require a dedicated new or empty directory.
   !define /ifndef INSTALL_REGISTRY_KEY "Software\${APP_GUID}"
+  !include LogicLib.nsh
+  Var maimiDirectoryMessage
+  Var maimiIssue
+
+  !macro MaimiCoreFile path
+    System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\${path}") i .r0 ?e'
+    Pop $3
+    ${If} $0 == -1
+      StrCmp $3 2 +2
+      StrCmp $3 3 0 destinationRejected
+      IntOp $1 $1 + 1
+      StrCpy $2 "${path}"
+    ${Else}
+      IntOp $0 $0 & 0x410
+      StrCmp $0 0 0 destinationRejected
+    ${EndIf}
+  !macroend
+
+  !macro MaimiCoreDirectory path
+    System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\${path}") i .r0 ?e'
+    Pop $3
+    ${If} $0 == -1
+      StrCmp $3 2 +2
+      StrCmp $3 3 0 destinationRejected
+    ${Else}
+      IntOp $0 $0 & 0x410
+      StrCmp $0 16 0 destinationRejected
+    ${EndIf}
+  !macroend
+
   Function MaimiValidateDestination
     Push $0
-    StrCmp $INSTDIR "" destinationRejected
+    Push $1
+    Push $2
+    Push $3
+    StrCpy $maimiDirectoryMessage "请选择本机磁盘上的专用文件夹，不能使用磁盘根目录或链接。"
+    StrCpy $0 $INSTDIR 2 1
+    StrCmp $0 ":\" 0 destinationRejected
     System::Call 'shlwapi::PathIsRootW(w "$INSTDIR") i .r0'
     StrCmp $0 0 0 destinationRejected
-    System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR") i .r0'
-    StrCmp $0 -1 destinationAccepted
-    IntOp $0 $0 & 0x400
-    StrCmp $0 0 0 destinationRejected
-    ReadRegStr $0 HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
-    StrCmp $INSTDIR $0 destinationAccepted
+    StrCpy $maimiDirectoryMessage "安装路径过长，请使用不超过 180 个字符的路径。已安装的用户请联系公司 IT。"
+    StrLen $0 "$INSTDIR"
+    IntCmp $0 180 0 0 destinationRejected
+
+    ReadRegStr $1 HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
+    StrCpy $maimiDirectoryMessage "已安装麦米。升级或修复请保留原位置。若需迁移，请先备份并卸载旧版本。"
+    StrCmp $1 "" +2
+    StrCmp $1 $INSTDIR 0 destinationRejected
+    StrCpy $maimiDirectoryMessage "此位置无法访问，或为链接。请选择当前账号可写的本机专用文件夹。"
+    System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR") i .r0 ?e'
+    Pop $3
+    ${If} $0 == -1
+      StrCmp $3 2 newDestination
+      StrCmp $3 3 newDestination destinationRejected
+    ${EndIf}
+    IntOp $0 $0 & 0x410
+    StrCmp $0 16 0 destinationRejected
     System::Call 'shlwapi::PathIsDirectoryEmptyW(w "$INSTDIR") i .r0'
-    StrCmp $0 0 destinationRejected
+    StrCmp $0 0 0 newDestination
+    StrCpy $maimiDirectoryMessage "此文件夹非空，且未登记为麦米目录。请另选专用空文件夹，原文件会保留。"
+    StrCmp $1 "" destinationRejected
+    ; Repair one missing component only in the registered location. Files
+    ; and directories must have the expected kind and cannot be links.
+    StrCpy $maimiDirectoryMessage "无法确认原目录中的麦米组件，文件已保留。请联系公司 IT 检查目录权限或链接。"
+    StrCpy $1 0
+    !insertmacro MaimiCoreDirectory "resources"
+    !insertmacro MaimiCoreDirectory "resources\app"
+    !insertmacro MaimiCoreDirectory "resources\app\lib"
+    !insertmacro MaimiCoreDirectory "resources\app\dsh"
+    !insertmacro MaimiCoreFile "Maimi.exe"
+    !insertmacro MaimiCoreFile "Uninstall Maimi.exe"
+    !insertmacro MaimiCoreFile "resources\app\package.json"
+    !insertmacro MaimiCoreFile "resources\app\lib\main.js"
+    !insertmacro MaimiCoreFile "resources\app\dsh\desktop-runtime.json"
+    StrCpy $maimiDirectoryMessage "此目录缺少多项麦米组件，无法确认安装归属。已保留原文件，请联系公司 IT。"
+    IntCmp $1 1 repairDestination 0 destinationRejected
+    StrCpy $maimiDirectoryMessage "将在原位置更新麦米。如需更换目录，请先备份并卸载旧版本。"
+    Goto destinationAccepted
+    repairDestination:
+      StrCpy $maimiDirectoryMessage "将修复原位置缺少的 $2 并更新麦米。请保留当前目录。"
+      Goto destinationAccepted
+    newDestination:
+      StrCpy $maimiDirectoryMessage "首次安装可以选择新文件夹或空文件夹。升级或修复请保留原位置。"
     destinationAccepted:
+      ClearErrors
+      Goto destinationReturn
+    destinationRejected:
+      SetErrors
+    destinationReturn:
+      Pop $3
+      Pop $2
+      Pop $1
       Pop $0
+  FunctionEnd
+
+  ; Verify both the directory name and its independent GUID marker. Support
+  ; the older full-GUID name as well as the short name used for long paths.
+  ; In: $1=root, $2=expected prefix. Out: $5=GUID, errors on mismatch.
+  Function MaimiValidateStage
+    StrLen $3 $2
+    StrCpy $4 $1 $3
+    StrCmp $4 $2 0 invalid
+    StrCpy $4 $1 "" $3
+    StrLen $3 $4
+    StrCmp $3 28 +2
+    StrCmp $3 38 0 invalid
+    System::Call 'kernel32::GetFileAttributesW(w r1) i .r3'
+    IntOp $3 $3 & 0x410
+    StrCmp $3 16 0 invalid
+    System::Call 'kernel32::GetFileAttributesW(w "$1\.maimi-stage.ini") i .r3'
+    IntOp $3 $3 & 0x410
+    StrCmp $3 0 0 invalid
+    ReadINIStr $4 "$1\.maimi-stage.ini" "Maimi" "Stage"
+    StrLen $3 $4
+    StrCmp $3 38 0 invalid
+    System::Call 'ole32::CLSIDFromString(w r4, g .r5) i .r3'
+    StrCmp $3 0 0 invalid
+    StrCmp $4 $5 0 invalid
+    StrCmp $1 "$2$5" valid
+    StrCpy $4 $5 28 1
+    StrCmp $1 "$2$4" 0 invalid
+    valid:
       ClearErrors
       Return
-    destinationRejected:
-      Pop $0
+    invalid:
       SetErrors
+  FunctionEnd
+
+  ; A stage is journalled before extraction. Until the registry commit,
+  ; prefer the previous snapshot. Never rename an unmarked live directory
+  ; or replace an entry created by a different process.
+  Function MaimiRecoverPending
+    ReadRegStr $0 HKCU "${INSTALL_REGISTRY_KEY}" MaimiPendingLocation
+    StrCmp $0 "" done
+    ReadRegStr $1 HKCU "${INSTALL_REGISTRY_KEY}" MaimiPendingRoot
+    StrCmp $1 "" blocked
+    ReadRegStr $3 HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
+    StrCmp $3 "" +2
+    StrCmp $3 $0 0 blocked
+    StrCpy $3 $0 2 1
+    StrCmp $3 ":\" 0 blocked
+    System::Call 'shlwapi::PathIsRootW(w r0) i .r3'
+    StrCmp $3 0 0 blocked
+    StrCpy $2 "$0.maimi-"
+    Call MaimiValidateStage
+    IfErrors blocked
+    ReadRegStr $3 HKCU "${INSTALL_REGISTRY_KEY}" MaimiCommittedRoot
+    StrCmp $3 $1 committed
+    System::Call 'kernel32::GetFileAttributesW(w "$1\previous") i .r3 ?e'
+    Pop $4
+    StrCmp $3 -1 0 havePrevious
+    StrCmp $4 2 interrupted blocked
+    havePrevious:
+      IntOp $3 $3 & 0x410
+      StrCmp $3 16 0 blocked
+      System::Call 'kernel32::GetFileAttributesW(w r0) i .r3 ?e'
+      Pop $4
+      StrCmp $3 -1 0 inspectLive
+      StrCmp $4 2 restore blocked
+    inspectLive:
+      IntOp $3 $3 & 0x410
+      StrCmp $3 16 0 blocked
+      System::Call 'kernel32::GetFileAttributesW(w "$0\.maimi-swap.ini") i .r3'
+      IntOp $3 $3 & 0x410
+      StrCmp $3 0 0 blocked
+      ReadINIStr $3 "$0\.maimi-swap.ini" "Maimi" "Stage"
+      StrCmp $3 $5 0 blocked
+      System::Call 'kernel32::MoveFileExW(w r0, w "$1\new", i 8) i .r3'
+      StrCmp $3 1 0 blocked
+    restore:
+      System::Call 'kernel32::MoveFileExW(w "$1\previous", w r0, i 8) i .r3'
+      StrCmp $3 1 0 blocked
+    interrupted:
+      ClearErrors
+      WriteRegStr HKCU "${INSTALL_REGISTRY_KEY}" MaimiInterruptedStage "$1"
+      IfErrors blocked
+      Call MaimiClearJournal
+      Goto done
+    committed:
+      ; Registration already finished. Preserve the previous snapshot if
+      ; cleanup was interrupted, without undoing the new registration.
+      System::Call 'kernel32::GetFileAttributesW(w r0) i .r3'
+      IntOp $3 $3 & 0x410
+      StrCmp $3 16 0 blocked
+      System::Call 'kernel32::GetFileAttributesW(w "$0\.maimi-swap.ini") i .r3 ?e'
+      Pop $4
+      StrCmp $3 -1 0 checkMarker
+      StrCmp $4 2 keepPrevious blocked
+    checkMarker:
+      IntOp $3 $3 & 0x410
+      StrCmp $3 0 0 blocked
+      ReadINIStr $3 "$0\.maimi-swap.ini" "Maimi" "Stage"
+      StrCmp $3 $5 0 blocked
+      ClearErrors
+      Delete "$0\.maimi-swap.ini"
+      IfErrors blocked
+    keepPrevious:
+      System::Call 'kernel32::GetFileAttributesW(w "$1\previous") i .r3 ?e'
+      Pop $4
+      StrCmp $3 -1 0 savePrevious
+      StrCmp $4 2 clearCommitted blocked
+    savePrevious:
+      IntOp $3 $3 & 0x410
+      StrCmp $3 16 0 blocked
+      ClearErrors
+      WriteRegStr HKCU "${INSTALL_REGISTRY_KEY}" MaimiPreservedFiles "$1\previous"
+      IfErrors blocked
+    clearCommitted:
+      Call MaimiClearJournal
+      Delete "$1\.maimi-stage.ini"
+      RMDir "$1"
+      Goto done
+    blocked:
+      StrCpy $maimiIssue "上次安装中断，无法安全恢复。原文件已保留，请关闭占用程序后重试或联系公司 IT。$\r$\n$1"
+      Call MaimiNotifyFailure
+    done:
+      ClearErrors
   FunctionEnd
 
   Function .onVerifyInstDir
     Call MaimiValidateDestination
-    IfErrors 0 +2
+    IfErrors badDirectory
+    Call MaimiDirectoryFeedback
+    Return
+    badDirectory:
+      Call MaimiDirectoryFeedback
       Abort
   FunctionEnd
+
+  ; Check the actual destination as the installing user before replacing
+  ; an existing copy. Never truncate an existing file or change permissions.
+  Function MaimiCheckWritable
+    Push $0
+    Push $1
+    Push $2
+    ClearErrors
+    CreateDirectory "$INSTDIR"
+    Call MaimiValidateDestination
+    IfErrors maimiRejected
+    System::Call 'kernel32::GetTempFileNameW(w "$INSTDIR", w "mmi", i 0, w .r1) i .r0 ?e'
+    Pop $2
+    StrCmp $0 0 maimiDenied
+    System::Call 'kernel32::DeleteFileW(w r1) i .r0 ?e'
+    Pop $2
+    StrCmp $0 0 maimiDenied
+    Pop $2
+    Pop $1
+    Pop $0
+    ClearErrors
+    Return
+    maimiRejected:
+      StrCpy $maimiIssue "$maimiDirectoryMessage$\r$\n$INSTDIR"
+      Call MaimiNotifyFailure
+    maimiDenied:
+      StrCpy $maimiIssue "当前账号无法在此处创建或删除临时文件（Windows 错误 $2）。请联系公司 IT 检查目录权限。$\r$\n$INSTDIR"
+      Call MaimiNotifyFailure
+  FunctionEnd
+!endif
+
+!ifndef BUILD_UNINSTALLER
+  ; Let the client exit gracefully. Do not stop processes based on a path
+  ; prefix or a shared executable name. This probe writes no data.
+  !macro customCheckAppRunning
+    Call MaimiValidateDestination
+    IfErrors 0 +3
+      StrCpy $maimiIssue "$maimiDirectoryMessage$\r$\n$INSTDIR"
+      Call MaimiNotifyFailure
+    Call MaimiCheckWritable
+    StrCpy $R0 0
+    MaimiWaitForExit:
+      IfFileExists "$INSTDIR\Maimi.exe" 0 MaimiExitReady
+      System::Call 'kernel32::CreateFileW(w "$INSTDIR\Maimi.exe", i 0x40000000, i 0, p 0, i 3, i 0x80, p 0) p .R1 ?e'
+      Pop $R2
+      StrCmp $R1 -1 0 MaimiReleaseProbe
+      IntOp $R0 $R0 + 1
+      ${If} $R0 < 20
+        Sleep 500
+        Goto MaimiWaitForExit
+      ${EndIf}
+      StrCpy $maimiIssue "麦米仍在使用中或无法写入（Windows 错误 $R2）。请保存工作，完全退出麦米后重试。"
+      IfSilent MaimiWaitFailed
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$maimiIssue" IDRETRY MaimiWaitForExit
+      SetErrorLevel 2
+      Quit
+    MaimiWaitFailed:
+      Call MaimiNotifyFailure
+    MaimiReleaseProbe:
+      System::Call 'kernel32::CloseHandle(p R1)'
+    MaimiExitReady:
+    ClearErrors
+  !macroend
 !endif
 
 !macro customInit
@@ -65,6 +329,9 @@ BrandingText "麦米办公助手"
 !macroend
 
 !macro customInstall
+  ; Both the finish page and the updater use ExecShellAsUser. Launch the
+  ; verified executable even when a Start Menu link exists but cannot open.
+  StrCpy $launchLink "$appExe"
   ${If} $RestartStatusJob != ""
   ${AndIf} $RestartStatusJob != 0
     System::Call 'kernel32::CloseHandle(p $RestartStatusJob)'

@@ -30,7 +30,7 @@ import {
 import { resolveDesktopPaths } from './paths.ts'
 import { DesktopProjectManager } from './project-manager.ts'
 import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError } from './host-process.ts'
-import { CompanyNativeDesktopHost, COMPANY_CANDIDATE } from './company-shell-host.ts'
+import { CompanyNativeDesktopHost, COMPANY_CANDIDATE, type CompanyCatalogProblem, type CompanyCatalogAction } from './company-shell-host.ts'
 import { CompanySignOutController } from './company-signout.ts'
 import { DesktopPlatformView, PLATFORM_IPC, platformBounds } from './platform-view.ts'
 import { installDesktopFileDrag } from './file-drag.ts'
@@ -58,6 +58,7 @@ import { DesktopUpdateJournal } from './update-journal.ts'
 import { DesktopUpdatePreparationError } from './update-error.ts'
 import { DesktopUpdateSchedule, resolveDesktopUpdateScheduleConfig } from './update-schedule.ts'
 import { desktopUpdateErrorSummary, presentDesktopUpdate } from './update-presentation.ts'
+import { installWarning } from './updates/per-user-install.ts'
 import { desktopErrorState } from './startup-error.ts'
 import { readDesktopLoginShellEnvironment, resolveDesktopLoginShellConfig } from './login-shell-environment.ts'
 import { DesktopMandatoryUpdatePolicy, resolveDesktopPolicyConfig, type DesktopPolicyState } from './mandatory-update-policy.ts'
@@ -207,6 +208,7 @@ function persistCrashReport(error: unknown, source: CrashReportSource): Promise<
 }
 
 interface DesktopOutcomes {
+  pendingTarget(): string | undefined
   fatal(source: CrashReportSource, error: unknown): void
   updateError(state: DesktopUpdateState): void
   armInstall(version: string): void
@@ -586,12 +588,49 @@ async function main(): Promise<void> {
   const platformView = new DesktopPlatformView(join(app.getAppPath(), 'lib', 'preload-platform-account.cjs'),
     () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US', process.platform === 'win32' ? 'win32' : 'darwin',
     owner => isMandatory() || updateOverlays.input(owner).blocked)
+  type Preparation = 'models' | 'workspace' | 'switching'
+  let companyPreparation: Preparation | undefined
+  let workspaceStage: string | undefined
+  let catalogAttempt = 0
+  let catalogPrompt: { id: number; problem: CompanyCatalogProblem; answer: (action: CompanyCatalogAction) => void } | undefined
+  const showCompanyPreparation = (stage: Preparation, detail?: string) => {
+    companyPreparation = stage
+    workspaceStage = detail
+    companyLoginCode = undefined
+    const current = mainWindow
+    if (current && !current.isDestroyed() && !current.webContents.isDestroyed()) {
+      current.webContents.send('maimi:entry-changed')
+    }
+  }
   let companyLoginCode: string | undefined
   let answerCompanyLogin: ((approved: boolean) => void) | undefined
+  function requestCatalogAction(problem: CompanyCatalogProblem, expiresAt: number, signal: AbortSignal): Promise<CompanyCatalogAction> {
+    const window = mainWindow
+    if (signal.aborted || quitting || shuttingDown || !window || window.isDestroyed() || catalogPrompt) return Promise.resolve('cancelled')
+    const id = ++catalogAttempt
+    return new Promise((resolve) => {
+      const answer = (action: CompanyCatalogAction) => {
+        if (catalogPrompt?.id !== id) return
+        catalogPrompt = undefined
+        clearTimeout(timer)
+        signal.removeEventListener('abort', cancel)
+        window.off('closed', cancel)
+        resolve(action)
+        if (action === 'switch-account') showCompanyPreparation('switching')
+      }
+      const cancel = () => answer('cancelled')
+      const timer = setTimeout(() => answer('expired'), Math.min(2_147_483_647, Math.max(0, expiresAt - Date.now())))
+      catalogPrompt = { id, problem, answer }
+      signal.addEventListener('abort', cancel, { once: true })
+      window.once('closed', cancel)
+      showCompanyPreparation('models')
+    })
+  }
   function confirmCompanyBrowser(code: string, signal: AbortSignal): Promise<boolean> {
     signal.throwIfAborted()
     const window = mainWindow
     if (!window || window.isDestroyed() || answerCompanyLogin) return Promise.resolve(false)
+    companyPreparation = undefined
     companyLoginCode = code
     return new Promise((resolve, reject) => {
       const clear = () => {
@@ -620,8 +659,20 @@ async function main(): Promise<void> {
   const backend = new DesktopBackendController((onFailure) => {
     if (COMPANY_CANDIDATE) {
       companyRecoveryProfile = undefined
-      const host = new CompanyNativeDesktopHost(resources.dsh, onFailure, confirmCompanyBrowser, primaryRuntime, resources,
-        profile => { companyRecoveryProfile = profile })
+      const host: CompanyNativeDesktopHost = new CompanyNativeDesktopHost(resources.dsh, onFailure, confirmCompanyBrowser, primaryRuntime, resources,
+        profile => {
+          // This callback only runs after sign-in and model discovery have succeeded.
+          if (companyActiveHost !== host) return
+          companyRecoveryProfile = profile
+          showCompanyPreparation('workspace')
+        },
+        () => {
+          if (companyActiveHost === host) showCompanyPreparation('models')
+        }, requestCatalogAction, stage => {
+          if (companyActiveHost === host && companyPreparation === 'workspace' && stage.startsWith('workspace-')) {
+            showCompanyPreparation('workspace', stage)
+          }
+        })
       companyActiveHost = host
       return {
         start: async () => {
@@ -730,7 +781,7 @@ async function main(): Promise<void> {
     let shown = updateErrors.get(state)
     if (shown === undefined) {
       shown = ordinaryMessageBox({ type: 'error', title: locale.messages.updateFailedTitle,
-        message: desktopUpdateErrorSummary(state, locale.messages),
+        message: (state.failedOperation === 'install' && installWarning(state.message)) || desktopUpdateErrorSummary(state, locale.messages),
         technicalDetails: state.technicalDetails ?? state.message ?? '' }).then(() => {})
       updateErrors.set(state, shown)
     }
@@ -797,6 +848,7 @@ async function main(): Promise<void> {
   const reconcileBackend = (): Promise<void> => {
     startup ??= (async () => {
       if (COMPANY_CANDIDATE) {
+        companyPreparation = undefined
         await navigateMain('dsh-app://shell/company-login.html?state=waiting')
         const loginWindow = mainWindow
         loginWindow?.show()
@@ -819,7 +871,7 @@ async function main(): Promise<void> {
       updateJournal?.action('workspace-failed')
       if (COMPANY_CANDIDATE && error instanceof Error && error.name === 'CompanySignInError') {
         if (!quitting && !shuttingDown) {
-          const phase = ['cancelled','expired'].includes(error.message) ? error.message : 'unavailable'
+          const phase = ['cancelled','expired','workspace-timeout'].includes(error.message) ? error.message : 'unavailable'
           await navigateMain('dsh-app://shell/company-login.html?state=' + phase)
           mainWindow?.show()
         }
@@ -827,7 +879,7 @@ async function main(): Promise<void> {
       }
       reportFatal(error, 'main')
       throw error
-    }).finally(() => { companyLoginCode = undefined; startup = undefined })
+    }).finally(() => { companyPreparation = undefined; companyLoginCode = undefined; startup = undefined })
     return startup
   }
 
@@ -843,6 +895,8 @@ async function main(): Promise<void> {
     publishUpdate,
     async () => {
       await commandManager.idle()
+      // A user waiting at the model prompt can still install an update.
+      catalogPrompt?.answer('cancelled')
       await workspaceRecovery
       await startup?.catch(() => undefined)
       const host = backend.host
@@ -1054,7 +1108,13 @@ async function main(): Promise<void> {
     if (!COMPANY_CANDIDATE || event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) throw Error('ENTRY_FRAME_REQUIRED')
     const owned = new URL(event.senderFrame.url)
     if (owned.protocol !== 'dsh-app:' || owned.host !== 'shell' || owned.pathname !== '/company-login.html') throw Error('ENTRY_ORIGIN_REQUIRED')
-    if (action === 'state') return { code: companyLoginCode, needsConfirmation: answerCompanyLogin !== undefined }
+    if (action === 'state') return { code: companyLoginCode, needsConfirmation: answerCompanyLogin !== undefined, preparation: companyPreparation,
+      workspaceStage, catalog: catalogPrompt && { id: catalogPrompt.id, problem: catalogPrompt.problem } }
+    if (action === 'retry-models' || action === 'switch-account') {
+      if (!catalogPrompt || catalogPrompt.id !== displayedCode) throw Error('ENTRY_CATALOG_PROMPT_EXPIRED')
+      catalogPrompt.answer(action)
+      return
+    }
     if (action === 'authorize' || action === 'cancel') {
       if (!answerCompanyLogin || displayedCode !== companyLoginCode) throw Error('ENTRY_CONFIRMATION_EXPIRED')
       answerCompanyLogin(action === 'authorize')
@@ -1201,7 +1261,8 @@ async function main(): Promise<void> {
       try {
         let state = updates.state
         const revision = updates.revision
-        if (manual || state.phase === 'idle' || (state.phase === 'error' && state.failedOperation === 'check')) {
+        if (manual || state.phase === 'idle' || (state.phase === 'error' &&
+          (state.failedOperation === 'check' || (state.failedOperation === 'install' && state.version === undefined)))) {
           controller = new AbortController()
           ordinaryDialogs.add(controller)
           const parent = currentDialogWindow()
@@ -1811,6 +1872,14 @@ async function main(): Promise<void> {
   // Window lifecycle callbacks run while backend startup is pending.
   if (isQuitting()) return
   const window = currentMainWindow()
+  const pendingTarget = desktopOutcomes?.pendingTarget()
+  if (pendingTarget && !isQuitting()) {
+    const options = { type: 'warning' as const, title: '麦米更新提醒', message: '上次更新尚未确认完成',
+      detail: '上次准备更新到 ' + pendingTarget + '，本次启动的仍是 ' + app.getVersion() +
+        '。如果安装程序正在运行，请等待安装结束。否则请重新检查更新，仍未成功请联系公司 IT。请保留原安装目录。' }
+    void (window && !window.isDestroyed() ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options))
+      .catch(() => {})
+  }
   if (window !== undefined && development && process.env.DSH_DESKTOP_OPEN_DEVTOOLS !== '0') {
     window.webContents.openDevTools({ mode: 'detach' })
   }

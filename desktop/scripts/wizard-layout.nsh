@@ -25,7 +25,13 @@
   !ifndef BUILD_UNINSTALLER
     Caption "麦格米特 MEGMEET · 麦米办公助手安装"
     SetFont /LANG=2052 "Microsoft YaHei UI" 9
+    Function MaimiDirectoryFeedback
+      StrCmp $mui.DirectoryPage.Text "" +2
+        SendMessage $mui.DirectoryPage.Text ${WM_SETTEXT} 0 "STR:$maimiDirectoryMessage"
+    FunctionEnd
     Function MaimiDirectoryShow
+      Call MaimiValidateDestination
+      Call MaimiDirectoryFeedback
       !insertmacro WizardMeasure $mui.DirectoryPage
       !insertmacro WizardPlace $mui.DirectoryPage.Text 0 3 100 20
       !insertmacro WizardPlace $mui.DirectoryPage.DirectoryBox 0 27 100 34

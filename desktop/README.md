@@ -1,6 +1,8 @@
 # 麦米 Windows 客户端
 
-当前构建目标为麦米 0.15.27 和 DSH 0.3.0-rc.3。Electron 窗口负责企业 IAM 登录。聊天、模型桥、技能发现、本地文件与 WPS 读取在员工电脑上运行。公司管理员可以通过员工授权分发和撤销额外技能。原生扩展按本机受信摘要验证。
+当前构建目标为麦米 0.15.32 候选版 和 DSH 0.3.0-rc.4。Electron 窗口负责企业 IAM 登录。聊天、模型桥、技能发现、本地文件与 WPS 读取在员工电脑上运行。公司管理员可以通过员工授权分发和撤销额外技能。原生扩展按本机受信摘要验证。
+
+完成公司登录后，窗口会清除验证码，依次显示「正在获取可用模型」和「正在启动工作区」。此时无需再次确认。等待期间的进度条表示当前仍在处理。首次启动或电脑繁忙时，工作区准备可能需要几分钟。
 
 从桌面应用菜单打开「环境自检」，可查看公司网关、当前登录、模型目录、本机工作区写入权限和 WPS 读取技能的状态。点击「复制诊断摘要」可以把结果提供给管理员。
 
@@ -14,23 +16,25 @@ Windows 构建会从锁定的随包插件中提取各语言的展示文字，写
 
 构建前将公司提供的 `wordmark.svg` 放到 `desktop/shell/renderer/megmeet-wordmark.svg`，并与[品牌素材清单](../server/worker/dsh/plugins/company-ui/client-assets.json)中的字节数和 SHA-256 核对。公开仓库只记录该字标的校验信息。
 
-官方 Windows 安装器与 GitHub 标签的提交标识分别记录在 [Windows 构建输入](deps/current-windows.json)。构建同时核对企业基线 0.15.26，以保留安装向导素材和已修补组件。Electron 为 44.11.5，Node 为 24.22.3，pnpm 为 11.28.5。宿主协议为 5。官方 Windows 二进制自报构建提交为 `4dc8703c`，同版本 Git 标签指向 `181d6850`。两者独立锁定。源码中的 `runtime/package.json`、`host-package/package.json` 和原有锁文件保留供早期构建追溯。当前 Windows 版本从签名安装器读取运行时与宿主清单，并校验各自的 SHA-256。
+官方 Windows 安装器与 GitHub 标签的提交标识分别记录在 [Windows 构建输入](deps/current-windows.json)。构建同时核对企业基线 0.15.27，以保留安装向导素材和已修补组件。Electron 为 44.11.5，Node 为 24.22.3，pnpm 为 11.28.5。宿主协议为 5。官方 Windows 二进制自报构建提交为 `63fc956a`，同版本 Git 标签指向 `22a53e17`。两者独立锁定。源码中的 `runtime/package.json`、`host-package/package.json` 和原有锁文件保留供早期构建追溯。当前 Windows 版本从签名安装器读取运行时与宿主清单，并校验各自的 SHA-256。
 
 本机界面使用上游 Desktop 的私有连接，企业 IAM 凭据只留在主进程。每次启动时，主进程通过私有进程通信传递本次所需的本机认证信息。企业更新仍由内部网关提供。升级会移除旧版预装且已被上游取消的目录选择组件和独立 Computer Use 组件，保留个人显式声明的依赖、技能、模型配置和本机会话。
 
-麦米沿用 DSH RC.3 默认开启自动电脑操作（Computer Use）。员工已明确关闭时继续保持关闭，也可随时在设置中调整。应用访问授权、系统输入保护、投屏预览与虚拟指针均沿用上游实现。
+麦米沿用 DSH RC.4 默认开启自动电脑操作（Computer Use）。员工已明确关闭时继续保持关闭，也可随时在设置中调整。应用访问授权、系统输入保护、投屏预览与虚拟指针均沿用上游实现。
 
 ## 构建
 
 1. 运行 `python scripts/configure-site.py <新的源码路径> --gateway <网关 HTTPS 源站> --web <网页 HTTPS 源站>`。后续命令在配置后的源码目录执行。使用独立的 Windows x64 构建目录，保持实际网关及企业分发配置位于站点环境。
 2. 用 `scripts/package.json` 中锁定的版本准备打包工具。设置 `MAIMI_BUILD_TOOLS_PACKAGE` 为该目录的 package.json，`MAIMI_WORK` 为新的构建目录。
-3. 运行 `python scripts/materialize_windows.py --work <构建目录> --official-setup <上游安装器> --company-setup <0.15.26企业安装器> --mime-archive <mime-4.1.1.tgz>`。源安装器先核对摘要，再展开原生运行时、安装所需资源和保留的企业插件。
+3. 运行 `python scripts/materialize_windows.py --work <构建目录> --official-setup <上游安装器> --company-setup <0.15.27企业安装器> --mime-archive <mime-4.1.1.tgz>`。源安装器先核对摘要，再展开原生运行时、安装所需资源和保留的企业插件。
 4. 运行 `python scripts/windows-components.py <构建目录>/windows/win-unpacked <构建目录>/inputs/previous/unpacked`。该步骤保留已验证的 Pillow、MCP、浏览器依赖与增强侧栏适配。运行 `pwsh -File scripts/windows-brand-assets.ps1` 编译麦米耳机机器人图标与 MEGMEET 字标的 Windows 安装资源，再运行 `node scripts/brand.cjs` 和 `node scripts/rc2_shell.mjs` 生成企业外壳、预加载程序与原生运行清单。
 5. 核对上一步生成的安装向导图片 `assets/installer/rail.bmp`、`header.bmp`，在 `MAIMI_WORK/installer-ui` 放置编译自 `installer/window-frame.cpp` 的 x86 DLL。将锁定的 7-Zip 输入放入 `MAIMI_WORK/source-assets`，或设置 `MAIMI_SEVEN_EXTRA` 和 `MAIMI_SEVEN_SOURCE`。
 6. 运行 `node scripts/build_installer.mjs`。安装包与 blockmap 写入 `MAIMI_WORK/windows/release`。将 `MAIMI_TEST_DSH_ROOT` 指向待验收的 `resources/app/dsh`，运行 `node --test tests/*.test.mjs` 检查公司更新源、模型目录和用户配置保留。发布前应对最终安装包实际校验，使用新 Windows 用户目录检查安装路径、首次登录及插件授权。
 
-安装器允许用户选择安装目录。员工已有插件和账户配置保存在独立用户目录。桌面更新受企业网关的 `/maimi/updates/windows/` 约束，门户手动下载使用管理员发布的分享链接。安装包构建、企业代码签名、更新源切换和钉盘发布各有独立回执。
+安装器允许用户选择安装目录。员工已有插件和账户配置保存在独立用户目录。桌面更新受企业网关的 `/maimi/updates/windows/` 约束，手动下载地址以公司门户当前入口为准。安装包构建、企业代码签名、更新源切换和钉盘发布各有独立回执。
 
 安装后，可用随包的 Node 运行 `scripts/verify-native-profile.mjs`，唯一参数为安装目录下的 `resources` 目录。脚本在当前 Windows 用户的临时目录启动独立配置，检查个人模型与公司模型是否同时可见、会话是否写入 SQLite，以及原生全文检索能否命中刚写入的消息。
+
+升级时请沿用原安装位置。若旧版退出后未能启动安装器，请保留原目录并联系管理员。安装时如遇文件占用，请保存工作并正常退出客户端，再点击重试。
 
 示例源码未配置站点字标时，使用 demo-brand.svg 生成中性标识。公司交付请另行提供已核验的素材与安装程序。

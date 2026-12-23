@@ -34,6 +34,31 @@ test('only named employee connectors pass the parent bridge; switching identity 
   } finally { await bridge.close(); }
 });
 
+test('EW identity failures are local, status-bound and never echo raw provider errors',async()=>{
+  let code = 'ew_login_unverified', status = 403;
+  const bridge = await createCompanyModelBridge({gatewayOrigin:'http://127.0.0.1:9',testOnly:true,getAuthorization:()=>account,
+    fetchImpl:async()=>Response.json({detail:'private-fixture'}, {status,headers:{'X-Maimi-EW-Error':code}})});
+  const headers={authorization:'Bearer '+bridge.capability,'content-type':'application/json'};
+  const run=async(listing=false)=>{
+    const options=listing?{headers}:{headers,method:'POST',body:JSON.stringify({connector:'material-selection',action:'categories',arguments:{}})};
+    const response=await fetch(bridge.origin+'/v1/ew/'+(listing?'catalog':'invoke'),options);
+    assert.equal(response.status,status);
+    const {detail}=await response.json();
+    assert.doesNotMatch(detail,/private-fixture/);
+    return detail;
+  };
+  try {
+    assert.match(await run(),/物料访问身份/);
+    assert.doesNotMatch(await run(true),/物料访问身份/);
+    status=401;
+    assert.doesNotMatch(await run(),/物料访问身份/);
+    code='ew_login_expired';
+    assert.match(await run(),/重新登录/);
+    status=503;code='not_known';
+    assert.match(await run(),/暂不可用/);
+  } finally { await bridge.close(); }
+});
+
 test('desktop and cloud publish the same skill instructions',async()=>{
   for(const key of keys){
     const desktop=await readFile(new URL('../shell/maimi/ew-skills/'+key+'/SKILL.md',import.meta.url),'utf8');

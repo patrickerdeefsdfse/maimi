@@ -2,7 +2,8 @@
 
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { app } from 'electron'
+import { app, autoUpdater as nativeUpdates } from 'electron'
+import { checkInstallLocation, installPerUser, InvalidPendingUpdateError, invalidatePendingUpdate } from './updates/per-user-install.ts'
 import electronUpdater, { type AppUpdater, type ProgressInfo, type UpdateInfo, type UpdateCheckResult } from 'electron-updater'
 import { gt, valid } from 'semver'
 import type { DesktopUpdateState } from './ipc.ts'
@@ -30,6 +31,7 @@ export class DesktopUpdateCoordinator {
   private checkOperation: Promise<DesktopUpdateState> | undefined
   private downloadOperation: Promise<DesktopUpdateState> | undefined
   private installOperation: Promise<DesktopUpdateState> | undefined
+  private installerDigest: string | undefined
 
   private readonly onProgress = (progress: ProgressInfo): void => {
     if (this.downloadGeneration !== this.generation || this.downloadOperation === undefined || this.downloaded) return
@@ -213,16 +215,35 @@ export class DesktopUpdateCoordinator {
     this.assertLive()
     if (revision !== this.generation) return this.current
     if (this.configurationError !== undefined || this.switching > 0) throw new Error('desktop update: channel selection is not ready')
+    if (this.release.kind === 'handed-off') return this.current
     if (!this.downloaded || this.downloadOperation !== undefined || version !== this.candidate) throw new Error('desktop update: confirmed target is not ready')
     this.installOperation ??= Promise.resolve().then(async () => {
       this.setState({ phase: 'installing', version })
       try {
+        if (process.platform === 'win32' && this.updater === autoUpdater) {
+          await checkInstallLocation()
+          this.assertLive()
+        }
         if (!await this.beforeRestart()) return this.setState({ phase: 'ready', version })
         this.assertLive()
-        this.release = { kind: 'handed-off', version }
-        this.updater.quitAndInstall(true, true)
+        if (process.platform === 'win32' && this.updater === autoUpdater) {
+          await installPerUser(this.updater, version, this.installerDigest)
+          this.release = { kind: 'handed-off', version }
+          setImmediate(() => {
+            nativeUpdates.emit('before-quit-for-update')
+            app.quit()
+          })
+        } else {
+          this.release = { kind: 'handed-off', version }
+          this.updater.quitAndInstall(true, true)
+        }
         return this.current
       } catch (error) {
+        if (error instanceof InvalidPendingUpdateError) {
+          invalidatePendingUpdate(this.updater)
+          this.release = { kind: 'none' }
+          this.installerDigest = undefined
+        }
         if (this.current.phase === 'error' && this.current.failedOperation === 'install') return this.current
         return this.setState(this.failure(error, 'install'))
       }
@@ -285,6 +306,7 @@ export class DesktopUpdateCoordinator {
         this.release = { kind: 'none' }
         throw new Error('更新清单未指向已发布的麦米 Windows 安装包')
       }
+      this.installerDigest = result.updateInfo.files?.[0]?.sha512
       this.release = result.isUpdateAvailable && gt(version, this.currentVersion())
         ? { kind: 'checked', version } : { kind: 'none' }
       return this.setState(this.candidate === undefined ? { phase: 'idle' } : { phase: 'available', version })

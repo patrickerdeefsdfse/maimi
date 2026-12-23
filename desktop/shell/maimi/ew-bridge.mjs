@@ -8,6 +8,23 @@ export const EW_KEYS = new Set([
 const catalog = '/v1/ew/catalog', invoke = '/v1/ew/invoke';
 export function isEwRoute(path) { return path === catalog || path === invoke; }
 
+// Proxy error bodies can include upstream diagnostics. Send only local messages to tools.
+const failures = new Map([
+  ['ew_login_unverified',[403,'EW 未确认当前工号的物料访问身份。首次使用请先在 EW 开通，已开通请联系管理员核对物料接口。']],
+  ['ew_login_expired',[401,'无法确认当前登录身份，请重新登录麦米。']],
+  ['ew_result_changed',[409,'当前页已变化，请移除续查参数后重新查询这一页。']],
+  ['ew_result_too_large',[413,'结果过大，请缩小查询范围。']],
+  ['ew_repo_denied',[403,'该知识库当前不在允许检索的公共库范围。']],
+  ['ew_user_key_missing',[409,'请在麦米的「EW 个人密钥」中绑定这个平台的 API Key。']],
+  ['ew_user_key_invalid',[409,'当前绑定的 EW 密钥无效，请在「EW 个人密钥」中核对平台及有效期。']],
+]);
+const statusMessages = new Map([
+  [400,'查询或草稿参数有误，请核对后重试。'], [401,'请重新登录麦米。'],
+  [403,'当前账号没有执行此操作的权限。'], [404,'未找到对应资料或操作。'],
+  [409,'授权或资料状态已变化，请核对后再操作。'], [413,'内容过多，请缩小范围或分批处理。'],
+  [429,'请求过于频繁，请稍后重试。'], [504,'企业查询超时，请稍后重试。'],
+]);
+
 function reply(res, status, value) {
   res.writeHead(status, {'content-type':'application/json', 'cache-control':'no-store'});
   res.end(JSON.stringify(value));
@@ -43,13 +60,18 @@ export async function forwardEw({req,res,owner,getAuthorization,gatewayOrigin,fe
   const response = await fetchImpl(gatewayOrigin + (listing ? '/v1/connectors/catalog' : '/v1/connectors/invoke'), {
     method:req.method, redirect:'error', signal, headers:{authorization:'Bearer '+owner.token,'content-type':'application/json'}, body:payload,
   });
+  if (!response.ok) {
+    void response.body?.cancel().catch(() => {});
+    signal.throwIfAborted();
+    if (!await sameSession()) return reply(res,401,{error:'COMPANY_SESSION_CHANGED'});
+    const known = !listing && failures.get(response.headers.get('X-Maimi-EW-Error'));
+    const detail = known && known[0] === response.status ? known[1] :
+      statusMessages.get(response.status) ?? '企业查询暂不可用，请稍后重试。';
+    return reply(res,response.status,{detail});
+  }
   const value = await bounded(response.body, 2 * 1024 * 1024);
   signal.throwIfAborted();
   if (!await sameSession()) return reply(res,401,{error:'COMPANY_SESSION_CHANGED'});
-  if (!response.ok) {
-    const detail = typeof value.detail==='string' && value.detail.length<=140 ? value.detail : '企业查询暂不可用';
-    return reply(res,response.status,{detail});
-  }
   if (listing) {
     if (!Array.isArray(value.items)) return reply(res,502,{error:'COMPANY_RESPONSE_INVALID'});
     const items = value.items.filter(item => EW_KEYS.has(item.plugin_key)).map(item => {

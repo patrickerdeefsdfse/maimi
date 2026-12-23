@@ -5,6 +5,14 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 
 const run = promisify(execFile);
+const cuaLog = 'resources/app/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/dsh-cua-windows.log';
+
+export function checkInstallerInputs(work, packed) {
+  const frame = fs.statSync(path.join(work, 'installer-ui/window-frame.dll'), {throwIfNoEntry: false});
+  if (!frame?.isFile() || !frame.size) throw Error('Missing or empty installer-ui/window-frame.dll');
+  if (fs.existsSync(path.join(packed, cuaLog)))
+    throw Error('Found dsh-cua-windows.log in the package. Use a clean staging directory for packaging.');
+}
 
 // Keep the updater's installer blockmap. Small solid blocks compress related
 // files together while bounding the amount a changed file can recompress.
@@ -20,7 +28,7 @@ export function useCompactPayload(builderRequire, packed, x64) {
     if (fs.existsSync(archive)) throw Error('Windows payload already exists');
     const zip = await getPath7za();
     await run(zip, ['a','-t7z','-mx=5','-md=8m','-ms=16m','-mmt=4','-mf=BCJ',
-      '-mtc=off','-mta=off','-mtm=off','-bso0','-bsp0',archive,'.'],
+      '-mtc=off','-mta=off','-mtm=off','-bso0','-bsp0','-x!'+path.normalize(cuaLog),archive,'.'],
       {cwd: directory, windowsHide: true});
     await run(zip, ['t','-bso0','-bsp0',archive], {windowsHide:true});
     const hash = createHash('sha512');

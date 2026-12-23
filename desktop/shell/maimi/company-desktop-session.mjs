@@ -12,8 +12,9 @@ import {createWpsCheck,desktopSelfCheck} from './employee-self-check.mjs';
 import {startDesktopTelemetry} from './desktop-telemetry.mjs';
 import {activeDesktopOutcomes} from './desktop-outcomes.mjs';
 import {createDistributionSync} from './distributed-sync.mjs';
+import {readAheadWorkspace} from './workspace-read-ahead.mjs';
 import nativeDigests from './trusted-native-digests.json' with {type:'json'};
-const DESKTOP_VERSION='0.15.27';
+const DESKTOP_VERSION='0.15.32';
 const require=createRequire(import.meta.url);
 const companyAuth=require('./company-auth/auth.cjs');
 const MARKER='maimi-native-desktop-isolated-candidate-state-v1';
@@ -24,7 +25,7 @@ function stateDirectory(root){
   if(fs.lstatSync(root).isSymbolicLink()||fs.readFileSync(path.join(root,'.maimi-candidate-state'),'utf8')!==MARKER)throw Error('STATE_IS_NOT_ISOLATED_CANDIDATE');
  }else{fs.mkdirSync(root,{recursive:true});fs.writeFileSync(path.join(root,'.maimi-candidate-state'),MARKER,{flag:'wx'});}
 }
-function validModels(models){return Array.isArray(models)&&models.length>0&&models.every(x=>x&&/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(x.id));}
+function validModels(models){return Array.isArray(models)&&models.length>0&&models.every(x=>typeof x?.id==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(x.id));}
 function ownedDirectory(root,...segments){
  let result=root;
  for(const segment of segments){result=path.join(result,segment);if(fs.existsSync(result)){const s=fs.lstatSync(result);if(s.isSymbolicLink()||!s.isDirectory())throw Error('LINKED_CANDIDATE_STATE');}else fs.mkdirSync(result);}
@@ -68,7 +69,8 @@ export async function startCompanyNativeSession({auth,models,defaultModel,runtim
  // Native startup output is consumed without forwarding user paths or diagnostics.
  child.stdout.resume();child.stderr.resume();
  const ready=new Promise((resolve,reject)=>{readyResolve=resolve;readyReject=reject;});
- const startupTimeout=setTimeout(()=>readyReject(Error('NATIVE_HOST_START_TIMEOUT')),180_000);startupTimeout.unref();
+ // The existing stop path must complete before the user can retry a slow host.
+ const startupTimeout=setTimeout(()=>readyReject(entryError('workspace-timeout')),180_000);startupTimeout.unref();
  let shutdownComplete=false;
  const stopped=new Promise(resolve=>child.once('exit',resolve));
  const stop=()=>stopping??=(async()=>{
@@ -93,6 +95,9 @@ export async function startCompanyNativeSession({auth,models,defaultModel,runtim
  child.on('error',()=>readyReject(Error('NATIVE_HOST_START_FAILED')));
  child.on('exit',()=>{clearTimeout(startupTimeout);if(!shutdownComplete){readyReject(Error('NATIVE_HOST_EXITED'));if(reportedReady&&!stopping)onFailure(Error('NATIVE_HOST_EXITED'));}void stop();});
  child.on('message',message=>{
+  if(!reportedReady&&!stopping&&message?.type==='startup-progress'&&['modules','profile','plugins','services','desktop'].includes(message.stage)){
+   onStatus('workspace-'+message.stage);
+  }
   if(message?.type==='bootstrap-ready')child.send({type:'maimi-native-start',desktopSecret,home,profileRoot,runtimeRoot,primaryRuntime,packageManager,modelBase:bridge.origin+'/v1',models:models.map(companyModelDescription),modelId:models.find(x=>x.id===defaultModel)?.id ?? models[0].id,capability:bridge.capability});
   if(message?.type==='fatal')readyReject(Error('NATIVE_HOST_START_FAILED'));
   if(message?.type==='shutdown-complete')shutdownComplete=true;
@@ -131,26 +136,69 @@ export async function startCompanyNativeSession({auth,models,defaultModel,runtim
  catch(error){await stop();throw error;}
 }
 
+function entryError(reason){return Object.assign(Error(reason),{name:'CompanySignInError'});}
+
+// Keep the verified identity inside the main process while waiting for a user
+// decision. No host, workspace or model access is created from a failed list.
+async function discoverModels(deviceLogin,{openBrowser,signal,onStatus=()=>{},onAuthenticated,onCatalogProblem}){
+ let auth;
+ for(;;){
+  signal?.throwIfAborted();
+  if(!auth)auth=await deviceLogin.authenticate({openBrowser,signal,onStatus});
+  signal?.throwIfAborted();
+  if(!(auth.expiresAt>Date.now()))throw entryError('expired');
+  onAuthenticated?.();
+  let problem='unavailable';
+  try{
+   const {value}=await companyAuth.jsonRequest('/v1/personal-model/models',{token:auth.token,signal});
+   signal?.throwIfAborted();
+   if(!(auth.expiresAt>Date.now()))throw entryError('expired');
+   if(validModels(value?.data)){
+    return {auth,models:value.data.map(companyModelDescription),defaultModel:value.default_model};
+   }
+   if(Array.isArray(value?.data)&&!value.data.length)problem='empty';
+  }catch(error){
+   signal?.throwIfAborted();
+   if(error?.status===401||!(auth.expiresAt>Date.now()))throw entryError('expired');
+   if(error?.status===403)problem='denied';
+  }
+  if(!onCatalogProblem)throw entryError('models-'+problem);
+  const action=await onCatalogProblem(problem,auth.expiresAt);
+  signal?.throwIfAborted();
+  if(action==='expired')throw entryError('expired');
+  if(action==='switch-account'){
+   // Persist the no-resume decision and queue revocation before a fresh login.
+   // A storage failure must stop the switch rather than resume the old user.
+   await deviceLogin.signOut(auth);
+   auth=undefined;
+  }else if(action!=='retry-models')throw entryError('cancelled');
+ }
+}
+
 /** Reuse the existing PKCE/verification-code IAM flow unchanged. Synthetic tests
  * inject neither a production URL override nor company credentials into native. */
 export async function signInAndStartCompanyNativeSession(options){
- const {openBrowser,signal,onStatus=()=>{}}=options;
+ const {openBrowser,signal}=options;
  if(typeof openBrowser!=='function')throw Error('SYSTEM_BROWSER_CALLBACK_REQUIRED');
  signal?.throwIfAborted();stateDirectory(options.stateRoot);
  const deviceLogin=createCompanyDeviceLogin({directory:ownedDirectory(options.stateRoot,'device-auth'),safeStorage:options.safeStorage,api:companyAuth});
  let session;
  const expiry=companyAuth.createSessionExpiry({onExpire:()=>{options.onFailure?.(Error('COMPANY_SESSION_EXPIRED'));},renew:companyAuth.renewSession});
+ const readAhead=new AbortController();
+ if(process.platform==='win32')void readAheadWorkspace(options.runtimeRoot,
+  signal?AbortSignal.any([signal,readAhead.signal]):readAhead.signal);
  try{
-  let auth,value;
+  let discovery;
   try {
-    auth=await deviceLogin.authenticate({openBrowser,signal,onStatus});
-    ({value}=await companyAuth.jsonRequest('/v1/personal-model/models',{token:auth.token,signal}));
+    discovery=await discoverModels(deviceLogin,options);
   } catch (error) {
-    const failure = new Error(error?.message==='COMPANY_LOGIN_CANCELLED'?'cancelled':'unavailable',{cause:error});
-    failure.name='CompanySignInError'; throw failure;
+    if(error?.name==='CompanySignInError')throw error;
+    throw entryError(error?.message==='COMPANY_LOGIN_CANCELLED'||signal?.aborted?'cancelled':
+     error?.message==='COMPANY_LOGIN_EXPIRED'?'expired':'unavailable');
   }
-  const models=value?.data?.map(companyModelDescription);
-  session=await startCompanyNativeSession({...options,auth,models,defaultModel:value?.default_model,gatewayOrigin:companyAuth.GATEWAY,testOnly:false});
+  const {auth}=discovery;
+  if(!(auth.expiresAt>Date.now()))throw entryError('expired');
+  session=await startCompanyNativeSession({...options,...discovery,gatewayOrigin:companyAuth.GATEWAY,testOnly:false});
   expiry.arm(auth);const stop=session.stop;
   session.stop=async()=>{expiry.clear();await deviceLogin.stop();return stop();};
   session.blockResume=async()=>{deviceLogin.blockResume();};
@@ -158,4 +206,5 @@ export async function signInAndStartCompanyNativeSession(options){
   session.deviceStatus=()=>deviceLogin.status();
   return session;
  }catch(error){expiry.clear();await deviceLogin.stop();await session?.stop();throw error;}
+ finally{readAhead.abort();}
 }

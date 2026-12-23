@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 /** Company policy is host configuration, never a browser preference. */
 export const CONTEXT_ROUTES = Object.freeze(['detail','fleet','skills','backfill','attachment','balance'].map(x=>'/api/dsh-context/'+x));
-export const VERSIONS = Object.freeze({dsh:'0.3.0-rc.3',sidebar:'0.28.2',genui:'0.15.0',background:'0.4.3',browser:'0.4.1',im:'5.10.0'});
+export const VERSIONS = Object.freeze({dsh:'0.3.0-rc.4',sidebar:'0.28.2',genui:'0.15.0',background:'0.4.3',browser:'0.4.1',im:'5.10.0'});
 export const PLUGIN_MANAGER_BLOCKED_METHODS=Object.freeze(['setVersionExemption','setPluginEnabled','setBundleEnabled','installBundle','cancelInstall','removeBundle','inspect']);
 export function installPluginManagerFence(ctx) {
  ctx.inject(['pluginManager'],scope=>{
@@ -98,7 +98,7 @@ export function sidebarRouteAllowed(url, config={}) {
  return true;
 }
 export function sidebarFacade(ctx,config) {
- // RC.3 authorizes before dispatch. Bind that exact request to its live peer
+ // RC.4 authorizes before dispatch. Bind that exact request to its live peer
  // only while handling it. Old sidebar code consults this synchronous fence.
  const admitted=new WeakMap();
  const connection=new Proxy(ctx.connection,{get(target,key){

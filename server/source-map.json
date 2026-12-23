@@ -19,7 +19,7 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "d967189bd56addf7c2ddc0e5a3bcb23184011e019306e4cc70763e87a81b8da6"
+      "sha256": "659c6fd2200c80f92e1599273083dcfd0fdc6a5d8339e6db10e5ee3797a24f16"
     },
     {
       "path": "CONTRIBUTING.md",
@@ -471,7 +471,7 @@
     },
     {
       "path": "desktop/README.md",
-      "sha256": "3aa56791cf89e9229c04983c993635f6ea1fd24d087b4a749adf21e9d30a0060"
+      "sha256": "ab1cd57575a912a635fd21d78a206fb41568da2939a69192f2a6236e62db60aa"
     },
     {
       "path": "desktop/assets/Montserrat-OFL.txt",
@@ -483,7 +483,7 @@
     },
     {
       "path": "desktop/deps/current-windows.json",
-      "sha256": "a65690c9479112e8ca485333d7a5c34e834fe53d59234e14b60abd9d168a6e06"
+      "sha256": "8fe22702db3957059a9dcaf2666315ba4c9831931927bbe6afd9447fae202720"
     },
     {
       "path": "desktop/deps/pins.json",
@@ -623,7 +623,7 @@
     },
     {
       "path": "desktop/runtime/plugins/managed/runtime/browser/package.json",
-      "sha256": "24cf8c06b8f562b02295b0bd48e3e9c656bf03906d8c3faf908281a638ef6fae"
+      "sha256": "00e085818ed226d123ddae1a2b53ca771e35cbab76d0e9395076e5f7df8116ca"
     },
     {
       "path": "desktop/runtime/plugins/managed/runtime/browser/upstream.mjs",
@@ -655,7 +655,7 @@
     },
     {
       "path": "desktop/runtime/plugins/managed/runtime/context/package.json",
-      "sha256": "633eafb685345028040993519d9f75524023b67516beab0ac5d659f9f3d60092"
+      "sha256": "d93d400b992780470c5bd0b4fc29c557a9db709b808bab730b6ced22fd711149"
     },
     {
       "path": "desktop/runtime/plugins/managed/runtime/context/upstream.mjs",
@@ -695,7 +695,7 @@
     },
     {
       "path": "desktop/runtime/plugins/managed/runtime/genui/package.json",
-      "sha256": "9862a181c15336b338f27071aa22cf3a4ea0d462646a7680bf8717f68fdd873f"
+      "sha256": "a0b8eb38b373a511b5b3c11c478d578407f36d1002aff846449a680519e40673"
     },
     {
       "path": "desktop/runtime/plugins/managed/runtime/genui/upstream.mjs",
@@ -707,11 +707,11 @@
     },
     {
       "path": "desktop/runtime/plugins/managed/runtime/package.json",
-      "sha256": "c494f54247147c0dd2d520653abee172a42b17ce1c4b7040685f1d949b79f10a"
+      "sha256": "b68d8363466c950b59b61d52b2cefa4d96a7e4d6fa38c365314e6d8c92691b85"
     },
     {
       "path": "desktop/runtime/plugins/managed/runtime/policy.mjs",
-      "sha256": "7f16c7e72389f755f5abede3fe678c203a0b87ccdae46ba2f7f2b1970d9d1b93"
+      "sha256": "1961e13c93bcbd22b8c80805db3325ed53d338c8596c1931a6675fb66a1c0e69"
     },
     {
       "path": "desktop/runtime/plugins/managed/runtime/sidebar/LICENSE",
@@ -735,7 +735,7 @@
     },
     {
       "path": "desktop/runtime/plugins/managed/runtime/sidebar/package.json",
-      "sha256": "9e592f591afb620ab76a62b1f524afe547434730d2bf888b1f76f95212422f14"
+      "sha256": "491042fceeb65e103111b7f74c51d3f7f6fb74102ff2479a48b7f0b6140c5cbd"
     },
     {
       "path": "desktop/runtime/plugins/managed/runtime/sidebar/upstream.mjs",
@@ -767,7 +767,7 @@
     },
     {
       "path": "desktop/scripts/build_installer.mjs",
-      "sha256": "ce4371f006fc21547fb0821a59bce93f538dbe03d7156e82284f73e3aafb71bb"
+      "sha256": "39265234a205d2fe5504279bbf4df519428df0599fa6f9b0dd17cae873b931ab"
     },
     {
       "path": "desktop/scripts/build_shell.mjs",
@@ -775,11 +775,11 @@
     },
     {
       "path": "desktop/scripts/bundled_display_text.py",
-      "sha256": "d085e95f584343fab8d185c78837b13864adfa3ac3c3947c76763ab819099322"
+      "sha256": "7ed28eb8cf10c0587751c45f41d1dafb3dc47e25f6b13670796b87baf37a2e1a"
     },
     {
       "path": "desktop/scripts/compact-payload.mjs",
-      "sha256": "0b627e778fcf2d0f2ae83b33e1f66350fd2edae8e02401df089967d2cdf3444c"
+      "sha256": "6c675d5c091601f5c903b3fcec3f790db14a7bf572ca89f2a5df87ba0caf6f65"
     },
     {
       "path": "desktop/scripts/configure-site.py",
@@ -791,15 +791,19 @@
     },
     {
       "path": "desktop/scripts/install-files.nsh",
-      "sha256": "445ac1cb340a7a8d67d0c4069c1d6c2d77203a633e2c40c3f92285a5b1a7bdd0"
+      "sha256": "25d1df4efb974a7e0a812accd41c6bf456993924c0fe68e604e71b79e06a1cb8"
+    },
+    {
+      "path": "desktop/scripts/installer-recovery.nsh",
+      "sha256": "fcecee256024cfee3cd8a87546216a1d109c7b4b881176bf7258dd4cad1e8e1f"
     },
     {
       "path": "desktop/scripts/installer-templates.mjs",
-      "sha256": "0068595f9a11f03c4869ca25d117d8d1e795c93b60099fd524d03bd03ffdefd2"
+      "sha256": "fd30931004b8b1f30b43a688eb36fff017f9078b5ccfbfdb5ae2d293a89e56fc"
     },
     {
       "path": "desktop/scripts/installer-ui.nsh",
-      "sha256": "ea78ebc16a348e7815a20f8c27c905a447af7f91f9334bc688df3a870e964aa2"
+      "sha256": "84de32f73db3e1f1fa24656b37d17445e4fd2a4eb73db294644ab4882382045d"
     },
     {
       "path": "desktop/scripts/legacy-paths.nsh",
@@ -883,7 +887,7 @@
     },
     {
       "path": "desktop/scripts/stage-installer-files.nsh",
-      "sha256": "ae5f4b0fd8618bbd5e30dfc0973972a9bf50f1503bf602fc2c62476ee7f133d7"
+      "sha256": "c73f68d38ed745188202a7113174f2f83a6fc4f0a52c6a408732825060e02655"
     },
     {
       "path": "desktop/scripts/update-runtime-packages.py",
@@ -907,11 +911,11 @@
     },
     {
       "path": "desktop/scripts/wizard-layout.nsh",
-      "sha256": "d0451aae96c92dc4afc5c610f8fba3e527fca4efeee86a7cf5f1549a7d656d40"
+      "sha256": "5fdc72584c18cf230a0678140c2e5f65d7148a51daf62d641f666585de292764"
     },
     {
       "path": "desktop/scripts/wizard-skin.mjs",
-      "sha256": "73cd0009045732ab5046f3415c76b8847914e2361aa4cd5175df38e443f08967"
+      "sha256": "6a9f5980e7db107d6aa2202a9ef9a6cac918ec7b60d70064294b9f44e450318a"
     },
     {
       "path": "desktop/shell/lib/welcome/brand-font.css",
@@ -951,7 +955,7 @@
     },
     {
       "path": "desktop/shell/maimi/company-desktop-session.mjs",
-      "sha256": "0e9734ff427a4bdc417fe3be1b4871c01690cc1326e46e95e90305a4a239c79c"
+      "sha256": "153471ef682595e3f001358ef852ec1378145333a0e0249921cbe4895ec175f5"
     },
     {
       "path": "desktop/shell/maimi/company-device-login.mjs",
@@ -963,19 +967,23 @@
     },
     {
       "path": "desktop/shell/maimi/company-host-child.mjs",
-      "sha256": "7f05b0f01d8db33c3e13e925f7c4b68fa35c24a5d48baa272a1a553aa139f2c9"
+      "sha256": "1c5faa875b174f7aa946451cc2654ee3e1ec53eec05785a9dcec9444371b3020"
     },
     {
       "path": "desktop/shell/maimi/company-model-bridge.mjs",
-      "sha256": "5f888b329bfef020ff3151632aa582381124ffcdc79e26853cc0990569771d89"
+      "sha256": "22a46e0a795bb68184e4e2178930d5369e66e9b5a98415f8e5b8667703d16294"
     },
     {
       "path": "desktop/shell/maimi/company-model-description.mjs",
       "sha256": "d3932588a1a3227a440948da131d26c42c183d740bcb8ef2bf1fe84fdc28a22a"
     },
     {
+      "path": "desktop/shell/maimi/company-model-response.mjs",
+      "sha256": "7a0139a71f27d6f61b97d25c5636910ebb79352e92778efa40d85f452bd95271"
+    },
+    {
       "path": "desktop/shell/maimi/company-search.mjs",
-      "sha256": "ad6d226766d50655cc6b08441d737fd9fc8aed936e3a2179bbeff9083f608702"
+      "sha256": "232fade0016c74e29bb9740577b7558880d1a105eca3dc1e803cdedcdcc71b51"
     },
     {
       "path": "desktop/shell/maimi/company-system-prompt.mjs",
@@ -983,7 +991,7 @@
     },
     {
       "path": "desktop/shell/maimi/desktop-outcomes.mjs",
-      "sha256": "f9afc181cad905af2b5a9d46150dd33462aae9da4c93086b113877ccf1c3e1fb"
+      "sha256": "5b7e35e69db9cac251479886dc32e0b8ce9b5f7c10fed2b212c85d9e2b403cc6"
     },
     {
       "path": "desktop/shell/maimi/desktop-telemetry.mjs",
@@ -1007,7 +1015,7 @@
     },
     {
       "path": "desktop/shell/maimi/ew-bridge.mjs",
-      "sha256": "8b1d28f86161f064916b8efd5c37bc136c3f97dee418c07709cb517d06acb85f"
+      "sha256": "4ec60c3cb30ab10cf320b7abe0eff0cae6460743ffbca426246cbb8d6c97d744"
     },
     {
       "path": "desktop/shell/maimi/ew-links.mjs",
@@ -1059,7 +1067,7 @@
     },
     {
       "path": "desktop/shell/maimi/managed-plugin-source/policy.mjs",
-      "sha256": "7f16c7e72389f755f5abede3fe678c203a0b87ccdae46ba2f7f2b1970d9d1b93"
+      "sha256": "1961e13c93bcbd22b8c80805db3325ed53d338c8596c1931a6675fb66a1c0e69"
     },
     {
       "path": "desktop/shell/maimi/managed-plugin-source/profile.mjs",
@@ -1067,11 +1075,11 @@
     },
     {
       "path": "desktop/shell/maimi/native-build.mjs",
-      "sha256": "cc33e1090cd2f45ac235e4d518430f4a0278d2086c468bbcefe66e4baa4e4c05"
+      "sha256": "377a9e057eb9416003b6303b2245ccaacbe4fc9d183916f87a32137fce527b4f"
     },
     {
       "path": "desktop/shell/maimi/native-company-host.mjs",
-      "sha256": "f6c0cff89a3fe62e04353c8b864c5364f80cca1d645c8387de68de11321fa8cb"
+      "sha256": "f636142cefeb98c31f8c6b0a5186d002ff2bf4dbbc8f4b6f6cc9a763bcf7eefc"
     },
     {
       "path": "desktop/shell/maimi/native-desktop-ui/client.js",
@@ -1083,11 +1091,11 @@
     },
     {
       "path": "desktop/shell/maimi/native-desktop-ui/package.json",
-      "sha256": "42a7da8d857547530b7d9126c1ee7594e72e331b20605e24a76d563f624363fb"
+      "sha256": "6e82201914732456d6babcd6ffc1b0ba97b1b192354f3a6a8092cf626fc5f935"
     },
     {
       "path": "desktop/shell/maimi/profile-state.mjs",
-      "sha256": "cb94e24d8031b99e6ea02d7b5821e9ebe58fb20f79dd3608c96d68596e277d02"
+      "sha256": "821be9ed619ac03a1bdf83c6b4e6f881a1564a9f60560ac7d12cc63ddb55b0ec"
     },
     {
       "path": "desktop/shell/maimi/trusted-native-digests.json",
@@ -1104,6 +1112,14 @@
     {
       "path": "desktop/shell/maimi/upstream-native/update-tasks.ts",
       "sha256": "ace98160f307323fd04055dc990ab1d52faeb848a0a03ec9cf43c475fad9972b"
+    },
+    {
+      "path": "desktop/shell/maimi/workspace-read-ahead.json",
+      "sha256": "3e70ea5ebfb7516fe7947a823b189ed538d2340dac6789f4222b393975a35db2"
+    },
+    {
+      "path": "desktop/shell/maimi/workspace-read-ahead.mjs",
+      "sha256": "4ffec210c41d0c2ccdd471aed3099684676765f1b5e4677751c2b4b2df758961"
     },
     {
       "path": "desktop/shell/maimi/wps-read/SKILL.md",
@@ -1123,7 +1139,7 @@
     },
     {
       "path": "desktop/shell/package.json",
-      "sha256": "3be5a1aa2d4323c3d6fa41c1bae065aa71c177158d170d76f815c3b7695cb93b"
+      "sha256": "2e0ef37ccfc6658b9226a65ff9ea6a27e16313cd15773465afdce7aa252e3f2a"
     },
     {
       "path": "desktop/shell/pnpm-lock.yaml",
@@ -1135,15 +1151,15 @@
     },
     {
       "path": "desktop/shell/renderer/company-login.css",
-      "sha256": "b2c4a76bf59a482c47f5dd9ca6740ab5733a0415f06f59cafb0ff8abdf500491"
+      "sha256": "3510d4908525c0b4e19d46ed6f11f4376b2f28d19135b5bbdf572219f3f21c19"
     },
     {
       "path": "desktop/shell/renderer/company-login.html",
-      "sha256": "45da0c5844dc879dcaac2ec9bc4ac26d4dc16ac3f52a332dc9ffb57787d56f13"
+      "sha256": "24fee6f03cd197195c5a8d313954e31f7247ec684a392caa08e92fb1bec620dd"
     },
     {
       "path": "desktop/shell/renderer/company-login.js",
-      "sha256": "ed3d8b5cabb5a796b98cfeb831018a5219ac3491e16844d76fcc3939ab7d1214"
+      "sha256": "ac0ae874fc34c6736252a2375af17b50101ff960281b30399f12b261bc1aa237"
     },
     {
       "path": "desktop/shell/renderer/demo-brand.svg",
@@ -1255,7 +1271,7 @@
     },
     {
       "path": "desktop/shell/src/company-shell-host.ts",
-      "sha256": "70c8ad9dc9556abdf4f33ca93fc414d6a5fd1e93036876607cbf6c5dc62f4467"
+      "sha256": "65b4f85abbbf77e1dd72af35c5f9e33f92e6b99db315c1bb7857bfc139b06675"
     },
     {
       "path": "desktop/shell/src/company-signout.ts",
@@ -1331,7 +1347,7 @@
     },
     {
       "path": "desktop/shell/src/main.ts",
-      "sha256": "ab541ed4f8ac158ae7a7d2b5617e2cba3255f95e3dd08a6262e207178a1c5ce5"
+      "sha256": "8e7a571d9e14c7484c5f3ba7cec4f287b853fff6855e534f00d18f842ea5d27c"
     },
     {
       "path": "desktop/shell/src/mandatory-update-ipc.ts",
@@ -1395,7 +1411,7 @@
     },
     {
       "path": "desktop/shell/src/preload-app.ts",
-      "sha256": "28c65c39eeacb6fe606989fc8c3e50f8d2372f55480ec0ef1652d6e2a0535e12"
+      "sha256": "8670f94c0fef5229382b62e115ba271b806f4f8a9ec6dbae6ec755b9c3f9e0a9"
     },
     {
       "path": "desktop/shell/src/preload-browser.ts",
@@ -1491,7 +1507,7 @@
     },
     {
       "path": "desktop/shell/src/update-coordinator.ts",
-      "sha256": "4405c59302533b9b40cd6ef723a9c57ca6a391fc3253788a156d137b487b13bd"
+      "sha256": "1f79102fd6a58fb3c2fcf418e172b2544d4974d0276333d40452e965529cb1fa"
     },
     {
       "path": "desktop/shell/src/update-dialog.ts",
@@ -1546,6 +1562,10 @@
       "sha256": "7230d88ece24770bb45ddac28ff6b9a0ed60f1b20a4361da44fc5265a1cc4eb8"
     },
     {
+      "path": "desktop/shell/src/updates/per-user-install.ts",
+      "sha256": "aceca8e1a610773a4d7c3382b69a49caa8038bef790834ca7c2b25e45dd8c7e2"
+    },
+    {
       "path": "desktop/shell/src/web-document.ts",
       "sha256": "28470054b42543d070e69620c0dfcee1de1515c005e849363ff3c9adbed576a7"
     },
@@ -1583,7 +1603,7 @@
     },
     {
       "path": "desktop/tests/bundled-display.test.mjs",
-      "sha256": "65ef4c16fc61ff292e576f5d04cae50d17e90d3610d65245d7df0ba13993696b"
+      "sha256": "4f9ff120d1df1e79bad4abeb59b0a8c3c2904884dba5c450494a62ba3d524947"
     },
     {
       "path": "desktop/tests/company-feed.test.mjs",
@@ -1594,8 +1614,12 @@
       "sha256": "c96632f6091ffc7d3c933253a24477487e05f52280c668cf50647f49067c3cf6"
     },
     {
+      "path": "desktop/tests/company-model-response.test.mjs",
+      "sha256": "c6d4d4458bbe41ff4f460822333b835b9cf951cd13f26178f2bf6d18c16a92fe"
+    },
+    {
       "path": "desktop/tests/company-search.test.mjs",
-      "sha256": "dd363a4e141d8a20b021a0519edbe4ea464700e9d49537a7896edc32300ace52"
+      "sha256": "eb765abe4f04ef2397eec9529155b80307e94210e5f46227b10ef8d6b79c89ff"
     },
     {
       "path": "desktop/tests/desktop-branding.test.mjs",
@@ -1603,7 +1627,11 @@
     },
     {
       "path": "desktop/tests/desktop-outcomes.test.mjs",
-      "sha256": "fc968aaa7186c4b7bdcc97095dc210265fed6c730701c0ff0449f54aac0d5fce"
+      "sha256": "5a5faa59b4a1f1ea090b071eb4abfb01a83f22d3918f12b38fdd0777224f21f6"
+    },
+    {
+      "path": "desktop/tests/desktop-startup.test.mjs",
+      "sha256": "7a1bc385b7276347eeb433b56cb2db5381a21b332bbf1196292efa89a800fc19"
     },
     {
       "path": "desktop/tests/device-login-recovery.test.mjs",
@@ -1623,7 +1651,7 @@
     },
     {
       "path": "desktop/tests/ew-readonly.test.mjs",
-      "sha256": "5c0f47c98197633e286265431ff71d31ac80ec80754a1c2dfc9151ab78ac7906"
+      "sha256": "cac34ed810c564cd6183442902de520fe78d0a2e759997b381fa261aa68d0aaa"
     },
     {
       "path": "desktop/tests/ew-review.test.mjs",
@@ -1632,6 +1660,22 @@
     {
       "path": "desktop/tests/ew-skill-docs.test.mjs",
       "sha256": "f563633c84261079f98ab42d4d43cfb4d9eb83175c806d04b37f05f5f9e4bd12"
+    },
+    {
+      "path": "desktop/tests/installer-inputs.test.mjs",
+      "sha256": "d3c72137021fee77b415a4de608b95481cd8f607f4bac98b9a3689e171c5b74b"
+    },
+    {
+      "path": "desktop/tests/login-progress.test.mjs",
+      "sha256": "52c6938108bad9adefbe31d95b04de66f666bccc46ae594823b7c5f4398f860b"
+    },
+    {
+      "path": "desktop/tests/model-catalog-recovery.test.mjs",
+      "sha256": "d2d60e7cbdd72d768c5022b02c01b232b3561ec21b58854c7d4a23479494301a"
+    },
+    {
+      "path": "desktop/tests/per-user-install.test.mjs",
+      "sha256": "438b0d4adc2fcdfa4dbd9e6b915e99cc0d6c9d679592bc34732b3b7353dd528d"
     },
     {
       "path": "desktop/tests/profile-state.test.mjs",
@@ -1648,6 +1692,10 @@
     {
       "path": "desktop/tests/windows-release.test.mjs",
       "sha256": "b000436d3da9bcfc2ebe79708e16d555750db84aa0ee0162f6c9870d1b7d9b3b"
+    },
+    {
+      "path": "desktop/tests/workspace-read-ahead.test.mjs",
+      "sha256": "1381d136732fd311d079919b863c6a019f729a9b100981202d553e461d4b281a"
     },
     {
       "path": "docs/2026-12-09-runtime-verification.md",
@@ -3063,7 +3111,7 @@
     },
     {
       "path": "server/release.json",
-      "sha256": "72ab25ce389986817139a8fa91833a583019b44c3e49544d60434b66435d620f"
+      "sha256": "dac4b7ee5c54086234b341dc037eee8a71cbc6ccdd0694c9e6cb247fba675db8"
     },
     {
       "path": "server/storage/nfs_owner_provisioner.py",

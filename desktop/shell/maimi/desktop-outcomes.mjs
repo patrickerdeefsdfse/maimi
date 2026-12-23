@@ -44,8 +44,8 @@ export function openDesktopOutcomes(directory, version, {clock = Date.now} = {})
       const doc = JSON.parse(readFileSync(file, 'utf8'));
       events = Array.isArray(doc.events) ? doc.events.filter(e => valid(e, now())).slice(-LIMIT) : [];
       const p = doc.pending;
-      if (p && RELEASE.test(p.from) && RELEASE.test(p.to) && p.from !== p.to && fresh(p.at, now())) {
-        pending = {from:p.from, to:p.to, at:p.at};
+      if (p && typeof p.from==='string' && typeof p.to==='string' && RELEASE.test(p.from) && RELEASE.test(p.to) && p.from !== p.to && fresh(p.at, now())) {
+        pending = {from:p.from, to:p.to, at:p.at, notified:p.notified===true};
       }
     }
   } catch { /* First launch or an unreadable queue. */ }
@@ -68,9 +68,21 @@ export function openDesktopOutcomes(directory, version, {clock = Date.now} = {})
   if (pending && pending.to === version) {
     pending = null;
     record('installed','none');
+  } else if (pending && pending.from !== version) {
+    pending = null;
+    persist();
   }
+  // Only a previous launch can be unresolved. Keep the receipt so that a
+  // delayed successful installer still confirms on the target's first launch.
+  const previous = pending;
   return Object.freeze({
     version,
+    pendingTarget() {
+      if (!previous || previous !== pending || previous.notified || !fresh(previous.at,now())) return;
+      previous.notified = true;
+      persist();
+      return previous.to;
+    },
     peek() { return events.find(e => valid(e,now())); },
     acknowledge(id) { events = events.filter(e => e.id !== id); persist(); },
     fatal(source,error) {

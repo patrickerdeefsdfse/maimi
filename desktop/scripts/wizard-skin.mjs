@@ -39,14 +39,14 @@ export function prepareWizardSkin(builderRequire, setup, baseInclude, assets = p
   let pages=read(assisted);
   pages=replaceOnce(pages,'!define MUI_PAGE_HEADER_SUBTEXT "请选择麦米办公助手的专用文件夹。"','!define MUI_PAGE_HEADER_SUBTEXT "为当前 Windows 用户安装客户端。"');
   pages=replaceOnce(pages,'!define MUI_DIRECTORYPAGE_TEXT_TOP "可以使用推荐位置，或浏览其他磁盘。首次安装请选择新文件夹或空文件夹。"',
-    '!define MUI_DIRECTORYPAGE_TEXT_TOP "保留推荐位置，或点击「浏览」选择专用文件夹。首次安装可选择新建或空文件夹。"\n    !define MUI_DIRECTORYPAGE_TEXT_DESTINATION "客户端安装目录"');
+    '!define MUI_DIRECTORYPAGE_TEXT_TOP "首次安装请选择专用空文件夹。升级或修复请保留原位置。"\n    !define MUI_DIRECTORYPAGE_TEXT_DESTINATION "客户端安装目录"');
   pages=replaceOnce(pages,'!define MUI_PAGE_HEADER_SUBTEXT "正在展开工作区与 Office 组件。请保持此窗口打开。"','!define MUI_PAGE_HEADER_SUBTEXT "正在准备客户端和办公组件，请保持窗口打开。"');
   pages=replaceOnce(pages,'!insertmacro MUI_PAGE_DIRECTORY','!define MUI_PAGE_CUSTOMFUNCTION_SHOW MaimiDirectoryShow\n    !insertmacro MUI_PAGE_DIRECTORY');
   pages=replaceOnce(pages,'!insertmacro MUI_PAGE_INSTFILES','!define MUI_PAGE_CUSTOMFUNCTION_SHOW MaimiProgressShow\n  !insertmacro MUI_PAGE_INSTFILES');
   fs.writeFileSync(assisted,pages);
   const section=path.join(templates,'installSection.nsh');
   let script=read(section);
-  for(const [anchor,message] of [['!insertmacro extractEmbeddedAppPackage','正在展开并校验安装包…'],['!insertmacro uninstallOldVersion SHELL_CONTEXT','正在准备安装位置…']]){
+  for(const [anchor,message] of [['!insertmacro extractEmbeddedAppPackage','正在展开并校验安装包…'],['!insertmacro installApplicationFiles','正在切换已校验的客户端文件…']]){
     script=replaceOnce(script,anchor,'${IfNot} ${Silent}\n  ShowWindow $mui.InstFilesPage.Text 5\n  SendMessage $mui.InstFilesPage.Text ${WM_SETTEXT} 0 "STR:'+message+'"\n${EndIf}\n'+anchor);
   }
   fs.writeFileSync(section,script);

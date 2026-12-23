@@ -17,7 +17,9 @@ function ordinary(file) {
   return fs.readFileSync(file,'utf8');
 }
 function writeOwned(file,text) {
-  if (fs.existsSync(file)) ordinary(file);
+  // Preserve the timestamp of unchanged managed files across logins. Always
+  // run the owner, link, size and type checks before trusting the comparison.
+  if (fs.existsSync(file) && ordinary(file)===text) return;
   const pending=file+'.'+crypto.randomUUID()+'.tmp';
   fs.writeFileSync(pending,text,{flag:'wx',mode:0o600});
   try { fs.renameSync(pending,file); }

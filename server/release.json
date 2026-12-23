@@ -1,33 +1,33 @@
 {
-  "snapshot_date": "2026-12-18",
+  "snapshot_date": "2026-12-23",
   "upstream_desktop": {
-    "version": "0.15.27",
-    "dsh": "0.3.0-rc.3",
-    "commit": "181d6850adc0aee018af2e4d66def7f42f23e3be",
-    "binary_commit": "4dc8703c334f03becd46d65654a70ca4303424be"
+    "version": "0.15.32",
+    "dsh": "0.3.0-rc.4",
+    "commit": "22a53e17f6b4c38096bfa655da76c46f2f9887b3",
+    "binary_commit": "63fc956a03bd0f5959dc06614651ee8016a6b53e"
   },
   "deployed_components": {
     "gateway": {
-      "image": "docker.io/library/maimi-secured-gateway@sha256:827b75984621ed4bc511e69b0acb42b69b08f56fc6f3e70c674c66fb5824e7c6",
-      "generation": 144,
+      "image": "docker.io/library/maimi-secured-gateway@sha256:15fc31630f62e21357dcae36a4b29010424bce3d3cd291676e74804c40fc5aba",
+      "generation": 149,
       "ready": 2,
       "desired": 2
     },
     "chat": {
-      "image": "docker.io/library/maimi-secured-personal-cloud-manager@sha256:912b9c3688ca06d0b76f6ad01ee1b6cafb844efa5c3ba9734cca0fa0c363756f",
-      "generation": 93,
+      "image": "docker.io/library/maimi-secured-personal-cloud-manager@sha256:cd31042697f77f01640678d8f36359cf1dccf939df338ced683f6109be7cc3a6",
+      "generation": 94,
       "ready": 2,
       "desired": 2
     },
     "orders": {
-      "image": "docker.io/library/maimi-secured-sales-orders@sha256:696c9c05584fb22f92b3c3dbe1386e8d0649eb616458d9c7a3eb2625eefb7a78",
-      "generation": 38,
+      "image": "docker.io/library/maimi-secured-sales-orders@sha256:2fc74f31cbc6acfacd5c001a09ca6b3be84ceb58da7c85211a42bb49def69f83",
+      "generation": 39,
       "ready": 2,
       "desired": 2
     },
     "execution": {
-      "image": "docker.io/library/maimi-secured-personal-cloud-manager@sha256:cbe38894388b0e4c36a8633e66dfa760a23b7891067f368341f9848b14cea997",
-      "generation": 82,
+      "image": "docker.io/library/maimi-secured-personal-cloud-manager@sha256:709ad5552a4682067b78e6f7767b427ee28fbfb66ecc5567d8b291ef607be08e",
+      "generation": 83,
       "ready": 2,
       "desired": 2
     },
@@ -42,22 +42,22 @@
     "chat": "docker.io/library/maimi-task-files@sha256:c44ae9a87517296dda162c1bc0b41f63c0fe6a5f3ea37d8ad7151c4771fb3353",
     "execution": "docker.io/library/maimi-task-files@sha256:a1a5a2ab9517bf5d2479e1fa8786a7a430731f1231f16cc36114bbd89eba9004"
   },
-  "build_scope": "Worker base images identify earlier build inputs. cloud_dsh.worker_images are the immutable images admitted by the live managers. Office runs inside workspaces. upstream_desktop is a historical release record. Desktop sources and the internal update feed have independent release lifecycles.",
+  "build_scope": "Desktop candidate and published feed are tracked separately. Gateway, orders and both managers reflect 2026-12-22 deployment receipts. Earlier storage and base-image fields retain the 2026-12-18 baseline.",
   "cloud_dsh": {
-    "version": "0.3.0-rc.3",
+    "version": "0.3.0-rc.4",
     "node": "24.22.3",
     "worker_images": {
-      "chat": "docker.io/library/maimi-task-files@sha256:09521c70e5ba5d24af1fe15fb1132e7bc6c00b45bcdc2690fd46e01f356e67df",
-      "execution": "docker.io/library/maimi-task-files@sha256:04e103ca5d6298344b73e5c673cafadc4f1b1f5429fb4bac52262ab0c60394a4"
+      "chat": "docker.io/library/maimi-task-files@sha256:2beaabd0128c86a36b5236e194540feb7f5ca998a17d3bddb49698554aa6784e",
+      "execution": "docker.io/library/maimi-task-files@sha256:d11e718cd7f956fc8924694a66f42158a355f90f5cba5009cd2cb204ef4f67a0"
     },
     "admission": {
       "chat": {
-        "admission": "maimi-native-chat-09521c70e5ba5d24",
-        "admission_sha256": "4c6dbd699624b1d6aac7adee9746dae2c155a53b34687ba014b5280e48a43a57"
+        "admission": "maimi-native-chat-2beaabd0128c86a3",
+        "admission_sha256": "e851e347f28f49edde2cdaea182d9ec7bf9eb738d172e3433c00ee4c768dbe66"
       },
       "execution": {
-        "admission": "maimi-native-execution-04e103ca5d629834",
-        "admission_sha256": "b8010b5fd8dda9c9d6e1265cfa09bc9e97099fb8dce8ce50ba89939a2e4be6b7"
+        "admission": "maimi-native-execution-d11e718cd7f956fc",
+        "admission_sha256": "4f5bcf1cadfb45e8c80a447298ed788673ab2a6a02675c3b75001c75c797596e"
       }
     }
   },
@@ -71,12 +71,13 @@
     "iam_idle": 7200
   },
   "desktop_build_target": {
-    "version": "0.15.27",
-    "dsh": "0.3.0-rc.3",
-    "distribution": "independent of this source snapshot",
-    "windows_x64_bytes": 329984300,
-    "windows_x64_sha256": "4894e2e7bb2396bcece085d15e79d11fc2d58e408cd44c8775cfdd4ddf2e8df8",
-    "authenticode": "unsigned",
-    "stable_feed_observed_version": "0.15.10"
+    "version": "0.15.32",
+    "dsh": "0.3.0-rc.4",
+    "distribution": "local release candidate at source snapshot",
+    "stable_feed_observed_version": "0.15.29",
+    "stable_feed_observed_date": "2026-12-23",
+    "windows_x64_bytes": 329669895,
+    "windows_x64_sha256": "bb3281527b699a9155ec866e6669bb937f8a137589bc3545eeb066e8e526d530",
+    "authenticode": "unsigned"
   }
 }

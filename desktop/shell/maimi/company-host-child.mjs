@@ -8,10 +8,12 @@ import {serveDrag} from './company-file-drag.mjs';
 import {localDragResource} from './upstream-native/file-drag.mjs';
 import {createDistributedRuntime} from './distributed-runtime.mjs';
 let application,stopping;
+const startup=new AbortController();
 const cancelDrags=serveDrag(()=>application?.ctx,localDragResource);
 let quitInspection,updateTasks,distribution;
 const send=message=>new Promise(resolve=>process.connected?process.send(message,resolve):resolve());
 const stop=()=>stopping??=(async()=>{
+ startup.abort();
  cancelDrags();
  await distribution?.close();
  await application?.shutdown.shutdown(0);await send({type:'shutdown-complete'});
@@ -23,8 +25,13 @@ process.once('message',async message=>{
   process.env.DSH_HOME=message.home;
   // TOKEN deliberately matches the native subprocess credential scrub policy.
   process.env.MAIMI_LOCAL_MODEL_TOKEN=message.capability;
-  application=await startNativeCompanyHost(message);
+  const started=performance.now();
+  const progress=stage=>{
+   if(!startup.signal.aborted)void send({type:'startup-progress',stage,elapsedMs:Math.round(performance.now()-started)});
+  };
+  application=await startNativeCompanyHost(message,{progress,signal:startup.signal});
   if(stopping){await application.shutdown.shutdown(0);return;}
+  progress('desktop');
   const {ctx}=application;
   distribution=createDistributedRuntime(ctx);
   quitInspection=installDesktopQuitInspection(ctx);
@@ -36,11 +43,14 @@ process.once('message',async message=>{
   if(typeof secret!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(secret))throw Error('INVALID_DESKTOP_AUTH');
   const esm=path.join(message.runtimeRoot,'node_modules/@deepseek-ai/dsh-host-authentication-desktop/lib/index.js');
   const desktopAuth=await import(pathToFileURL(esm));
+  if(stopping)return;
   await ctx.plugin(desktopAuth,{readSecret:()=>secret}).await();
+  if(stopping)return;
   const admission=ctx.connection.authentication.authenticate({headers:{cookie:'dsh-desktop-session='+secret}});
   if('rejection' in admission)throw Error('DESKTOP_LOCAL_ENTRY_UNAVAILABLE');
   await send({type:'ready',url:baseUrl,injections:ctx.webServer.collectIndexInjections(admission.peer)});
  } catch {
+  if(stopping)return;
   await send({type:'fatal',message:'COMPANY_NATIVE_HOST_START_FAILED'});process.exitCode=1;
   await stop();
  }

@@ -8,9 +8,20 @@ import * as wpsRead from './wps-read/skill.mjs';
 import {prepareDesktopProfile} from './profile-state.mjs';
 import {nativeModelDescription} from './company-model-description.mjs';
 
+// The shell can be busy loading the first workspace while several keep-alive
+// connections are idle. Give the client time to retire them after the advertised
+// deadline. Never retry POST requests or extend request/authentication deadlines.
+export function protectDesktopIdleSockets(server) {
+  if (!server?.listening || typeof server.address !== 'function'
+      || typeof server.keepAliveTimeoutBuffer !== 'number'
+      || !server.keepAliveTimeout || server.address()?.address !== '127.0.0.1') return;
+  server.keepAliveTimeoutBuffer = Math.max(server.keepAliveTimeoutBuffer, 12_000);
+}
+
 /** Start the real upstream Desktop profile through its public profile-boot API.
  * This integration candidate owns no client bundle and no cloud authorization. */
-export async function startNativeCompanyHost({ runtimeRoot, profileRoot, modelBase, modelId, models=[{id:modelId}], primaryRuntime, packageManager,managedPlugins=true,managedPluginRoot }) {
+export async function startNativeCompanyHost({ runtimeRoot, profileRoot, modelBase, modelId, models=[{id:modelId}], primaryRuntime, packageManager,managedPlugins=true,managedPluginRoot }, {progress=()=>{}, signal}={}) {
+  signal?.throwIfAborted();
   const base=new URL(modelBase);
   if(base.protocol!=='http:'||base.hostname!=='127.0.0.1'||!base.port||base.pathname!=='/v1'||base.search||base.hash||base.username||base.password)throw Error('LOOPBACK_MODEL_BRIDGE_REQUIRED');
   if(typeof modelId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(modelId))throw Error('MODEL_ID_INVALID');
@@ -49,17 +60,27 @@ export async function startNativeCompanyHost({ runtimeRoot, profileRoot, modelBa
     if (!path.isAbsolute(primaryRuntime) || !fs.statSync(primaryRuntime).isDirectory()) throw Error('NATIVE_PRIMARY_RUNTIME_REQUIRED');
     process.env.DSH_PRIMARY_RUNTIME=primaryRuntime;
   }
+  signal?.throwIfAborted();
+  progress('modules');
   const {loadProfileDirectory,loadLayeredEnv}=await load('dsh-app-boot/lib/index.js');
+  signal?.throwIfAborted();
   const {runProfile}=await load('dsh/lib/profile-boot.js');
+  signal?.throwIfAborted();
+  progress('profile');
   const installAnchor=path.join(runtimeRoot,'node_modules/@deepseek-ai/dsh/package.json');
   const profile=loadProfileDirectory('dsh',profileRoot,installAnchor);
+  signal?.throwIfAborted();
+  progress('plugins');
   const application=await runProfile({environment:loadLayeredEnv('dsh',profileRoot),profile:'desktop',resolvedProfile:{profile,installAnchor},patchFiles:[],args:['--no-open','--host','127.0.0.1','--port','0'],...(packageManager===undefined?{}:{packageManager:{command:process.execPath,args:['--expose-internals',packageManager.pnpm],env:{ELECTRON_RUN_AS_NODE:'1',DSH_DESKTOP_NODE_EXECUTABLE:process.execPath,PATH:packageManager.nodeBin+path.delimiter+(process.env.PATH??'')}}})});
   try {
+    signal?.throwIfAborted();
+    progress('services');
+    protectDesktopIdleSockets(application.ctx.webServer?.server);
     await installEwTools(application.ctx, runtimeRoot, modelBase);
-  } catch (error) { await application.shutdown.shutdown(1); throw error; }
-  if (primaryRuntime !== undefined) {
-    try { await application.ctx.plugin(wpsRead,{root:path.join(process.env.DSH_HOME,'dsh-runtimes','maimi-wps-read'),node:path.join(primaryRuntime,'dependencies','node','bin',process.platform==='win32'?'node.exe':'node')}); }
-    catch (error) { await application.shutdown.shutdown(1); throw error; }
-  }
+    signal?.throwIfAborted();
+    if (primaryRuntime !== undefined) {
+      await application.ctx.plugin(wpsRead,{root:path.join(process.env.DSH_HOME,'dsh-runtimes','maimi-wps-read'),node:path.join(primaryRuntime,'dependencies','node','bin',process.platform==='win32'?'node.exe':'node')});
+    }
+  } catch (error) { await application.shutdown.shutdown(signal?.aborted ? 0 : 1); throw error; }
   return application;
 }
