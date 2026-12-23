@@ -3198,6 +3198,10 @@
       "sha256": "0fc6c762c98e147eda87f2270a06feb577b8f33ec35d90507c0cd49dce9df90e"
     },
     {
+      "path": "server/tests/test_company_ppt_limits.py",
+      "sha256": "cb680b34d4bd251f6963d9a9b50521bed204072abfe8d3b108e012421afe5465"
+    },
+    {
       "path": "server/tests/test_deletion_followup.py",
       "sha256": "640e470e3525cb88b3522ad9ca1586c2a91251cb3cd9664bb2250a27c61fbf8a"
     },
@@ -3338,6 +3342,10 @@
       "sha256": "dee69dfad604c21252af0051d78a521d54d5133b1c9ce929dcdd9ee577e8be87"
     },
     {
+      "path": "server/tests/test_office_staging.mjs",
+      "sha256": "2ec075af3a78cee62e8548d7597b6ca76c7c861710a937bd39ee0df6614ba27b"
+    },
+    {
       "path": "server/tests/test_owner_waits.py",
       "sha256": "537b0ba31b25cbdc046a863abc2accbbf89f85f2566c488af86133b0e5fd64e0"
     },
@@ -3475,7 +3483,7 @@
     },
     {
       "path": "server/worker/Dockerfile",
-      "sha256": "ab987adcc3b5b46af3ae7ddec0e0d97d393145f2458b475d186b21a34ebb1e95"
+      "sha256": "c3cad115acbbea1debddd7cc62101cfe90c7236cc2d55241aef187368143c383"
     },
     {
       "path": "server/worker/README.md",
@@ -3531,7 +3539,7 @@
     },
     {
       "path": "server/worker/alpha4/verify-role-files.py",
-      "sha256": "f077f7b439dc6d8e14a562ae30d4babfc73691cbd048340ee51b95b20f05d309"
+      "sha256": "320ca572bf4b578d6b190ec7d8f3aa9fd342c841e969e4ac539f747319c9c13e"
     },
     {
       "path": "server/worker/alpha4/web-preset-check.mjs",
@@ -3559,7 +3567,7 @@
     },
     {
       "path": "server/worker/dsh/company-ppt-template/skills/company-ppt-template/scripts/company_ppt.py",
-      "sha256": "97de643035ddcbfaa005e9ce4b1f849989a7ff29b2b1d5b62ce3347eea398c48"
+      "sha256": "4e3fb703430f550bb3528e0cd160229d7d8d3deba115aa95aa7b7daef9fad113"
     },
     {
       "path": "server/worker/dsh/company-ppt-template/skills/company-ppt-template/scripts/preview_pdf.py",
@@ -3927,7 +3935,7 @@
     },
     {
       "path": "server/worker/personal-cloud/execution-agent.mjs",
-      "sha256": "dbc7e2e9c8a8aec5d148b66b21102b81302afc86be4a8124525021b06543d5c8"
+      "sha256": "94f07cf024133f2784bb21138fef7d21945199907afba603effea98ec5d36c05"
     },
     {
       "path": "server/worker/personal-cloud/execution-outcome.mjs",
@@ -3939,7 +3947,7 @@
     },
     {
       "path": "server/worker/personal-cloud/execution-rpc-core.mjs",
-      "sha256": "7a92ac099778c9835e93d7a218f74ac7454d8a72b803db7620b80ca8bd3823d9"
+      "sha256": "a81d4b1e4c7f9ed5e872ed935a5260710928432cfe2fc7c374cf9066c2f2ced1"
     },
     {
       "path": "server/worker/personal-cloud/history-admission-rc2.mjs",
@@ -4027,7 +4035,7 @@
     },
     {
       "path": "server/worker/personal-cloud/office-kit-executor.mjs",
-      "sha256": "8cefeb7abccdaefcefda621bd0341a721f92760f69e77541fdf1b6483515bd02"
+      "sha256": "cfe50157508ff933becc19e9610ca95a89b693feb7a0e65b91a841a55584d4f4"
     },
     {
       "path": "server/worker/personal-cloud/official-search-plugin.mjs",

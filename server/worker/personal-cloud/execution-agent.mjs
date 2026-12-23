@@ -4,7 +4,7 @@ import {writeFileSync} from 'node:fs';
 import {timingSafeEqual,createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
-import {ExecutionRPC} from './execution-rpc-core.mjs';
+import {ExecutionRPC,retainToolEnvironment} from './execution-rpc-core.mjs';
 import {taskFileService} from './task-files.mjs';
 import {isRead} from './execution-outcome.mjs';
 import {IdleController,holdIdleRequest} from './idle-control.mjs';
@@ -19,12 +19,17 @@ function reportStartupError(error){
  try{writeFileSync('/dev/termination-log',receipt,{flag:'r+'});}catch{}
 }
 process.on('uncaughtExceptionMonitor',reportStartupError);
-const require=createRequire((process.env.MAIMI_DSH_RUNTIME_ROOT||'/opt/dsh')+'/package.json');
-const mod=async name=>import(pathToFileURL(require.resolve(name)).href);
-const [{Context},{LocalFileSystem},{LocalSubprocessRuntime}]=await Promise.all([mod('@deepseek-ai/cordis'),mod('@deepseek-ai/dsh-fs-local'),mod('@deepseek-ai/dsh-subprocess-local')]);
 startupStep('CONFIG');
+const require=createRequire((process.env.MAIMI_DSH_RUNTIME_ROOT||'/opt/dsh')+'/package.json');
+const temporaryTurn=process.env.MAIMI_TEMPORARY_TURN==='1';
+const port=Number(process.env.MAIMI_EXECUTION_LISTEN_PORT||3084);if(!Number.isSafeInteger(port)||port<1024||port>65535)throw Error('EXECUTION_PORT_INVALID');
 const token=process.env.CLOUD_ROUTE_TOKEN||'',identity=readWorkerIdentity(process.env),owner=process.env.CLOUD_OWNER_KEY;
 if(!/^[A-Za-z0-9_-]{43}$/.test(token)||!/^[a-f0-9]{32}$/.test(owner)||process.env.CLOUD_MODEL_LEASE||process.env.CLOUD_MODEL_BASE_URL)throw Error('EXECUTION_BOOTSTRAP_REFUSED');
+// The subprocess runtime snapshots its parent environment. Narrow it before
+// importing plugins. Agent-only values stay in this module's bindings.
+retainToolEnvironment(process.env);
+const mod=async name=>import(pathToFileURL(require.resolve(name)).href);
+const [{Context},{LocalFileSystem},{LocalSubprocessRuntime}]=await Promise.all([mod('@deepseek-ai/cordis'),mod('@deepseek-ai/dsh-fs-local'),mod('@deepseek-ai/dsh-subprocess-local')]);
 startupStep('START');
 const ctx=new Context();const fibers=[ctx.plugin(LocalFileSystem,{cwd:'/workspace',diffBasisMaxBytes:1024*1024}),ctx.plugin(LocalSubprocessRuntime)];await Promise.all(fibers.map(f=>f.await()));
 const rpc=new ExecutionRPC({fs:ctx.fs,subprocess:ctx.subprocess});
@@ -59,7 +64,7 @@ const server=http.createServer(async(req,res)=>{
   else if(req.method==='POST'&&req.url==='/__cloud/idle-release')value=await idle.drain();
   else if(req.method==='POST'&&req.url==='/__cloud/idle-resume')value=idle.resume();
   else if(req.method==='POST'&&req.url==='/__cloud/task-files'){
-   if(process.env.MAIMI_TEMPORARY_TURN!=='1'){res.writeHead(403);res.end();return;}
+   if(!temporaryTurn){res.writeHead(403);res.end();return;}
    hold=holdIdleRequest(idle,req,res,{work:true});await taskFiles.handle(req,res);return;
   }
   else if(req.method==='POST'&&req.url==='/__cloud/execute'){
@@ -85,7 +90,6 @@ const server=http.createServer(async(req,res)=>{
  }
  finally{hold?.handlerDone();}
 });
-const port=Number(process.env.MAIMI_EXECUTION_LISTEN_PORT||3084);if(!Number.isSafeInteger(port)||port<1024||port>65535)throw Error('EXECUTION_PORT_INVALID');
 startupStep('PUBLIC_PROXY');
 server.requestTimeout=30000;server.headersTimeout=10000;
 server.listen(port,'0.0.0.0',()=>{process.off('uncaughtExceptionMonitor',reportStartupError);console.log('EXECUTION_HOST_READY');});

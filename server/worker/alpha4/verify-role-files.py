@@ -16,6 +16,10 @@ ROLE_FILES = {
         "dsh/toolkit/session-tools.mjs": "dsh/toolkit/session-tools.mjs",
     },
     "execution": {
+        "personal-cloud/task-files.mjs": "personal-cloud/task-files.mjs",
+        "personal-cloud/execution-rpc-core.mjs": "personal-cloud/execution-rpc-core.mjs",
+        "personal-cloud/office-kit-executor.mjs": "personal-cloud/office-kit-executor.mjs",
+        "dsh/company-ppt-template/skills/company-ppt-template/scripts/company_ppt.py": "dsh/company-ppt-template/skills/company-ppt-template/scripts/company_ppt.py",
         "personal-cloud/catalog.mjs": "personal-cloud/catalog.mjs",
         "personal-cloud/execution-agent.mjs": "personal-cloud/execution-agent.mjs",
         "personal-cloud/worker.mjs": "execution-overrides/personal-cloud/worker.mjs",

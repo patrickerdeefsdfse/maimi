@@ -23,6 +23,8 @@ RUN rm -rf /opt/dsh/review-skills /opt/dsh/employee-badges /opt/dsh/office-adapt
 COPY --from=alpha-native --chown=0:0 /tmp/alpha/overlay/opt/ /opt/
 COPY --from=alpha-reader --chown=0:0 /tmp/maimi-reader /opt/dsh/compat-document-reader
 COPY --chown=0:0 personal-cloud/execution-agent.mjs execution-overrides/personal-cloud/worker.mjs /opt/personal-cloud/
+COPY --chown=0:0 personal-cloud/task-files.mjs personal-cloud/execution-rpc-core.mjs personal-cloud/office-kit-executor.mjs /opt/personal-cloud/
+COPY --chown=0:0 dsh/company-ppt-template/skills/company-ppt-template/scripts/company_ppt.py /opt/dsh/company-ppt-template/skills/company-ppt-template/scripts/company_ppt.py
 COPY --chown=0:0 execution-overrides/dsh/toolkit/session-tools.mjs /opt/dsh/toolkit/session-tools.mjs
 RUN --network=none --mount=type=bind,source=.,target=/build-src,readonly python3 -IB /build-src/alpha4/verify-role-files.py execution
 RUN --network=none --mount=type=tmpfs,target=/tmp --mount=type=tmpfs,target=/workspace \

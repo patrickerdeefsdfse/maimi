@@ -5,6 +5,7 @@ and present tools remain responsible for authoring orchestration and delivery.
 """
 from pathlib import Path, PurePosixPath
 from xml.dom import minidom, Node
+from xml.parsers import expat
 import argparse, collections, hashlib, io, json, posixpath, re, uuid, zipfile
 
 P = 'http://schemas.openxmlformats.org/presentationml/2006/main'
@@ -16,6 +17,11 @@ MC = 'http://schemas.openxmlformats.org/markup-compatibility/2006'
 TEMPLATE_SHA = '0e742339972cbfb37f9e5c10c8f907f0f6fd95cfcf5409118a076c7258869e99'
 DROP_REL_TYPES = {'notesSlide', 'tags', 'comments', 'commentAuthors'}
 MARKERS = ('点击此处', 'XXX', 'XXXX', '数据截止2026年4月', '市场策划部')
+XML_BYTES = 16 * 1024**2
+PACKAGE_BYTES = 64 * 1024**2
+EXPANDED_BYTES = 256 * 1024**2
+MEMBER_BYTES = 64 * 1024**2
+READ_CHUNK = 64 * 1024
 
 class Invalid(ValueError):
     pass
@@ -28,8 +34,30 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 def xml(data):
-    require(len(data) <= 16 * 1024 * 1024 and b'<!DOCTYPE' not in data.upper() and b'<!ENTITY' not in data.upper(), 'XML_UNSUPPORTED')
-    return minidom.parseString(data)
+    require(len(data) <= XML_BYTES, 'XML_UNSUPPORTED')
+    # Expat recognizes the XML encoding before delivering events. UTF-8 and
+    # UTF-16 use the same limits. Build a namespace-preserving DOM only after
+    # validating declarations and structural bounds on these exact bytes.
+    parser = expat.ParserCreate()
+    depth = elements_seen = attributes_seen = 0
+    def refuse(*args):
+        raise Invalid('XML_UNSUPPORTED')
+    def start(name, attrs):
+        nonlocal depth, elements_seen, attributes_seen
+        depth += 1
+        elements_seen += 1
+        attributes_seen += len(attrs)
+        require(depth <= 128 and elements_seen <= 150000 and attributes_seen <= 500000, 'XML_STRUCTURE_LIMIT')
+    def end(name):
+        nonlocal depth
+        depth -= 1
+    parser.StartDoctypeDeclHandler = parser.EntityDeclHandler = parser.ExternalEntityRefHandler = refuse
+    parser.StartElementHandler, parser.EndElementHandler = start, end
+    try:
+        parser.Parse(data, True)
+        return minidom.parseString(data)
+    except (expat.ExpatError, LookupError, UnicodeError) as exc:
+        raise Invalid('XML_UNSUPPORTED') from exc
 
 def encode(doc):
     # minidom keeps prefixes and xmlns declarations, including those referenced
@@ -56,19 +84,42 @@ def target(part, value):
     require(not result.startswith('../') and result not in ('.', '..') and not result.startswith('/'), 'REL_TARGET_OUTSIDE_PACKAGE')
     return result
 
+def read_member(z, row, remaining):
+    is_xml = row.filename.lower().endswith(('.xml', '.rels'))
+    limit = min(remaining, XML_BYTES if is_xml else MEMBER_BYTES)
+    require(0 <= row.file_size <= limit, 'ZIP_MEMBER_TOO_LARGE')
+    result = io.BytesIO()
+    with z.open(row) as source:
+        while True:
+            chunk = source.read(min(READ_CHUNK, row.file_size - result.tell() + 1))
+            if not chunk:
+                break
+            require(result.tell() + len(chunk) <= row.file_size, 'ZIP_MEMBER_SIZE_MISMATCH')
+            result.write(chunk)
+    require(result.tell() == row.file_size, 'ZIP_MEMBER_SIZE_MISMATCH')
+    return result.getvalue()
+
 def archive(path, *, template=False):
     with Path(path).open('rb') as stream:
-        data = stream.read(64 * 1024 * 1024 + 1)
-    require(len(data) <= 64 * 1024 * 1024, 'PACKAGE_TOO_LARGE')
+        data = stream.read(PACKAGE_BYTES + 1)
+    require(len(data) <= PACKAGE_BYTES, 'PACKAGE_TOO_LARGE')
     if template:
         require(sha(data) == TEMPLATE_SHA, 'TEMPLATE_HASH_MISMATCH')
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         rows = z.infolist()
         require(len(rows) <= 5000 and len({row.filename for row in rows}) == len(rows), 'ZIP_MEMBERS_INVALID')
-        require(sum(row.file_size for row in rows) <= 256 * 1024 * 1024, 'ZIP_EXPANSION_TOO_LARGE')
+        require(sum(row.file_size for row in rows) <= EXPANDED_BYTES, 'ZIP_EXPANSION_TOO_LARGE')
+        parts = {}
+        remaining = EXPANDED_BYTES
         for row in rows:
-            require(not row.flag_bits & 1 and not row.filename.startswith('/') and '..' not in PurePosixPath(row.filename).parts and '\\' not in row.filename, 'ZIP_MEMBER_INVALID')
-        return {row.filename: z.read(row) for row in rows if not row.is_dir()}
+            require(row.compress_type in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED) and not row.flag_bits & 1
+                    and row.orig_filename == row.filename and not row.filename.startswith('/')
+                    and '..' not in PurePosixPath(row.filename).parts and '\\' not in row.filename, 'ZIP_MEMBER_INVALID')
+            if not row.is_dir():
+                part = read_member(z, row, remaining)
+                remaining -= len(part)
+                parts[row.filename] = part
+        return parts
 
 def relationship_map(parts, part):
     name = relpath(part)

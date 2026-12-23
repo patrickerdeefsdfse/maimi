@@ -4,6 +4,16 @@ import {posix} from 'node:path';
 const UUID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const SESSION=/^(?:session-)?[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const MAX=8*1024*1024, MAX_JOBS=16, MAX_RECORDS=2048;
+const TOOL_ENV = new Set([
+ 'PATH','HOME','USER','LOGNAME','SHELL','PWD','TMPDIR','TMP','TEMP','TZ',
+ 'LANG','LANGUAGE','LC_ALL','LC_CTYPE','LC_MESSAGES','LC_TIME','LC_NUMERIC',
+ 'XDG_CACHE_HOME','XDG_CONFIG_HOME','XDG_DATA_HOME','XDG_RUNTIME_DIR',
+ 'FONTCONFIG_PATH','FONTCONFIG_FILE','VIRTUAL_ENV','PYTHONUTF8','PYTHONIOENCODING',
+ 'PYTHONDONTWRITEBYTECODE','PYTHONUNBUFFERED','SSL_CERT_DIR','SSL_CERT_FILE',
+]);
+export function retainToolEnvironment(env){
+ for(const key of Object.keys(env))if(!TOOL_ENV.has(key))delete env[key];
+}
 function boundedRead(reader,offset){
  const value=reader.readFrom(offset),bytes=Buffer.from(value.text),start=value.nextOffset-bytes.length;
  let size=Math.min(bytes.length,65536);while(size<bytes.length&&size>0&&(bytes[size]&0xc0)===0x80)size--;
