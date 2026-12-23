@@ -5,7 +5,18 @@ import {companyModelDescription} from './company-model-description.mjs';
 import {createCompletionGuard, emptyResponse, modelFailure} from './company-model-response.mjs';
 
 const MAX_BODY = 16 * 1024 * 1024;
-const deny = (res, status, code) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify({error:{code}})); };
+const localAdvice = {
+  MODEL_NOT_AUTHORIZED:'当前账号没有使用此模型的权限，请更换模型或联系公司 IT。',
+  COMPANY_SESSION_UNAVAILABLE:'暂时无法验证登录状态，请检查公司网络后重试。',
+  COMPANY_SESSION_EXPIRED:'公司登录状态已失效，请重新登录。',
+  COMPANY_SESSION_CHANGED:'登录状态已变化，请确认当前账号后重试。',
+  COMPANY_MODEL_UNAVAILABLE:'暂时无法连接模型服务，请检查公司网络后重试。',
+  INVALID_JSON:'请求格式有误，请检查输入和附件后重试。'
+};
+function deny(res, status, code) {
+  res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+  res.end(JSON.stringify({error:{code,message:localAdvice[code]}}));
+}
 function active(auth) {
   return auth && typeof auth.token === 'string' && auth.token.length > 0 && typeof auth.owner === 'string' && auth.owner.length > 0 && Number.isSafeInteger(auth.generation) && auth.expiresAt > Date.now() && Array.isArray(auth.models) && auth.models.every(x => typeof x.id === 'string');
 }

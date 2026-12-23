@@ -13,8 +13,9 @@ import {startDesktopTelemetry} from './desktop-telemetry.mjs';
 import {activeDesktopOutcomes} from './desktop-outcomes.mjs';
 import {createDistributionSync} from './distributed-sync.mjs';
 import {readAheadWorkspace} from './workspace-read-ahead.mjs';
+import {beginWorkspaceStartup,startupFailure} from './workspace-startup.mjs';
 import nativeDigests from './trusted-native-digests.json' with {type:'json'};
-const DESKTOP_VERSION='0.15.32';
+const DESKTOP_VERSION='0.15.33';
 const require=createRequire(import.meta.url);
 const companyAuth=require('./company-auth/auth.cjs');
 const MARKER='maimi-native-desktop-isolated-candidate-state-v1';
@@ -34,7 +35,18 @@ function ownedDirectory(root,...segments){
 
 /** Ready-message adapter for the official Electron HostProcess. Never returns a
  * company token, replaces a native UI bundle, or accesses an installed profile. */
-export async function startCompanyNativeSession({auth,models,defaultModel,runtimeRoot,stateRoot,primaryRuntime,packageManager,gatewayOrigin='https://desktop-gateway.example.invalid',testOnly=false,onStatus=()=>{},onFailure=()=>{},onProfileReady,signal}){
+export async function startCompanyNativeSession(options){
+ const startup=beginWorkspaceStartup();
+ try{
+  const session=await openNativeSession(options,startup);
+  startup.ready();
+  return session;
+ }catch(error){
+  startup.fail(startupFailure(error));
+  throw error;
+ }
+}
+async function openNativeSession({auth,models,defaultModel,runtimeRoot,stateRoot,primaryRuntime,packageManager,gatewayOrigin='https://desktop-gateway.example.invalid',testOnly=false,onStatus=()=>{},onFailure=()=>{},onProfileReady,signal},startup){
  signal?.throwIfAborted();
  if(!auth||!/^M\d{8}$/.test(auth.user?.user_no)||typeof auth.token!=='string'||!auth.token||!(auth.expiresAt>Date.now())||!validModels(models))throw Error('VERIFIED_COMPANY_AUTH_REQUIRED');
  stateDirectory(stateRoot);
@@ -58,6 +70,7 @@ export async function startCompanyNativeSession({auth,models,defaultModel,runtim
    ? fileURLToPath(new URL('../../runtime/primary-runtime/dependencies/node/bin/node.exe',import.meta.url))
    : process.execPath;
   if(!windowsHost && process.versions.electron)env.ELECTRON_RUN_AS_NODE='1';
+  startup.stage('host');
   child=fork(new URL('./company-host-child.mjs',import.meta.url),[],{cwd:workspace,execPath:executable,execArgv:['--expose-internals'],env,silent:true});
  }catch(error){
   // No child/stop lifecycle exists yet. Reclaim every opened listener if bridge
@@ -66,8 +79,8 @@ export async function startCompanyNativeSession({auth,models,defaultModel,runtim
   active=false;session.generation++;
   throw error;
  }
- // Native startup output is consumed without forwarding user paths or diagnostics.
- child.stdout.resume();child.stderr.resume();
+ child.stdout.resume();
+ child.stderr.on('data',startup.stderr);
  const ready=new Promise((resolve,reject)=>{readyResolve=resolve;readyReject=reject;});
  // The existing stop path must complete before the user can retry a slow host.
  const startupTimeout=setTimeout(()=>readyReject(entryError('workspace-timeout')),180_000);startupTimeout.unref();
@@ -92,14 +105,15 @@ export async function startCompanyNativeSession({auth,models,defaultModel,runtim
  })();
  const aborted=()=>{readyReject(Error('DESKTOP_START_CANCELLED'));void stop();};
  signal?.addEventListener('abort',aborted,{once:true});
- child.on('error',()=>readyReject(Error('NATIVE_HOST_START_FAILED')));
+ child.on('error',error=>{startup.fail(startupFailure(error));readyReject(Error('NATIVE_HOST_START_FAILED'));});
  child.on('exit',()=>{clearTimeout(startupTimeout);if(!shutdownComplete){readyReject(Error('NATIVE_HOST_EXITED'));if(reportedReady&&!stopping)onFailure(Error('NATIVE_HOST_EXITED'));}void stop();});
  child.on('message',message=>{
   if(!reportedReady&&!stopping&&message?.type==='startup-progress'&&['modules','profile','plugins','services','desktop'].includes(message.stage)){
+   startup.stage(message.stage);
    onStatus('workspace-'+message.stage);
   }
   if(message?.type==='bootstrap-ready')child.send({type:'maimi-native-start',desktopSecret,home,profileRoot,runtimeRoot,primaryRuntime,packageManager,modelBase:bridge.origin+'/v1',models:models.map(companyModelDescription),modelId:models.find(x=>x.id===defaultModel)?.id ?? models[0].id,capability:bridge.capability});
-  if(message?.type==='fatal')readyReject(Error('NATIVE_HOST_START_FAILED'));
+  if(message?.type==='fatal'&&!reportedReady&&!stopping){startup.fail(message.reason);readyReject(Error('NATIVE_HOST_START_FAILED'));}
   if(message?.type==='shutdown-complete')shutdownComplete=true;
   if(Number.isSafeInteger(message?.requestId)&&controls.has(message.requestId)){
    const request=controls.get(message.requestId);controls.delete(message.requestId);clearTimeout(request.timer);
@@ -133,7 +147,8 @@ export async function startCompanyNativeSession({auth,models,defaultModel,runtim
    inspectQuit:async()=>{const v=await control('quit-inspection');if(typeof v.activeTasks!=='boolean'||typeof v.scheduledTasks!=='boolean')throw Error('NATIVE_CONTROL_INVALID');return {activeTasks:v.activeTasks,scheduledTasks:v.scheduledTasks};},
    updateTasks:async action=>{if(!['inspect','lock','unlock'].includes(action))throw Error('NATIVE_UPDATE_ACTION_INVALID');const v=await control('update-tasks',action);if(typeof v.active!=='boolean')throw Error('NATIVE_CONTROL_INVALID');return v.active;},cloudEntryRequired:false,companyPublishAllowed:false};
  }
- catch(error){await stop();throw error;}
+ catch(error){startup.fail(startupFailure(error));await stop();throw error;}
+ finally{child.stderr.off('data',startup.stderr);child.stderr.resume();}
 }
 
 function entryError(reason){return Object.assign(Error(reason),{name:'CompanySignInError'});}

@@ -9,7 +9,25 @@ const file = path.join(stage,'Maimi.exe');
 const original = path.resolve(process.env.MAIMI_WORK,'prepared/windows/electron/electron.exe');
 const exe = PE.NtExecutable.from(fs.readFileSync(original),{ignoreCert:true});
 const res = PE.NtExecutableResource.from(exe);
-const icon = ResEdit.Data.IconFile.from(fs.readFileSync(path.join(stage,'resources/tray.ico')));
+const tray = fs.readFileSync(path.join(stage,'resources/tray.ico'));
+const icon = ResEdit.Data.IconFile.from(tray);
+// Reuse the exact PNG renditions already shipped in the Windows icon.
+// Keep the high-resolution artwork in the source tree for future builds.
+for (const [size,relative] of [[96,'app/renderer/maimi-icon.png'],[256,'icon.png']]) {
+  for (let i=0; i<tray.readUInt16LE(4); i++) {
+    const entry=6+i*16;
+    if ((tray[entry]||256)!==size || (tray[entry+1]||256)!==size) continue;
+    const length=tray.readUInt32LE(entry+8), start=tray.readUInt32LE(entry+12);
+    const png=tray.subarray(start,start+length);
+    if (png.length!==length || png.length<24 || png.readUInt32BE(0)!==0x89504e47 ||
+        png.readUInt32BE(16)!==size || png.readUInt32BE(20)!==size) continue;
+    const target=path.join(stage,'resources',relative);
+    const stat=fs.lstatSync(target);
+    if (!stat.isFile() || stat.nlink!==1) throw Error('Unexpected icon destination');
+    if (length<stat.size) fs.writeFileSync(target,png);
+    break;
+  }
+}
 for (const group of [...res.entries].filter(entry=>entry.type===14)) {
   ResEdit.Resource.IconGroupEntry.replaceIconsForResource(res.entries,group.id,group.lang,icon.icons.map(item=>item.data));
 }

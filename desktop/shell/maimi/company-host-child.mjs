@@ -7,6 +7,7 @@ import {installDesktopUpdateTaskControl} from './upstream-native/update-tasks.ts
 import {serveDrag} from './company-file-drag.mjs';
 import {localDragResource} from './upstream-native/file-drag.mjs';
 import {createDistributedRuntime} from './distributed-runtime.mjs';
+import {startupFailure} from './workspace-startup.mjs';
 let application,stopping;
 const startup=new AbortController();
 const cancelDrags=serveDrag(()=>application?.ctx,localDragResource);
@@ -49,9 +50,9 @@ process.once('message',async message=>{
   const admission=ctx.connection.authentication.authenticate({headers:{cookie:'dsh-desktop-session='+secret}});
   if('rejection' in admission)throw Error('DESKTOP_LOCAL_ENTRY_UNAVAILABLE');
   await send({type:'ready',url:baseUrl,injections:ctx.webServer.collectIndexInjections(admission.peer)});
- } catch {
+ } catch (error) {
   if(stopping)return;
-  await send({type:'fatal',message:'COMPANY_NATIVE_HOST_START_FAILED'});process.exitCode=1;
+  await send({type:'fatal',message:'COMPANY_NATIVE_HOST_START_FAILED',reason:startupFailure(error)});process.exitCode=1;
   await stop();
  }
 });

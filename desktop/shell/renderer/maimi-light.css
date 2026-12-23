@@ -1,6 +1,17 @@
 /* Shared by the installed workspace, first-run window and update dialogs.
    Native document previews, user images and syntax highlighting are independent. */
 @media (forced-colors: none) {
+  html body:not([data-ds-dark-theme]) button[class$="_primary"][aria-busy]:not(:has(rect)) {
+    background-color: #007e68 !important;
+    color: #fff !important;
+  }
+  html body:not([data-ds-dark-theme]) button[class$="_primary"][aria-busy]:not(:has(rect)):hover:enabled {
+    background-color: #006655 !important;
+  }
+  html body:not([data-ds-dark-theme]) button[class$="_primary"][aria-busy]:disabled {
+    opacity: .48;
+  }
+  [class$="_turnErrorCode"] details summary { cursor: pointer; font: 12px/1.5 system-ui; white-space: nowrap; }
   html body:not([data-ds-dark-theme]) {
     --dsw-alias-bg-base: #eef6ed;
     --dsh-boot-bg: #eef6ed;

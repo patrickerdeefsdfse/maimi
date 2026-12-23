@@ -19,7 +19,7 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "659c6fd2200c80f92e1599273083dcfd0fdc6a5d8339e6db10e5ee3797a24f16"
+      "sha256": "839447c5fe8495ffb2283ab1fa18455a472965fccc2385e115ea6c1a99eb9c63"
     },
     {
       "path": "CONTRIBUTING.md",
@@ -471,7 +471,7 @@
     },
     {
       "path": "desktop/README.md",
-      "sha256": "ab1cd57575a912a635fd21d78a206fb41568da2939a69192f2a6236e62db60aa"
+      "sha256": "f75b737f03f2b3c03a967a1ddc97297c042c37221d171066c178f216c299245d"
     },
     {
       "path": "desktop/assets/Montserrat-OFL.txt",
@@ -759,7 +759,7 @@
     },
     {
       "path": "desktop/scripts/brand.cjs",
-      "sha256": "c018c828cd1fcf60fdafc6e2f2fe15fba84b569082d441461f0bb8fc07d6fd4f"
+      "sha256": "cb6b2ed5fd3de45bf9f866ff2fb2d03df189d817d16e052612691f0715ea935c"
     },
     {
       "path": "desktop/scripts/build_host.mjs",
@@ -791,7 +791,7 @@
     },
     {
       "path": "desktop/scripts/install-files.nsh",
-      "sha256": "25d1df4efb974a7e0a812accd41c6bf456993924c0fe68e604e71b79e06a1cb8"
+      "sha256": "f56a8d991544183b4eaa6c2a5a9f69f68ea1d0a5544511545ec3020dd31ce848"
     },
     {
       "path": "desktop/scripts/installer-recovery.nsh",
@@ -803,7 +803,7 @@
     },
     {
       "path": "desktop/scripts/installer-ui.nsh",
-      "sha256": "84de32f73db3e1f1fa24656b37d17445e4fd2a4eb73db294644ab4882382045d"
+      "sha256": "3f5f0acdc5cdee60af7289c5aea9aa24fcd80b19600cf1f35dd478a54933c13d"
     },
     {
       "path": "desktop/scripts/legacy-paths.nsh",
@@ -955,7 +955,7 @@
     },
     {
       "path": "desktop/shell/maimi/company-desktop-session.mjs",
-      "sha256": "153471ef682595e3f001358ef852ec1378145333a0e0249921cbe4895ec175f5"
+      "sha256": "7fbd9ed8e80c3fb6c620e409090717c51e17e4eeba4f408388502d8dad02735c"
     },
     {
       "path": "desktop/shell/maimi/company-device-login.mjs",
@@ -967,11 +967,11 @@
     },
     {
       "path": "desktop/shell/maimi/company-host-child.mjs",
-      "sha256": "1c5faa875b174f7aa946451cc2654ee3e1ec53eec05785a9dcec9444371b3020"
+      "sha256": "0aa5a28dac9d6d4b02459b2a98daecf408a4ac5a77ef75b29dab144dd336d959"
     },
     {
       "path": "desktop/shell/maimi/company-model-bridge.mjs",
-      "sha256": "22a46e0a795bb68184e4e2178930d5369e66e9b5a98415f8e5b8667703d16294"
+      "sha256": "b565c05e3599cbfd521bdc4920fd507ceef76755db8582e5c120fc3c6ad3ba83"
     },
     {
       "path": "desktop/shell/maimi/company-model-description.mjs",
@@ -979,7 +979,7 @@
     },
     {
       "path": "desktop/shell/maimi/company-model-response.mjs",
-      "sha256": "7a0139a71f27d6f61b97d25c5636910ebb79352e92778efa40d85f452bd95271"
+      "sha256": "1423ec77ecd688826ae43380a5c11d6a8cebc7078ee26f12002a6aa48f27ac60"
     },
     {
       "path": "desktop/shell/maimi/company-search.mjs",
@@ -1122,6 +1122,10 @@
       "sha256": "4ffec210c41d0c2ccdd471aed3099684676765f1b5e4677751c2b4b2df758961"
     },
     {
+      "path": "desktop/shell/maimi/workspace-startup.mjs",
+      "sha256": "25179090d493514a2a2560b4ab124ba6e681258a36c5294ed8a8dc101be8b165"
+    },
+    {
       "path": "desktop/shell/maimi/wps-read/SKILL.md",
       "sha256": "21167c218881d445d8421d8eb73418484a686ac37f4b538ec31987ed7f5cbb42"
     },
@@ -1139,7 +1143,7 @@
     },
     {
       "path": "desktop/shell/package.json",
-      "sha256": "2e0ef37ccfc6658b9226a65ff9ea6a27e16313cd15773465afdce7aa252e3f2a"
+      "sha256": "83d8a5ab8de002c62c97bb4031ae6a4712ada8917fc6f7df2ee6f5442c36c0b8"
     },
     {
       "path": "desktop/shell/pnpm-lock.yaml",
@@ -1171,7 +1175,7 @@
     },
     {
       "path": "desktop/shell/renderer/maimi-light.css",
-      "sha256": "b440baa6cf3a3b6642dee8c83433a4977f02563347ccd38d90db006ca3a50af8"
+      "sha256": "035760c2bc307645c4c9c61b58c19c1b51d533f31d6bd015517e827c0dd13c2a"
     },
     {
       "path": "desktop/shell/renderer/mandatory-update-frame.js",
@@ -1270,6 +1274,10 @@
       "sha256": "e4e7214667f6299a8ab56747a38493bfcac42b3064372969e449f34ef430bf12"
     },
     {
+      "path": "desktop/shell/src/company-chat-failures.ts",
+      "sha256": "dedea8d9b3b5b419874adb536365cfc3ef5cd02535236fbcb1ce4c5f6cf53203"
+    },
+    {
       "path": "desktop/shell/src/company-shell-host.ts",
       "sha256": "65b4f85abbbf77e1dd72af35c5f9e33f92e6b99db315c1bb7857bfc139b06675"
     },
@@ -1347,7 +1355,7 @@
     },
     {
       "path": "desktop/shell/src/main.ts",
-      "sha256": "8e7a571d9e14c7484c5f3ba7cec4f287b853fff6855e534f00d18f842ea5d27c"
+      "sha256": "ffa2df713cd1ec1b37036abe4ae7055ef2ee877ae3d02aa64e233f2341d6cd3d"
     },
     {
       "path": "desktop/shell/src/mandatory-update-ipc.ts",
@@ -1411,7 +1419,7 @@
     },
     {
       "path": "desktop/shell/src/preload-app.ts",
-      "sha256": "8670f94c0fef5229382b62e115ba271b806f4f8a9ec6dbae6ec755b9c3f9e0a9"
+      "sha256": "0f1890ca74010bf12f191c23402af7c8b81a11677c03c26b14d7d124da0193f3"
     },
     {
       "path": "desktop/shell/src/preload-browser.ts",
@@ -1487,7 +1495,7 @@
     },
     {
       "path": "desktop/shell/src/tray.ts",
-      "sha256": "b638b310c86775db9a3c19b9db89b2fe097ae7dcf813497edfe0d612a5027a7b"
+      "sha256": "01be4443a42a3629200406793df986dadf8ebdee61cbe528d2ee64e2f8168106"
     },
     {
       "path": "desktop/shell/src/update-attention.ts",
@@ -1615,7 +1623,7 @@
     },
     {
       "path": "desktop/tests/company-model-response.test.mjs",
-      "sha256": "c6d4d4458bbe41ff4f460822333b835b9cf951cd13f26178f2bf6d18c16a92fe"
+      "sha256": "9eb802744f0d3ea3a647a5284d2fccfacc53fb198cec5d35ac25ea51f683d24a"
     },
     {
       "path": "desktop/tests/company-search.test.mjs",
@@ -1640,6 +1648,10 @@
     {
       "path": "desktop/tests/distribution-recovery.test.mjs",
       "sha256": "e04c3b67c777669f1f7a5a0094bac38f512b12495219c295f1e5ee9d2513bdc5"
+    },
+    {
+      "path": "desktop/tests/employee-failures.test.mjs",
+      "sha256": "679b81be4b679e39f61355497cafdd6394b609b17de029793ab19508f2489cb6"
     },
     {
       "path": "desktop/tests/ew-continuation.test.mjs",
@@ -1696,6 +1708,10 @@
     {
       "path": "desktop/tests/workspace-read-ahead.test.mjs",
       "sha256": "1381d136732fd311d079919b863c6a019f729a9b100981202d553e461d4b281a"
+    },
+    {
+      "path": "desktop/tests/workspace-startup.test.mjs",
+      "sha256": "e73d16c7b1b30cff742c1aa254d19aa9dc182798305a5bf197c2f47a157db137"
     },
     {
       "path": "docs/2026-12-09-runtime-verification.md",
@@ -3111,7 +3127,7 @@
     },
     {
       "path": "server/release.json",
-      "sha256": "dac4b7ee5c54086234b341dc037eee8a71cbc6ccdd0694c9e6cb247fba675db8"
+      "sha256": "80c23d2125c7840d414fe2a9736e7e26afff54f7ba171ea530e1b6c235bc27f7"
     },
     {
       "path": "server/storage/nfs_owner_provisioner.py",

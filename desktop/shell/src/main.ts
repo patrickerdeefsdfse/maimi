@@ -8,7 +8,7 @@ import { isDesktopUpdateChannel } from './settings-file.ts'
 import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-product-analytics/types'
 import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
 import { ewPageLink, isEwPagePath } from '../maimi/ew-links.mjs'
-import { access, readFile, realpath, writeFile } from 'node:fs/promises'
+import { access, readFile, realpath, writeFile, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
@@ -339,7 +339,7 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
       sandbox: true,
       webSecurity: true,
       webviewTag: primary,
-      devTools: true,
+      devTools: !app.isPackaged,
     },
   })
   window.webContents.setWindowOpenHandler(({ url }) => {
@@ -1430,7 +1430,10 @@ async function main(): Promise<void> {
       ? dialog.showMessageBox(owner, options) : dialog.showMessageBox(options)
     owner?.setProgressBar(2)
     try {
-      const detail = await CompanyNativeDesktopHost.selfCheck(companyActiveHost)
+      const check = await CompanyNativeDesktopHost.selfCheck(companyActiveHost)
+      const startup = await import(pathToFileURL(join(app.getAppPath(), 'maimi', 'workspace-startup.mjs')).href)
+        .then(module => module.workspaceStartupSummary()).catch(() => '')
+      const detail = [check, startup].filter(Boolean).join('\n')
       const answer = await show({type:'info', title:'麦米环境自检', message:'环境自检结果',
         detail, buttons:['关闭','复制诊断摘要'], defaultId:0, cancelId:0})
       if(answer.response===1) clipboard.writeText(detail)
@@ -1438,7 +1441,29 @@ async function main(): Promise<void> {
       await show({type:'warning',message:'暂时无法完成环境自检。请重开桌面客户端后再试。'})
     } finally { checkingCompanyEnvironment=false; if (owner && !owner.isDestroyed()) owner.setProgressBar(-1) }
   }
+  const exitMarker = join(app.getPath('userData'), 'exit-on-close-v1')
+  let exitOnClose = process.platform === 'win32' && COMPANY_CANDIDATE &&
+    await readFile(exitMarker, 'utf8').then(value => value === 'exit', () => false)
+  let savingCloseChoice = false
+  const changeCloseChoice = async (enabled: boolean): Promise<void> => {
+    if (savingCloseChoice || enabled === exitOnClose) return
+    savingCloseChoice = true
+    try {
+      if (enabled) await writeFile(exitMarker, 'exit', { flag: 'wx' })
+      else await unlink(exitMarker)
+      exitOnClose = enabled
+    } catch {
+      await dialog.showMessageBox({type:'warning',message:'无法保存关闭窗口的偏好，仍使用原设置。'})
+    } finally {
+      savingCloseChoice = false
+      refreshApplicationMenu()
+    }
+  }
   const applicationItems = (): MenuItemConstructorOptions[] => [
+    ...(COMPANY_CANDIDATE && process.platform === 'win32' ? [{
+      type: 'checkbox' as const, label: '关闭窗口时退出麦米', checked: exitOnClose, enabled: !savingCloseChoice,
+      click: () => { void changeCloseChoice(!exitOnClose) },
+    }] : []),
     ...COMPANY_CANDIDATE ? [{
       label: '环境自检', enabled: !checkingCompanyEnvironment, click: () => {void showCompanyEnvironment()},
     }, {
@@ -1465,7 +1490,7 @@ async function main(): Promise<void> {
         quitWithoutConfirmation()
       } },
     ] : [],
-    { role: 'toggleDevTools', label: currentDesktopLocale().messages.toggleDevToolsMenu },
+    ...development ? [{ role: 'toggleDevTools' as const, label: currentDesktopLocale().messages.toggleDevToolsMenu }] : [],
     { type: 'separator' },
     ...hideCommands,
     { role: 'quit', ...(darwin ? { label: currentDesktopLocale().messages.quitApplication }
@@ -1478,9 +1503,9 @@ async function main(): Promise<void> {
   ]
   const refreshApplicationMenu = (): void => {
     Menu.setApplicationMenu(Menu.buildFromTemplate(process.platform === 'win32'
-      ? windowsDevToolsShortcuts : [{
+      ? (development ? windowsDevToolsShortcuts : []) : [{
         label: darwin ? app.name : currentDesktopLocale().messages.application,
-        submenu: [...applicationItems(), devToolsF12Shortcut],
+        submenu: [...applicationItems(), ...(development ? [devToolsF12Shortcut] : [])],
       }, ...platformMenus()]))
     tray?.relabel()
   }
@@ -1490,6 +1515,8 @@ async function main(): Promise<void> {
     // The tray is the way back to a hidden window; without it, relaunching the application still focuses it.
     try {
       tray = new DesktopTray({ iconPath: trayIconPath, locale: currentDesktopLocale,
+        closePreference: COMPANY_CANDIDATE ? () => ({ checked: exitOnClose, enabled: !savingCloseChoice,
+          change: () => { void changeCloseChoice(!exitOnClose) } }) : undefined,
         open: () => { focusPrimaryWindow() }, quit: () => { app.quit() } })
     } catch (error) { console.warn('desktop tray: unavailable', error) }
   }
@@ -1601,11 +1628,12 @@ async function main(): Promise<void> {
     browserGuests.bind(window, (guest, name) => shortcuts.attachGuest(window, guest, name))
     shortcuts.attach(window)
     window.on('focus', automaticCheck)
-    // Closing hides: the page and the Host keep running, and the next show resumes the same document.
+    // Opt-in exit uses the same active-task and shutdown checks as the tray.
     window.on('close', (event) => {
       if (quitting || shellInstallerOwnsQuit || sessionEnding) return
       event.preventDefault()
       if (updateDialog.isOpen) { updateDialog.focus(); return }
+      if (exitOnClose) { app.quit(); return }
       const hide = (): void => {
         if (!quitting && !shellInstallerOwnsQuit && !sessionEnding && !window.isDestroyed()) hideMainWindow(window)
       }

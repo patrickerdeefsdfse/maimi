@@ -145,6 +145,32 @@ BrandingText "麦米办公助手"
       SetErrors
   FunctionEnd
 
+  ; Keep the previous pointer from older versions and index each snapshot
+  ; separately. Registry value names may contain backslashes. Replaying an
+  ; interrupted commit is idempotent; these paths are never deletion inputs.
+  Function MaimiRememberPrevious
+    Exch $6
+    Push $7
+    ReadRegStr $7 HKCU "${INSTALL_REGISTRY_KEY}" MaimiPreservedFiles
+    ClearErrors
+    StrCmp $7 "" remember
+    StrCmp $7 $6 remember
+    WriteRegStr HKCU "${INSTALL_REGISTRY_KEY}" "MaimiPreservedFiles:$7" "$7"
+    IfErrors rememberFailed
+    remember:
+      WriteRegStr HKCU "${INSTALL_REGISTRY_KEY}" "MaimiPreservedFiles:$6" "$6"
+      IfErrors rememberFailed
+      WriteRegStr HKCU "${INSTALL_REGISTRY_KEY}" MaimiPreservedFiles "$6"
+      IfErrors rememberFailed
+      ClearErrors
+      Goto rememberDone
+    rememberFailed:
+      SetErrors
+    rememberDone:
+      Pop $7
+      Pop $6
+  FunctionEnd
+
   ; A stage is journalled before extraction. Until the registry commit,
   ; prefer the previous snapshot. Never rename an unmarked live directory
   ; or replace an entry created by a different process.
@@ -221,8 +247,12 @@ BrandingText "麦米办公助手"
     savePrevious:
       IntOp $3 $3 & 0x410
       StrCmp $3 16 0 blocked
-      ClearErrors
-      WriteRegStr HKCU "${INSTALL_REGISTRY_KEY}" MaimiPreservedFiles "$1\previous"
+      ; An interrupted first install may have swapped an empty target.
+      ; Only remove the empty directory in this verified committed stage.
+      System::Call 'kernel32::RemoveDirectoryW(w "$1\previous") i .r3'
+      StrCmp $3 1 clearCommitted
+      Push "$1\previous"
+      Call MaimiRememberPrevious
       IfErrors blocked
     clearCommitted:
       Call MaimiClearJournal
@@ -285,7 +315,8 @@ BrandingText "麦米办公助手"
       StrCpy $maimiIssue "$maimiDirectoryMessage$\r$\n$INSTDIR"
       Call MaimiNotifyFailure
     Call MaimiCheckWritable
-    StrCpy $R0 0
+    MaimiStartExitWait:
+      StrCpy $R0 0
     MaimiWaitForExit:
       IfFileExists "$INSTDIR\Maimi.exe" 0 MaimiExitReady
       System::Call 'kernel32::CreateFileW(w "$INSTDIR\Maimi.exe", i 0x40000000, i 0, p 0, i 3, i 0x80, p 0) p .R1 ?e'
@@ -298,7 +329,7 @@ BrandingText "麦米办公助手"
       ${EndIf}
       StrCpy $maimiIssue "麦米仍在使用中或无法写入（Windows 错误 $R2）。请保存工作，完全退出麦米后重试。"
       IfSilent MaimiWaitFailed
-      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$maimiIssue" IDRETRY MaimiWaitForExit
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$maimiIssue" IDRETRY MaimiStartExitWait
       SetErrorLevel 2
       Quit
     MaimiWaitFailed:

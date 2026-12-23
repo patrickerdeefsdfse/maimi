@@ -12,6 +12,7 @@ export interface DesktopTrayOptions {
   readonly open: () => void
   /** Request quit through the same confirmation as every other quit entry. */
   readonly quit: () => void
+  readonly closePreference?: () => { checked: boolean; enabled: boolean; change: () => void }
 }
 
 /** Tray icon present for the whole run, not only while the window is hidden. */
@@ -32,8 +33,11 @@ export class DesktopTray {
     if (tray === undefined) return
     const { messages } = this.options.locale()
     tray.setToolTip(messages.aboutProduct)
+    const preference = this.options.closePreference?.()
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: messages.openApplication, click: () => { this.options.open() } },
+      ...(preference ? [{ label: '关闭窗口时退出麦米', type: 'checkbox' as const, checked: preference.checked,
+        enabled: preference.enabled, click: preference.change }] : []),
       { type: 'separator' },
       { label: messages.quitApplication, click: () => { this.options.quit() } },
     ]))

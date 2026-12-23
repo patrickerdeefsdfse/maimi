@@ -3,7 +3,8 @@
   ; away also preserves unknown files without merging them into a new build.
   SetOutPath "$PLUGINSDIR"
   Call MaimiRetireInterruptedStage
-  StrCpy $maimiAttempt 0
+  MaimiStartCommit:
+    StrCpy $maimiAttempt 0
   MaimiTryCommit:
     IntOp $maimiAttempt $maimiAttempt + 1
     Call MaimiValidateDestination
@@ -48,7 +49,7 @@
       Goto MaimiTryCommit
     ${EndIf}
     IfSilent MaimiExtractFailed
-    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$maimiIssue$\r$\n原目录保持不变。请关闭占用麦米文件的程序并重试。$\r$\n$INSTDIR" IDRETRY MaimiTryCommit
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$maimiIssue$\r$\n原目录保持不变。请关闭占用麦米文件的程序并重试。$\r$\n$INSTDIR" IDRETRY MaimiStartCommit
     Call MaimiClearJournal
     Call MaimiDiscardStage
     SetErrorLevel 2
@@ -68,12 +69,21 @@
     ClearErrors
     RMDir "$maimiBackup"
     IfErrors 0 MaimiRetired
-      WriteRegStr HKCU "${INSTALL_REGISTRY_KEY}" MaimiPreservedFiles "$maimiBackup"
+      Push "$maimiBackup"
+      Call MaimiRememberPrevious
+      IfErrors MaimiPreserveJournal
       IfSilent +2
         MessageBox MB_OK|MB_ICONINFORMATION "升级完成。目录中的额外文件或占用中的文件已保留在$\r$\n$maimiBackup"
   MaimiRetired:
     Call MaimiClearJournal
     Delete "$maimiRoot\.maimi-stage.ini"
     RMDir "$maimiRoot"
+    Goto MaimiRetireComplete
+  MaimiPreserveJournal:
+    ; Registration succeeded. Keep the stage marker and journal for the
+    ; next run if the backup index could not be saved.
+    IfSilent MaimiRetireComplete
+    MessageBox MB_OK|MB_ICONEXCLAMATION "升级已完成。未能登记备份，请记下文件位置并联系公司 IT。$\r$\n$maimiBackup"
+  MaimiRetireComplete:
     SetOutPath "$INSTDIR"
     ClearErrors
