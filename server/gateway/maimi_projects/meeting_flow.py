@@ -12,7 +12,9 @@ import zipfile
 
 from .contracts import card, table, notice, invoke_action, text
 from .meeting import KINDS, CATEGORIES, MAX_INPUT, MAX_DOCX, MAX_ARCHIVE, MeetingFailure, inspect_input, render_package
-from .service import ProjectFailure, object_args, ref, CARD_MEDIA
+from .service import ProjectFailure, object_args, ref
+
+DOCX_MEDIA = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 
 
 def failure_card(job_id, code):
@@ -229,7 +231,7 @@ async def _invoke(service, ctx, action, args):
             raise ProjectFailure(413, 'meeting_archive_output_too_large')
     for item in rendered[len(published):]:
         await service._authorize(ctx, 'meeting')
-        artifact = await service.files.write(ctx, item['name'], item['data'], CARD_MEDIA)
+        artifact = await service.files.write(ctx, item['name'], item['data'], DOCX_MEDIA)
         published.append({'meeting_kind': item['meeting_kind'], 'category': item['category'], 'artifact': artifact,
                           'sha256': hashlib.sha256(item['data']).hexdigest()})
         job['published_documents'] = list(published)

@@ -13,7 +13,8 @@ async def terminal_execution(manager, record):
         return False
     spec, state = pod['spec'], pod.get('status', {})
     if (spec.get('nodeName') != handle.node_name or spec.get('restartPolicy') != 'Never'
-            or state.get('phase') not in ('Failed', 'Succeeded') or state.get('ephemeralContainerStatuses')):
+            or state.get('phase') not in ('Failed', 'Succeeded') or spec.get('ephemeralContainers')
+            or state.get('ephemeralContainerStatuses')):
         return False
     for spec_key, status_key in [('containers', 'containerStatuses'), ('initContainers', 'initContainerStatuses')]:
         names = {c['name'] for c in spec.get(spec_key, [])}

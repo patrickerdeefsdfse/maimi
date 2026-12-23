@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { app, session, type BrowserWindow, type Session, type WebContents } from 'electron'
 import type { DesktopBrowserLeaseId, DesktopBrowserOpenRequest, DesktopBrowserReservation } from '@deepseek-ai/dsh-client-ui-sidebar-browser/types'
 import { DESKTOP_IPC } from './ipc.ts'
+import { isLocalAddress } from './address-policy.ts'
 
 interface GuestLease {
   readonly owner: WebContents
@@ -161,10 +162,10 @@ export class DesktopBrowserGuests {
   }
 
   private isApplicationHost(url: URL): boolean {
+    if (isLocalAddress(url.hostname)) return true
     const value = this.hostUrl()
     if (value === undefined) return false
     const host = new URL(value)
-    return url.port === host.port
-      && (url.hostname === host.hostname || ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
+    return url.hostname.replace(/\.+$/, '') === host.hostname.replace(/\.+$/, '')
   }
 }

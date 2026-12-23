@@ -549,7 +549,10 @@ class PostgresReservations(LifecycleStore):
             await self._event(op,generation,target,{'code':code} if code else {})
             return _record(await cur.fetchone(),owner)
 
-    async def mark_deleting(self, op, generation):
+    async def mark_deleting(self, op, generation, *, terminal_unconfirmed_handoff=False):
+        if terminal_unconfirmed_handoff:
+            require(self.role == 'execution' and temporary_turn_owner(op.owner), 'TEMPORARY_TERMINAL_SCOPE_INVALID')
+            return await self._state(op, generation, 'DELETING', 'TEMPORARY_TERMINAL_HANDOFF_UNCONFIRMED')
         return await self._state(op,generation,'DELETING')
 
     async def mark_uncertain(self, op, generation, code='EXTERNAL_RESULT_UNKNOWN'):

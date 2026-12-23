@@ -10,6 +10,7 @@ login, chat, upload store, AI key or browser application is introduced here.
 from __future__ import annotations
 
 from app.site_access import configured_staff_group
+from app.builtin_skill_grants import EXPLICIT_PROJECTS
 
 import asyncio
 import re
@@ -113,7 +114,7 @@ class ProjectSkillService:
                 raise ProjectFailure(403,'project_not_authorized')
         if key and key not in ACTIVE_KEYS:
             raise ProjectFailure(404, 'project_not_found')
-        if key == 'sales-order-approval' and ctx.location != 'cloud':
+        if key in EXPLICIT_PROJECTS and ctx.location != 'cloud':
             raise ProjectFailure(403, 'project_not_authorized')
         if key == 'infrastructure-monitor' and (ctx.user_no not in MONITOR_USERS or ctx.location != 'cloud'):
             raise ProjectFailure(403, 'project_not_authorized')
@@ -127,7 +128,7 @@ class ProjectSkillService:
             from app.plugin_admin import inventory
             grants = {r['plugin_key'] for r in await asyncio.to_thread(inventory,ctx.user_no) if r['effective']}
         else:
-            grants = set(ACTIVE_KEYS)
+            grants = set(ACTIVE_KEYS) - EXPLICIT_PROJECTS
         for key in ACTIVE_KEYS:
             if key not in grants:
                 continue
@@ -167,10 +168,13 @@ class ProjectSkillService:
             from app.plugin_admin import project_granted
             if ctx.location != 'cloud' or not await asyncio.to_thread(project_granted,ctx.user_no,'employee-badges'):
                 results = [row for row in results if row.get('connector') != 'employee-badges']
-        if any(row.get('connector') == 'sales-order-approval' for row in results):
+        if ctx.location == 'cloud':
             from app.plugin_admin import project_granted
-            if ctx.location != 'cloud' or not await asyncio.to_thread(project_granted,ctx.user_no,'sales-order-approval'):
-                results = [row for row in results if row.get('connector') != 'sales-order-approval']
+            for key in {row.get('connector') for row in results}.intersection(ACTIVE_KEYS):
+                if not await asyncio.to_thread(project_granted, ctx.user_no, key):
+                    results = [row for row in results if row.get('connector') != key]
+        else:
+            results = [row for row in results if row.get('connector') not in EXPLICIT_PROJECTS]
         return [r for r in results if r['connector'] in KEYS and (r['connector'] != 'infrastructure-monitor' or
                 (ctx.user_no in MONITOR_USERS and ctx.location == 'cloud')) and
                 (r['connector'] != 'service' or (ctx.user_no in MONITOR_USERS and ctx.location == 'cloud'))]

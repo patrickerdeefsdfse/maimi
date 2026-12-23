@@ -30,6 +30,8 @@ from fastapi.responses import JSONResponse, Response
 from . import cloud_retention as retention
 from . import project_card_lifecycle as card_lifecycle
 from . import personal_cloud as cloud
+from . import db_pool
+from .builtin_skill_grants import visible_projects
 from .history_store import _connect
 from .iam_oauth import IAMFailure
 from . import storage_lifecycle as managed_storage
@@ -235,12 +237,18 @@ class Database:
 
     @asynccontextmanager
     async def lock(self, access, authorize):
-        guard = await retention._finish_thread(self.connect)
-        guard.autocommit = True
+        guard = None
         name = 'maimi-project:' + access.owner + ':' + access.session_id
         locked = False
         try:
             def attempt():
+                nonlocal guard
+                # The short transaction pool returns a context manager. A session
+                # lock must keep one private connection through the entire job.
+                # Keep the reference even if opening is cancelled mid-thread.
+                if guard is None:
+                    guard = db_pool.dedicated()
+                    guard.autocommit = True
                 with guard.cursor() as cur:
                     cur.execute('SELECT pg_try_advisory_lock(hashtextextended(%s,0)) AS locked', (name,))
                     return cur.fetchone()['locked']
@@ -264,7 +272,8 @@ class Database:
                             cur.execute('SELECT pg_advisory_unlock(hashtextextended(%s,0))', (name,))
                 finally:
                     guard.close()
-            await retention._finish_thread(close)
+            if guard is not None:
+                await retention._finish_thread(close)
 
 
 class StatePort:
@@ -1076,11 +1085,11 @@ class ProjectRuntime:
             pass
 
     async def job_value(self, access, row):
-        if row.get('connector') in {'sales-order-approval','employee-badges'}:
+        if row.get('connector') in {*ACTIVE_KEYS, 'employee-badges'}:
             from .plugin_admin import project_granted
             if not await asyncio.to_thread(project_granted, access.actor.user_no, row['connector']):
                 return {'status':'failed','job_id':str(row['job_id']),'detail':'project_not_authorized'}
-        if row.get('connector') == 'service' and access.actor.user_no not in SERVICE_USERS:
+        if row.get('connector') in {'service','infrastructure-monitor'} and access.actor.user_no not in SERVICE_USERS:
             raise failure('project_not_authorized')
         result = {'status': row['status'], 'job_id': str(row['job_id'])}
         if row['status'] in {'running','cancelling'}:
@@ -1108,6 +1117,8 @@ class ProjectRuntime:
         if not row or not row['encrypted_result'] or connector is not None and row['connector'] != connector:
             raise failure('project_parent_job_invalid', 404)
         if row['connector'] not in KEYS or (row['connector'] in {'infrastructure-monitor','service'} and access.actor.user_no not in SERVICE_USERS):
+            raise failure('project_not_authorized')
+        if row['connector'] in ACTIVE_KEYS and row['connector'] not in visible_projects(cur, access.actor.user_no):
             raise failure('project_not_authorized')
         value = self.db.unseal(access, 'job:' + parent, row['encrypted_result'])
         if not isinstance(value, dict) or value.get('parent_job_id') is not None:
@@ -1165,9 +1176,9 @@ class ProjectRuntime:
                     raise failure('project_history_index_invalid', 409)
             clauses = ["owner_key=%s", "session_id=%s", "status='completed'", 'encrypted_result IS NOT NULL', "connector <> 'employee-cards'"]
             parameters = list(access.identity)
-            from .plugin_admin import VERSION
-            clauses.append("(connector <> 'sales-order-approval' OR NOT EXISTS (SELECT FROM platform.enterprise_plugin_grants WHERE user_no=%s AND plugin_key='sales-order-approval' AND version=%s AND NOT enabled))")
-            parameters.extend((access.actor.user_no, VERSION))
+            allowed = (KEYS - set(ACTIVE_KEYS)) | visible_projects(cur, access.actor.user_no)
+            clauses.append("connector=ANY(%s)")
+            parameters.append(sorted(allowed))
             from .badge_grants import BADGE_GRANT_QUERY
             from .plugin_admin import USER
             if USER.fullmatch(access.actor.user_no or ''):
@@ -1442,15 +1453,16 @@ async def dispatch(lease, operation, body):
         return await svc.files.current_step()
     if operation == 'results':
         def jobs(cur, _):
+            allowed = (KEYS - set(ACTIVE_KEYS)) | visible_projects(cur, access.actor.user_no)
+            if access.actor.user_no not in SERVICE_USERS:
+                allowed -= {'service'}
             # An exact history request also needs the exact job's terminal
             # status. The former global recent-error list omitted cancelled
             # jobs and could hide a failure behind a newer successful action.
             # History validates these IDs before this transaction is called.
             if body.get('history_job_ids') is not None:
-                allowed = sorted(KEYS - ({'infrastructure-monitor','service'} if access.actor.user_no not in
-                    configured_staff_group('MAIMI_AUTHORIZED_STAFF_GROUP_2') else set()))
                 cur.execute("SELECT * FROM platform.project_jobs WHERE owner_key=%s AND session_id=%s AND job_id=ANY(%s::uuid[]) AND connector=ANY(%s) ORDER BY created_at,job_id",
-                            (*access.identity, body['history_job_ids'], allowed))
+                            (*access.identity, body['history_job_ids'], sorted(allowed)))
                 return cur.fetchall()
             cur.execute("SELECT * FROM platform.project_jobs WHERE owner_key=%s AND session_id=%s AND status IN ('running','cancelling') ORDER BY created_at LIMIT 4", access.identity)
             active = cur.fetchall()
@@ -1460,7 +1472,7 @@ async def dispatch(lease, operation, body):
                   AND done.session_id=failed.session_id AND done.connector=failed.connector
                   AND done.action=failed.action AND done.status='completed' AND done.created_at>failed.created_at)
                 ORDER BY created_at DESC LIMIT 12""", access.identity)
-            return active + cur.fetchall()
+            return [row for row in active + cur.fetchall() if row['connector'] in allowed]
         history_requested = bool(history_fields.intersection(body))
         history = await r.history(access, body) if history_requested else {
             'history': [], 'history_next_cursor': None, 'history_remaining_job_ids': []}

@@ -1,5 +1,9 @@
 /* Shared by the installed workspace, first-run window and update dialogs.
    Native document previews, user images and syntax highlighting are independent. */
+[data-maimi-original] { display: none !important; }
+[data-maimi-projection="message"] { color: var(--dsw-alias-label-secondary); }
+details[data-maimi-projection="code"] { color: var(--dsw-alias-label-tertiary); font: var(--dsw-font-markdown-code-block-small); overflow-wrap: anywhere; max-width: 14em; }
+details[data-maimi-projection="code"] summary { cursor: pointer; font: 12px/1.5 system-ui; white-space: nowrap; }
 @media (forced-colors: none) {
   html body:not([data-ds-dark-theme]) button[class$="_primary"][aria-busy]:not(:has(rect)) {
     background-color: #007e68 !important;
@@ -11,7 +15,6 @@
   html body:not([data-ds-dark-theme]) button[class$="_primary"][aria-busy]:disabled {
     opacity: .48;
   }
-  [class$="_turnErrorCode"] details summary { cursor: pointer; font: 12px/1.5 system-ui; white-space: nowrap; }
   html body:not([data-ds-dark-theme]) {
     --dsw-alias-bg-base: #eef6ed;
     --dsh-boot-bg: #eef6ed;

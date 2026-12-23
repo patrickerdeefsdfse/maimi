@@ -7,6 +7,7 @@ import { resolveDragFileName } from '@deepseek-ai/dsh-util-file-drag'
 import { randomUUID } from 'node:crypto'
 import type { FileSaveResult } from '@deepseek-ai/dsh-client-ui-file-actions/types'
 import { DESKTOP_IPC } from './ipc.ts'
+import { needsSaveDialog, readClipboardImage } from './image-download.ts'
 import { resolveDurationMs } from './duration-env.ts'
 
 /** @param value - untrusted IPC input. @returns captured URL and destination policy. */
@@ -58,7 +59,7 @@ export function installFileActions(
         mediaType: item.getMimeType() || entry.request.mediaType || '',
       })
       let destination = join(app.getPath('downloads'), name)
-      if (entry.request.mode === 'saveAs') {
+      if (entry.request.mode === 'saveAs' || needsSaveDialog(name)) {
         item.setSaveDialogOptions({ defaultPath: destination, properties: ['showOverwriteConfirmation', 'createDirectory'] })
       } else {
         const extension = extname(destination)
@@ -136,18 +137,6 @@ export function installFileActions(
   ipcMain.handle(DESKTOP_IPC.clipboardImageRead, async (event, value: unknown) => {
     const owner = assertOwner(event)
     if (typeof value !== 'string') throw new Error('Invalid image URL')
-    const checkedUrl = (value: string): URL => {
-      const url = new URL(value)
-      const host = hostUrl()
-      const application = host === undefined ? undefined : new URL(host)
-      if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password
-        || application !== undefined && url.port === application.port
-        && (url.hostname === application.hostname || ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) {
-        throw new Error('Invalid image URL')
-      }
-      return url
-    }
-    let url = checkedUrl(value)
     const contents = owner.webContents
     const lifetime = new AbortController()
     const abort = (): void => { lifetime.abort() }
@@ -158,32 +147,10 @@ export function installFileActions(
     contents.on('did-start-navigation', navigate)
     try {
       const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(timeoutMs)])
-      let response: Response
-      for (let redirects = 0; ; redirects++) {
-        response = await fetch(url, { signal, redirect: 'manual', credentials: 'omit', referrerPolicy: 'no-referrer' })
-        if (![301, 302, 303, 307, 308].includes(response.status)) break
-        await response.body?.cancel()
-        const location = response.headers.get('location')
-        if (redirects >= 20 || location === null) throw new Error('Invalid image redirect')
-        url = checkedUrl(new URL(location, url).href)
-      }
-      if (!response.ok) throw new Error('Original image unavailable')
-      const reader = response.body?.getReader()
-      if (reader === undefined) throw new Error('Original image unavailable')
-      const chunks: Uint8Array[] = []
-      let size = 0
-      try {
-        for (;;) {
-          const chunk = await reader.read()
-          if (chunk.done) break
-          size += chunk.value.byteLength
-          if (size > maxBytes) throw new Error('Original image exceeds the download limit')
-          chunks.push(chunk.value)
-        }
-      } finally { await reader.cancel(); reader.releaseLock() }
+      const image = await readClipboardImage(value, hostUrl(), maxBytes, signal)
       assertOwner(event)
-      lifetime.signal.throwIfAborted()
-      return { bytes: new Uint8Array(Buffer.concat(chunks)), mediaType: response.headers.get('content-type') ?? '' }
+      signal.throwIfAborted()
+      return image
     } finally {
       owner.removeListener('closed', abort)
       contents.removeListener('did-start-navigation', navigate)

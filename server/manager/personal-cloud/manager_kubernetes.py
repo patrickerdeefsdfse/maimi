@@ -28,7 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from k8s_worker_provider import Handle, WorkerSpec, WorkerExited
 from worker_reservations import ReservationError
-from deletion_followup import schedule_deletion_check
+from deletion_followup import deletion_in_progress, finish_returning, schedule_deletion_check
 from execution_pool import RANK
 from chat_retention import business_hours, memory_healthy, retained_seconds
 
@@ -372,50 +372,9 @@ class ManagerService:
                 admitted.cancel()
 
     async def finish_returning_chat(self, op, record):
-        # A returning browser can arrive during normal node teardown, while the
-        # scheduled reconciler is backing off. Only an authenticated, already
-        # drained chat worker is eligible. Keep the existing independent proofs.
-        if (not self.store.capacity.pool or getattr(self.store, 'role', None) != 'chat'
-                or record['purpose'] != 'worker' or not record.get('handle')
-                or not record.get('release_pending') or record.get('attention_required')
-                or self.return_proof_slots.locked()):
+        if getattr(self.store, 'role', None) != 'chat':
             return False
-        now = time.monotonic()
-        key = (record['owner'], record['generation'])
-        if self.return_proof_next.get(key, 0) > now:
-            return False
-        if len(self.return_proof_next) >= self.settings.maximum_hosts:
-            self.return_proof_next = {k: v for k, v in self.return_proof_next.items() if v > now}
-            if len(self.return_proof_next) >= self.settings.maximum_hosts:
-                return False
-        # The gateway polls a returning chat every two seconds. Limit probes
-        # per generation and bound total in-flight verification separately.
-        self.return_proof_next[key] = now + 2.0
-        handle = self.handle(record)
-        async def stopped():
-            state = await self.provider.observe_deleted(handle)
-            if state.get('api_absent') is True:
-                return await self.termination(handle)
-        async with self.return_proof_slots:
-            try:
-                # A successful proof samples the same node twice, at least
-                # one second apart. Allow for both CRI and filesystem scans.
-                proof = await asyncio.wait_for(stopped(), 6.0)
-            except asyncio.TimeoutError:
-                # The read-only HTTP transport in a worker thread may still be
-                # unwinding its 15-second socket timeout. Back off for this UID.
-                self.return_proof_next[key] = time.monotonic() + 15
-                return False
-            except Exception:
-                # This opportunistic observation has no authority to alter the
-                # normal retry/attention schedule or mark a generation gone.
-                return False
-        if proof is None:
-            return False
-        # Publication, cleanup and release must finish under the owner lock.
-        # Do not place a disconnect or observation timeout around these writes.
-        await self.finish_termination(op, record, proof=proof)
-        return True
+        return await finish_returning(self, op, record)
 
     async def _open(self, owner, body, admitted=None):
         async with self.store.operation(owner) as op:
@@ -454,7 +413,7 @@ class ManagerService:
                     # Never rerun the caller's operation. It polls and obtains a
                     # new generation only after independent termination proof.
                     await self.store.mark_deleting(op,record['generation'])
-                    result = await self.provider.delete_worker(self.handle(record))
+                    result = await self.provider.delete_worker(self.handle(record), drained=True)
                     if type(result.get('api_absent')) is bool:
                         schedule_deletion_check(self, record)
                     return JSONResponse({'status':'starting','phase':'releasing_for_resource_upgrade','retry_after':2},status_code=202)
@@ -471,6 +430,7 @@ class ManagerService:
                 return JSONResponse(record, status_code=202)
             if admitted is not None and not admitted.done():
                 admitted.set_result(None)
+            creation_possible = False
             try:
                 spec = WorkerSpec(owner, record['generation'],
                     max(1, (len(encoded) + CATALOG_CHUNK_BYTES - 1) // CATALOG_CHUNK_BYTES),
@@ -493,7 +453,10 @@ class ManagerService:
                     await self.store.bind_runtime_fingerprint(op,record['generation'],hashlib.sha256(token.encode('ascii')).hexdigest())
                     await self.store.assert_operation(op)
                     secret_uid = await self.bootstrap.ensure(spec, token, lease=body.lease, catalog=body.catalog)
-                    await self.store.assert_operation(op)
+                    # The durable transition and owner fence precede the first
+                    # possible worker creation. No replay on a lost response.
+                    await self.store.begin_worker_creation(op, record['generation'])
+                    creation_possible = True
                     handle = await self.provider.create_worker(spec, secret_uid, uids)
                     await self.store.bind(op, record['generation'], handle)
                     record = await self.store.get(owner)
@@ -518,6 +481,9 @@ class ManagerService:
                 await self.store.mark_uncertain(op, record['generation'], 'WORKER_START_EXITED', termination=exc.diagnostic)
                 raise HTTPException(503, 'personal_cloud_worker_start_exited') from None
             except BaseException:
+                if not creation_possible:
+                    await self.store.cancel_preparation(op, record['generation'])
+                    raise
                 # Includes cancelled manager shutdown and lost create response.
                 # No automatic release, delete retry, or replacement generation.
                 await self.store.mark_uncertain(op, record['generation'], 'WORKER_START_INCOMPLETE')
@@ -647,14 +613,15 @@ class ManagerService:
                 'idle_for_seconds': max(0, int(now - max(record['touched'], record.get('work_touched', 0)))),
                 'busy': busy}
 
-    async def terminate(self, op, record, *, follow_up=False):
+    async def terminate(self, op, record, *, follow_up=False, drained=False):
         await self.store.mark_deleting(op, record['generation'])
         handle = self.handle(record)
         await self.store.assert_operation(op)
-        result = await self.provider.delete_worker(handle)
-        if follow_up and result.get('api_absent') is False and schedule_deletion_check(self, record):
+        result = await self.provider.delete_worker(handle, drained=drained)
+        if follow_up and result.get('api_absent') is False:
+            schedule_deletion_check(self, record)
             return
-        if not result.get('api_absent'):
+        if result.get('api_absent') is not True:
             raise HTTPException(503, 'personal_cloud_termination_unconfirmed')
         await self.finish_termination(op, record)
 
@@ -675,7 +642,7 @@ class ManagerService:
                     record = await self.store.get(candidate['owner'])
                     if not record or record['generation'] != candidate['generation']:
                         continue
-                    if record.get('attention_required'):
+                    if record.get('attention_required') and not record.get('preparing_worker'):
                         continue
                     after = record.get('reconcile_after')
                     if after and datetime.fromisoformat(after) > datetime.now(timezone.utc):
@@ -696,12 +663,18 @@ class ManagerService:
     async def reconcile_one(self, op, record, *, follow_up=False):
         if record['status'] == 'deleting' and record.get('handle'):
             result = await self.provider.observe_deleted(self.handle(record))
-            if not result.get('api_absent'):
+            if deletion_in_progress(record, result):
+                return
+            if result.get('api_absent') is not True:
                 raise ReservationError('TERMINATION_NOT_OBSERVED')
             await self.finish_termination(op, record)
             return
         if record['status'] in ('starting', 'uncertain'):
             if not record.get('handle'):
+                if (record.get('state') == 'CLAIMED' and record['purpose'] == 'worker'
+                        and record.get('preparing_worker') is True):
+                    await self.store.cancel_preparation(op, record['generation'])
+                    return
                 # Lost create response has no trustworthy UID. Never adopt by
                 # name or invent a stop proof; bounded retries raise an alert.
                 raise ReservationError('UNBOUND_GENERATION_UNCONFIRMED')
@@ -776,7 +749,7 @@ class ManagerService:
         await self.save(op, record)
         if value['busy'] or not value['draining']:
             return
-        await self.terminate(op, record, follow_up=follow_up)
+        await self.terminate(op, record, follow_up=follow_up, drained=True)
 
     async def status(self):
         metrics = await self.store.lifecycle_metrics()
@@ -815,7 +788,9 @@ def create_app(service, token, *, run_reaper=True, metrics_token=None):
         while True:
             await asyncio.sleep(10)
             try:
-                await service.reap_once()
+                async with service.store.sweep_guard() as acquired:
+                    if acquired:
+                        await service.reap_once()
             except Exception:
                 pass
 

@@ -122,7 +122,7 @@ export function createCompletionGuard(stream) {
   }
   return part => {
     const resume = Math.max(0,pending.length - 3);
-    const text = pending + decoder.decode(part,{stream:part !== undefined});
+    let text = pending + decoder.decode(part,{stream:part !== undefined});
     pending = '';
     if (forward) return text;
     if (!stream) {
@@ -133,6 +133,11 @@ export function createCompletionGuard(stream) {
       if (text.length > limit) { forward = true; return text; }
       pending = text;
       return '';
+    }
+    // Providers sometimes close immediately after the last data line. Flush
+    // it through the same parser so the client receives a complete SSE event.
+    if (part === undefined && text && !/(?:\r\n\r\n|\n\n|\r\r)$/.test(text)) {
+      text += text.endsWith('\r\n') ? '\r\n' : text.endsWith('\r') ? '\r' : text.endsWith('\n') ? '\n' : '\n\n';
     }
     const separator = /\r\n\r\n|\n\n|\r\r/g;
     separator.lastIndex = resume;
@@ -153,7 +158,8 @@ export function createCompletionGuard(stream) {
       }
       result += match[0];
     }
-    if (part === undefined || text.length - start > limit) { forward = true; return result + text.slice(start); }
+    if (part === undefined) return output ? result : null;
+    if (text.length - start > limit) { forward = true; return result + text.slice(start); }
     pending = text.slice(start);
     return result;
   };

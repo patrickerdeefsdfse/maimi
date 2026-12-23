@@ -8,7 +8,8 @@ import { isDesktopUpdateChannel } from './settings-file.ts'
 import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-product-analytics/types'
 import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
 import { ewPageLink, isEwPagePath } from '../maimi/ew-links.mjs'
-import { access, readFile, realpath, writeFile, unlink } from 'node:fs/promises'
+import { access, readFile, realpath, writeFile } from 'node:fs/promises'
+import { readClosePreference, saveClosePreference } from './close-preference.ts'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
@@ -994,7 +995,7 @@ async function main(): Promise<void> {
       if (['/maimi-light.css', '/maimi-icon.png', '/megmeet-wordmark.svg', '/chat-hero.png'].includes(url.pathname)) return serveWebDocument(request, join(app.getAppPath(), 'renderer'))
       if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname.startsWith('/assets/')
         || ['/favicon.svg', '/manifest.webmanifest'].includes(url.pathname)) {
-        return serveWebDocument(request, join(resources.dsh, 'node_modules', '@deepseek-ai', 'dsh-web-frontend', 'dist'))
+        return serveWebDocument(request, join(resources.dsh, 'node_modules', '@deepseek-ai', 'dsh-web-frontend', 'dist'), hostUrl, injections)
       }
       if (backend.host === undefined || hostUrl === undefined || hostCookie === undefined) {
         return Promise.resolve(new Response(null, { status: 503 }))
@@ -1443,14 +1444,13 @@ async function main(): Promise<void> {
   }
   const exitMarker = join(app.getPath('userData'), 'exit-on-close-v1')
   let exitOnClose = process.platform === 'win32' && COMPANY_CANDIDATE &&
-    await readFile(exitMarker, 'utf8').then(value => value === 'exit', () => false)
+    await readClosePreference(exitMarker)
   let savingCloseChoice = false
   const changeCloseChoice = async (enabled: boolean): Promise<void> => {
     if (savingCloseChoice || enabled === exitOnClose) return
     savingCloseChoice = true
     try {
-      if (enabled) await writeFile(exitMarker, 'exit', { flag: 'wx' })
-      else await unlink(exitMarker)
+      await saveClosePreference(exitMarker, enabled)
       exitOnClose = enabled
     } catch {
       await dialog.showMessageBox({type:'warning',message:'无法保存关闭窗口的偏好，仍使用原设置。'})

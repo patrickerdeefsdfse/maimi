@@ -9,7 +9,7 @@ from uuid import uuid4
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "gateway"))
-from app import plugin_admin
+from app import plugin_admin, builtin_skill_grants
 from maimi_projects.service import Context, ProjectFailure, ProjectSkillService
 
 
@@ -50,24 +50,29 @@ class SalesAccessTests(IsolatedAsyncioTestCase):
         self.addCleanup(patcher.stop)
 
     def test_new_staff_default_and_explicit_revocation_agree_with_inventory(self):
-        for account in ("M92000003", "M92000004", "M99999999"):
-            assert plugin_admin.project_granted(account, "sales-orders")
-            assert next(r for r in plugin_admin.inventory(account) if r["plugin_key"] == "sales-orders")["effective"]
-        key = ("M92000004", "sales-orders", plugin_admin.VERSION)
+        for account in ("M91000003", "M90000001", "M90000002"):
+            for plugin in ("sales-orders", "sales-order-approval"):
+                assert plugin in plugin_admin.BUILTINS and plugin not in plugin_admin.DEFAULT_GRANTS
+                assert not plugin_admin.project_granted(account, plugin)
+                assert not next(r for r in plugin_admin.inventory(account) if r["plugin_key"] == plugin)["effective"]
+            assert plugin_admin.project_granted(account, "meeting")
+        key = ("M90000001", "sales-orders", plugin_admin.VERSION)
         self.assignments[key] = False
-        assert not plugin_admin.project_granted("M92000004", "sales-orders")
-        assert not next(r for r in plugin_admin.inventory("M92000004") if r["plugin_key"] == "sales-orders")["effective"]
+        assert not plugin_admin.project_granted("M90000001", "sales-orders")
+        assert not next(r for r in plugin_admin.inventory("M90000001") if r["plugin_key"] == "sales-orders")["effective"]
         self.assignments[key] = True
-        assert plugin_admin.project_granted("M92000004", "sales-orders")
+        assert plugin_admin.project_granted("M90000001", "sales-orders")
+        assert not plugin_admin.project_granted("M90000001", "sales-order-approval")
+        assert "sales-orders" in builtin_skill_grants.EXPLICIT_PROJECTS
         assert not plugin_admin.project_granted("", "sales-orders")
         assert not plugin_admin.project_granted("not-an-employee", "sales-orders")
-        assert not plugin_admin.project_granted("M99999999", "employee-cards")
+        assert not plugin_admin.project_granted("M90000002", "employee-cards")
 
     async def test_catalog_recognition_is_direct_and_legacy_buttons_stay_human_only(self):
         calls, reads, saved = [], [], []
 
         async def authorize(ctx):
-            assert ctx.user_no == "M99999999"
+            assert ctx.user_no == "M90000002"
 
         async def call(action, arguments):
             calls.append((action, arguments))
@@ -100,8 +105,10 @@ class SalesAccessTests(IsolatedAsyncioTestCase):
             async def write(self, ctx, name, data, media_type):
                 return {"attachment_id": "synthetic-result", "name": name}
 
-        ctx = Context("M99999999", "session-" + str(uuid4()), "cloud", ("sales-orders",), "qa")
+        ctx = Context("M90000002", "session-" + str(uuid4()), "cloud", ("sales-orders",), "qa")
         svc = ProjectSkillService(authorize=authorize, state=State(), files=Files(), sales_order_call=call)
+        assert "sales-orders" not in {r["plugin_key"] for r in await svc.catalog(ctx)}
+        self.assignments[(ctx.user_no, "sales-orders", plugin_admin.VERSION)] = True
         catalog=await svc.catalog(ctx)
         assert "sales-orders" in {r["plugin_key"] for r in catalog}
         names={t['name'] for r in catalog if r['plugin_key']=='sales-orders' for t in r['tools']}
@@ -118,6 +125,7 @@ class SalesAccessTests(IsolatedAsyncioTestCase):
         assert calls[2][0] == "recognize_production"
         assert reads == [(ctx.user_no, ctx.native_session_id, "qa-input")]*3
         self.assignments[(ctx.user_no, "sales-orders", plugin_admin.VERSION)] = False
+        assert saved and await svc.results(ctx) == []
         assert "sales-orders" not in {r["plugin_key"] for r in await svc.catalog(ctx)}
         with self.assertRaisesRegex(ProjectFailure, "project_not_authorized"):
             await svc.invoke(replace(ctx, source="human"), "sales-orders", "recognize_test", {"attachment_id": "qa-input"})

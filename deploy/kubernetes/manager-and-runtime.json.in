@@ -1310,7 +1310,7 @@
                       "-I",
                       "-B",
                       "-c",
-                      "import json,urllib.request,pathlib;t=pathlib.Path('/run/maimi/manager-token').read_text().strip();r=urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8092/v1/status',headers={'Authorization':'Bearer '+t}),timeout=3);v=json.load(r);raise SystemExit(0 if v.get('status')=='ready' else 1)"
+                      "import json,urllib.request,pathlib;t=pathlib.Path('/run/maimi/manager-token').read_text().strip();r=urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8092/v1/ready',headers={'Authorization':'Bearer '+t}),timeout=3);v=json.load(r);raise SystemExit(0 if v.get('status')=='ready' else 1)"
                     ]
                   },
                   "failureThreshold": 3,
@@ -1351,7 +1351,7 @@
                       "-I",
                       "-B",
                       "-c",
-                      "import json,urllib.request,pathlib;t=pathlib.Path('/run/maimi/manager-token').read_text().strip();r=urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8092/v1/status',headers={'Authorization':'Bearer '+t}),timeout=3);v=json.load(r);raise SystemExit(0 if v.get('status')=='ready' else 1)"
+                      "import json,urllib.request,pathlib;t=pathlib.Path('/run/maimi/manager-token').read_text().strip();r=urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8092/v1/ready',headers={'Authorization':'Bearer '+t}),timeout=3);v=json.load(r);raise SystemExit(0 if v.get('status')=='ready' else 1)"
                     ]
                   },
                   "failureThreshold": 30,
@@ -1943,7 +1943,7 @@
                       "-I",
                       "-B",
                       "-c",
-                      "import json,urllib.request,pathlib;t=pathlib.Path('/run/maimi/manager-token').read_text().strip();r=urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8092/v1/status',headers={'Authorization':'Bearer '+t}),timeout=3);v=json.load(r);raise SystemExit(0 if v.get('status')=='ready' else 1)"
+                      "import json,urllib.request,pathlib;t=pathlib.Path('/run/maimi/manager-token').read_text().strip();r=urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8092/v1/ready',headers={'Authorization':'Bearer '+t}),timeout=3);v=json.load(r);raise SystemExit(0 if v.get('status')=='ready' else 1)"
                     ]
                   },
                   "failureThreshold": 3,
@@ -1984,7 +1984,7 @@
                       "-I",
                       "-B",
                       "-c",
-                      "import json,urllib.request,pathlib;t=pathlib.Path('/run/maimi/manager-token').read_text().strip();r=urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8092/v1/status',headers={'Authorization':'Bearer '+t}),timeout=3);v=json.load(r);raise SystemExit(0 if v.get('status')=='ready' else 1)"
+                      "import json,urllib.request,pathlib;t=pathlib.Path('/run/maimi/manager-token').read_text().strip();r=urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8092/v1/ready',headers={'Authorization':'Bearer '+t}),timeout=3);v=json.load(r);raise SystemExit(0 if v.get('status')=='ready' else 1)"
                     ]
                   },
                   "failureThreshold": 30,

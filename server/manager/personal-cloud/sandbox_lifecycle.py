@@ -5,6 +5,7 @@ generations consume their full commitments. Queue admission is driven by a fresh
 authenticated open request; it never replays an enterprise action in background.
 """
 from dataclasses import dataclass
+from contextlib import asynccontextmanager
 import uuid
 from execution_pool import PROFILES, ExecutionPool
 from psycopg.errors import LockNotAvailable
@@ -56,6 +57,56 @@ class CapacityPolicy:
 
 
 class LifecycleStore:
+    @asynccontextmanager
+    async def sweep_guard(self):
+        """Exclude concurrent replica sweeps. Short owner operations keep their own locks."""
+        # A distinct two-integer key space avoids collisions with bigint owner
+        # and admission locks. Never return a session lock to the query pool.
+        async with await self._connect() as connection:
+            cur = await connection.execute(
+                'SELECT pg_try_advisory_lock(%s::integer,%s::integer) AS acquired',
+                (1296911693, 1 if self.role == 'chat' else 2))
+            yield (await cur.fetchone())['acquired'] is True
+
+    async def begin_worker_creation(self, op, generation):
+        """Consume the pre-create marker before the first possible worker POST."""
+        from worker_reservations import require
+        async with op.connection.transaction():
+            await self._owner(op)
+            row = await self._reservation(op, generation)
+            require(self.preparing(row) and row.get('runtime_fingerprint') is not None,
+                    'WORKER_CREATION_FENCE_REFUSED')
+            await op.connection.execute(f"""UPDATE {self.schema}.worker_runtime_reservations
+                SET management=management-'preparing_worker',revision=revision+1,updated_at=clock_timestamp()
+                WHERE owner_key=%s AND generation=%s""", (op.owner, generation))
+            await self._event(op, generation, 'WORKER_CREATE_AUTHORIZED')
+
+    @staticmethod
+    def preparing(row):
+        return (row['state']=='CLAIMED' and row['purpose']=='worker' and row['handle'] is None
+                and row['management'].get('preparing_worker') is True
+                and row.get('native_workspace_id') is None)
+
+    async def cancel_preparation(self, op, generation):
+        """Cancel only a new, strictly pre-create claim. Never infer absence from a missing handle."""
+        from worker_reservations import require
+        async with op.connection.transaction():
+            await self._owner(op)
+            row = await self._reservation(op, generation)
+            require(self.preparing(row), 'WORKER_PREPARATION_NOT_CANCELLABLE')
+            # RELEASED is the sole non-occupying ledger state. This audit
+            # records cancellation, not node evidence. Retain the storage
+            # binding and queue history, never reuse a generation or writer ID.
+            audit_id = str(uuid.uuid4())
+            await op.connection.execute(f"""UPDATE {self.schema}.worker_runtime_reservations
+                SET state='RELEASED',released_at=clock_timestamp(),release_audit_id=%s,
+                    management=management-'preparing_worker',runtime_fingerprint=NULL,
+                    last_error_code='WORKER_PREPARATION_CANCELLED',attention_required=false,
+                    reconcile_attempts=0,reconcile_after=NULL,revision=revision+1,updated_at=clock_timestamp()
+                WHERE owner_key=%s AND generation=%s""", (audit_id, op.owner, generation))
+            await self._event(op, generation, 'WORKER_PREPARATION_CANCELLED', {
+                'audit_id': audit_id, 'bootstrap_may_exist': row.get('runtime_fingerprint') is not None})
+
     async def _expire_queue(self, connection):
         await connection.execute(f"UPDATE {self.schema}.worker_runtime_queue SET state='EXPIRED',completed_at=clock_timestamp() WHERE state='WAITING' AND expires_at<=clock_timestamp()")
 
@@ -166,6 +217,15 @@ class LifecycleStore:
             record = await self.claim(op, purpose='worker', expires_at=expires_at,
                 catalog_hash=catalog_hash, policy_hash=policy_hash, request_id=str(row['request_id']),
                 resource_class=resource_class,execution_node=execution_node)
+            # Only admissions from this protocol get this marker. Existing
+            # unbound rows (including lost create responses) are never tagged.
+            cur = await op.connection.execute(f"""UPDATE {self.schema}.worker_runtime_reservations
+                SET management=jsonb_set(management,'{{preparing_worker}}','true'::jsonb)
+                WHERE owner_key=%s AND generation=%s AND state='CLAIMED' AND purpose='worker'
+                  AND handle IS NULL AND runtime_fingerprint IS NULL AND revision=1
+                RETURNING generation""", (op.owner,record['generation']))
+            require(await cur.fetchone() is not None, 'WORKER_PREPARATION_REFUSED')
+            record['preparing_worker'] = True
             await op.connection.execute(f"UPDATE {self.schema}.worker_runtime_queue SET state='ADMITTED',completed_at=clock_timestamp(),generation=%s WHERE request_id=%s", (record['generation'], row['request_id']))
             await self._event(op, record['generation'], 'QUEUE_ADMITTED', {'request_id': str(row['request_id'])})
             return record

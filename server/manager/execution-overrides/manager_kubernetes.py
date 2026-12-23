@@ -29,7 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from k8s_worker_provider import Handle, WorkerSpec, temporary_turn_owner
 from terminal_execution import terminal_execution
 from worker_reservations import ReservationError
-from deletion_followup import schedule_deletion_check
+from deletion_followup import deletion_in_progress, finish_returning, schedule_deletion_check
 from execution_pool import RANK
 
 CLOSED_SECONDS = 7200
@@ -181,6 +181,8 @@ class ManagerService:
         self.jobs = set()
         self.deletion_checks = set()
         self.open_jobs = {}
+        self.return_proof_next = {}
+        self.return_proof_slots = asyncio.Semaphore(2)
         self.policy_hash = hashlib.sha256(json.dumps({
             'closed_seconds': CLOSED_SECONDS, 'presence_seconds': PRESENCE_SECONDS,
             'runtime': '0.2.1-rc.3', 'settings': asdict(self.settings)},
@@ -370,6 +372,10 @@ class ManagerService:
             record = await self.store.get(owner)
             if temporary and record and (record['status']=='released' or record.get('storage_uids')):
                 raise HTTPException(409,'temporary_turn_closed')
+            if (not temporary and self.store.role == 'execution' and record and record['status'] == 'deleting'
+                    and ((record.get('handle') or {}).get('network_mode') or 'public') == body.network_mode
+                    and await finish_returning(self, op, record)):
+                record = await self.store.get(owner)
             if record and record['status'] != 'released':
                 if record['purpose'] != 'worker':
                     raise HTTPException(409, 'personal_cloud_storage_busy')
@@ -396,7 +402,7 @@ class ManagerService:
                     # Never rerun the caller's operation. It polls and obtains a
                     # new generation only after independent termination proof.
                     await self.store.mark_deleting(op,record['generation'])
-                    result = await self.provider.delete_worker(self.handle(record))
+                    result = await self.provider.delete_worker(self.handle(record), drained=True)
                     if type(result.get('api_absent')) is bool:
                         schedule_deletion_check(self, record)
                     return JSONResponse({'status':'starting','phase':'releasing_for_resource_upgrade','retry_after':2},status_code=202)
@@ -413,6 +419,7 @@ class ManagerService:
                 return JSONResponse(record, status_code=202)
             if admitted is not None and not admitted.done():
                 admitted.set_result(None)
+            creation_possible = False
             try:
                 spec = WorkerSpec(owner, record['generation'],
                     max(1, (len(encoded) + CATALOG_CHUNK_BYTES - 1) // CATALOG_CHUNK_BYTES),
@@ -436,7 +443,10 @@ class ManagerService:
                     await self.store.bind_runtime_fingerprint(op,record['generation'],hashlib.sha256(token.encode('ascii')).hexdigest())
                     await self.store.assert_operation(op)
                     secret_uid = await self.bootstrap.ensure(spec, token, lease=body.lease, catalog=body.catalog)
-                    await self.store.assert_operation(op)
+                    # The durable transition and owner fence precede the first
+                    # possible worker creation. No replay on a lost response.
+                    await self.store.begin_worker_creation(op, record['generation'])
+                    creation_possible = True
                     handle = await self.provider.create_worker(spec, secret_uid, uids)
                     await self.store.bind(op, record['generation'], handle)
                     record = await self.store.get(owner)
@@ -456,6 +466,9 @@ class ManagerService:
                     await self.save(op, record)
                     return await self.public(record)
             except BaseException:
+                if not creation_possible:
+                    await self.store.cancel_preparation(op, record['generation'])
+                    raise
                 # Includes cancelled manager shutdown and lost create response.
                 # No automatic release, delete retry, or replacement generation.
                 await self.store.mark_uncertain(op, record['generation'], 'WORKER_START_INCOMPLETE')
@@ -585,27 +598,35 @@ class ManagerService:
                 'idle_for_seconds': max(0, int(now - max(record['touched'], record.get('work_touched', 0)))),
                 'busy': busy}
 
-    async def terminate(self, op, record, *, follow_up=False):
+    async def terminate(self, op, record, *, follow_up=False, drained=False):
+        terminal = False
         if temporary_turn_owner(record['owner']):
-            # The execution agent holds its write lock and verifies that all
-            # published results were acknowledged before reporting draining.
-            # A broken control channel cannot authorize discarding task files.
-            drain=await self.control(record,'idle-release')
-            if drain.get('busy') is not False or drain.get('draining') is not True:
-                raise ReservationError('TEMPORARY_TURN_HANDOFF_PENDING')
-        await self.store.mark_deleting(op, record['generation'])
+            # An unavailable control channel is never proof of termination.
+            # Revalidate the exact non-restarting Pod under the owner lock.
+            terminal = not drained and await terminal_execution(self, record)
+            if not terminal:
+                drain = await self.control(record, 'idle-release')
+                if drain.get('busy') is not False or drain.get('draining') is not True:
+                    raise ReservationError('TEMPORARY_TURN_HANDOFF_PENDING')
+        if terminal:
+            await self.store.mark_deleting(op, record['generation'], terminal_unconfirmed_handoff=True)
+        else:
+            await self.store.mark_deleting(op, record['generation'])
         handle = self.handle(record)
         await self.store.assert_operation(op)
-        result = await self.provider.delete_worker(handle)
-        if follow_up and result.get('api_absent') is False and schedule_deletion_check(self, record):
+        result = await self.provider.delete_worker(handle, drained=drained)
+        if (follow_up or terminal) and result.get('api_absent') is False:
+            if follow_up:
+                schedule_deletion_check(self, record)
             return
-        if not result.get('api_absent'):
+        if result.get('api_absent') is not True:
             raise HTTPException(503, 'personal_cloud_termination_unconfirmed')
         await self.finish_termination(op, record)
 
-    async def finish_termination(self, op, record):
+    async def finish_termination(self, op, record, *, proof=None):
         handle = self.handle(record)
-        proof = await self.termination(handle)
+        if proof is None:
+            proof = await self.termination(handle)
         verified = await self.termination.verify(record, proof)
         await self.store.assert_operation(op)
         await self.bootstrap.cleanup(handle, verified)
@@ -623,7 +644,7 @@ class ManagerService:
                     if after and datetime.fromisoformat(after) > datetime.now(timezone.utc):
                         continue
                     attention = record.get('attention_required')
-                    if attention and not (getattr(self.store,'role',None)=='execution'
+                    if attention and not record.get('preparing_worker') and not (getattr(self.store,'role',None)=='execution'
                             and record['purpose']=='worker' and record.get('handle')
                             and record['status'] in ('starting','uncertain','ready','deleting')):
                         continue
@@ -648,7 +669,9 @@ class ManagerService:
     async def reconcile_one(self, op, record, *, follow_up=False):
         if record['status'] == 'deleting' and record.get('handle'):
             result = await self.provider.observe_deleted(self.handle(record))
-            if not result.get('api_absent'):
+            if deletion_in_progress(record, result):
+                return
+            if result.get('api_absent') is not True:
                 if await terminal_execution(self, record):
                     await self.terminate(op, record)
                     return
@@ -657,6 +680,10 @@ class ManagerService:
             return
         if record['status'] in ('starting', 'uncertain'):
             if not record.get('handle'):
+                if (record.get('state') == 'CLAIMED' and record['purpose'] == 'worker'
+                        and record.get('preparing_worker') is True):
+                    await self.store.cancel_preparation(op, record['generation'])
+                    return
                 # Lost create response has no trustworthy UID. Never adopt by
                 # name or invent a stop proof; bounded retries raise an alert.
                 raise ReservationError('UNBOUND_GENERATION_UNCONFIRMED')
@@ -719,7 +746,7 @@ class ManagerService:
         await self.save(op, record)
         if value['busy'] or not value['draining']:
             return
-        await self.terminate(op, record, follow_up=follow_up)
+        await self.terminate(op, record, follow_up=follow_up, drained=True)
 
     async def status(self):
         metrics = await self.store.lifecycle_metrics()
@@ -758,7 +785,9 @@ def create_app(service, token, *, run_reaper=True, metrics_token=None):
         while True:
             await asyncio.sleep(10)
             try:
-                await service.reap_once()
+                async with service.store.sweep_guard() as acquired:
+                    if acquired:
+                        await service.reap_once()
             except Exception:
                 pass
 

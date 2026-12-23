@@ -3,6 +3,7 @@ import asyncio
 from dataclasses import dataclass
 import hashlib
 import json
+import logging
 import mimetypes
 import re
 from uuid import UUID, uuid5
@@ -14,6 +15,11 @@ from .storage_lifecycle import default_store, managed_output_path
 
 MAX_FILE=32*1024**2
 MAX_TOTAL=128*1024**2
+MAX_BATCH_FILES=32
+MAX_COLLECT_BATCHES=4  # Up to 128 items, sharing one byte and time budget.
+COLLECT_SECONDS=42
+SKIP_REASONS=frozenset(('depth','unsupported','linked','oversize','name'))
+LOG=logging.getLogger(__name__)
 SLOTS=asyncio.Semaphore(3)
 NAMESPACE=UUID('a16ab88f-81aa-478b-b565-8c4bfdad119d')
 def key(path):
@@ -130,22 +136,61 @@ def publish(store,state,row,data):
     need(result['status']=='active' and result['sha256']==sha)
     store.bind_task_file(state.owner,state.session,result['file_id'],task_id=key(row['path']),role='output')
 
+def _output_batch(state,reply,seen,skipped):
+    rows=reply.get('files')
+    need(isinstance(rows,list) and len(rows)<=MAX_BATCH_FILES)
+    counts=reply.get('skipped',{})
+    need(isinstance(counts,dict) and counts.keys()<=SKIP_REASONS)
+    for reason,count in counts.items():
+        need(type(count) is int and 0<=count<=2**31-1)
+        # The worker rescans the same directory on each page.
+        skipped[reason]=max(count,skipped.get(reason,0))
+    size=0
+    for row in rows:
+        need(isinstance(row,dict) and set(row)=={'path','name','version','sha256','bytes'} and
+             isinstance(row['path'],str) and row['path'].startswith(state.out+'/') and
+             row['name']==row['path'].rsplit('/',1)[-1] and type(row['bytes']) is int and 0<=row['bytes']<=MAX_FILE and
+             isinstance(row['sha256'],str) and re.fullmatch(r'[a-f0-9]{64}',row['sha256']) and
+             isinstance(row['version'],str) and re.fullmatch(r'[0-9]+:[0-9]+:[0-9]+:-?[0-9]+:-?[0-9]+',row['version']))
+        managed_output_path(state.session,row['path'])
+        size+=row['bytes']
+        identity=(row['path'],row['version'])
+        need(size<=MAX_TOTAL and identity not in seen)
+        seen.add(identity)
+    return rows
+
 async def collect(state,rpc,result):
     op=rpc.get('operation')
     ended=op=='process.poll' and isinstance(result,dict) and result.get('empty') and result.get('finished')
     if not state.out or not (ended or op in ('fs.writeText','fs.editText','process.forget')):return
-    async with asyncio.timeout(42),SLOTS,httpx.AsyncClient(timeout=20,trust_env=False,follow_redirects=False) as client:
-        reply=await exchange(client,state,'list',{})
-        if reply.get('running') is True:return
-        rows=reply.get('files');need(isinstance(rows,list) and len(rows)<=32)
-        total=0
-        for row in rows:
-            need(isinstance(row,dict) and set(row)=={'path','name','version','sha256','bytes'} and
-                 isinstance(row['path'],str) and row['path'].startswith(state.out+'/') and
-                 row['name']==row['path'].rsplit('/',1)[-1] and type(row['bytes']) is int and 0<=row['bytes']<=MAX_FILE and
-                 re.fullmatch(r'[a-f0-9]{64}',row.get('sha256','')) and isinstance(row['version'],str) and
-                 re.fullmatch(r'[0-9]+:[0-9]+:[0-9]+:-?[0-9]+:-?[0-9]+',row['version']))
-            managed_output_path(state.session,row['path']);total+=row['bytes'];need(total<=MAX_TOTAL)
-            data=await exchange(client,state,'read',row,binary=True,maximum=row['bytes'])
-            await asyncio.to_thread(publish,default_store(),state,row,data)
-            need(await exchange(client,state,'ack',row)=={'saved':True})
+    total=0
+    seen=set()
+    skipped={}
+    deferred=None
+    async with asyncio.timeout(COLLECT_SECONDS),SLOTS,httpx.AsyncClient(timeout=20,trust_env=False,follow_redirects=False) as client:
+        for _ in range(MAX_COLLECT_BATCHES):
+            reply=await exchange(client,state,'list',{})
+            need(isinstance(reply,dict) and all(type(reply.get(k,False)) is bool for k in ('running','pending','more')))
+            if reply.get('running'):break
+            rows=_output_batch(state,reply,seen,skipped)
+            for row in rows:
+                if total+row['bytes']>MAX_TOTAL:
+                    deferred='bytes'
+                    break
+                data=await exchange(client,state,'read',row,binary=True,maximum=row['bytes'])
+                await asyncio.to_thread(publish,default_store(),state,row,data)
+                need(await exchange(client,state,'ack',row)=={'saved':True})
+                total+=row['bytes']
+            if deferred:break
+            # Only explicit, advancing pages continue. Pending I/O waits for a
+            # later authorized RPC. Older workers omit all three optional fields.
+            if not rows or not reply.get('more'):
+                if reply.get('pending') or reply.get('more'):deferred='pending'
+                break
+            if total>=MAX_TOTAL:
+                deferred='bytes'
+                break
+        else:
+            deferred='batches'
+    if skipped or deferred:
+        LOG.warning('TASK_OUTPUT_COLLECTION deferred=%s skipped=%s',deferred or 'none',skipped)

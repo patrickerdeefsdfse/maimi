@@ -15,7 +15,7 @@ import {createDistributionSync} from './distributed-sync.mjs';
 import {readAheadWorkspace} from './workspace-read-ahead.mjs';
 import {beginWorkspaceStartup,startupFailure} from './workspace-startup.mjs';
 import nativeDigests from './trusted-native-digests.json' with {type:'json'};
-const DESKTOP_VERSION='0.15.33';
+const DESKTOP_VERSION='0.15.36';
 const require=createRequire(import.meta.url);
 const companyAuth=require('./company-auth/auth.cjs');
 const MARKER='maimi-native-desktop-isolated-candidate-state-v1';

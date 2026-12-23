@@ -122,15 +122,40 @@ def _lifetime() -> int:
 
 
 class RedisDesktopStore:
+    # Bound the 5-minute start records across gateway replicas. The peer here
+    # is the transport peer supplied by ASGI, never a client-supplied header.
+    # A whole office can share a reverse proxy. Allow one coordinated launch
+    # wave under one peer, while keeping a distinct deployment-wide ceiling.
+    START_LIMIT = 1200
+    PEER_LIMIT = 720
+    FLOW_LIMIT = 4800
+    ACTIVE = "megmeet:desktop:active-flows"
+
     def __init__(self, redis):
         self.redis = redis
 
     def key(self, kind, token):
         return "megmeet:desktop:" + kind + ":" + _hash(token)
 
-    async def create(self, flow, instance, challenge, ttl=300, remember_device=False):
+    async def create(self, flow, instance, challenge, ttl=300, remember_device=False, *, peer="unknown"):
         record = {"instance": instance, "challenge": challenge, "status": "pending", "remember_device": remember_device}
-        if not await self.redis.set(self.key("flow", flow), json.dumps(record), ex=ttl, nx=True):
+        script = """local now=tonumber(redis.call('TIME')[1])
+        redis.call('ZREMRANGEBYSCORE',KEYS[4],'-inf',now)
+        if redis.call('ZCARD',KEYS[4])>=tonumber(ARGV[5]) then return -1 end
+        if tonumber(redis.call('GET',KEYS[2]) or '0')>=tonumber(ARGV[3]) then return -1 end
+        if tonumber(redis.call('GET',KEYS[3]) or '0')>=tonumber(ARGV[4]) then return -1 end
+        if not redis.call('SET',KEYS[1],ARGV[1],'EX',ARGV[2],'NX') then return 0 end
+        if redis.call('INCR',KEYS[2])==1 then redis.call('EXPIRE',KEYS[2],60) end
+        if redis.call('INCR',KEYS[3])==1 then redis.call('EXPIRE',KEYS[3],60) end
+        redis.call('ZADD',KEYS[4],now+tonumber(ARGV[2]),KEYS[1])
+        redis.call('EXPIRE',KEYS[4],ARGV[2])
+        return 1"""
+        result = await self.redis.eval(script, 4, self.key("flow", flow), "megmeet:desktop:start-count",
+                                       self.key("start-peer", peer), self.ACTIVE, json.dumps(record), ttl,
+                                       self.START_LIMIT, self.PEER_LIMIT, self.FLOW_LIMIT)
+        if result == -1:
+            raise iam.IAMFailure(429, "desktop_start_rate_limited")
+        if result != 1:
             raise iam.IAMFailure(503, "desktop_store_unavailable")
 
     async def browser_claim(self, flow):
@@ -194,8 +219,8 @@ class RedisDesktopStore:
         if record["status"] != "ready":
             return None
         script = """if redis.call('GET',KEYS[1])==ARGV[1] then
-        redis.call('DEL',KEYS[1]);return ARGV[1] else return false end"""
-        taken = await self.redis.eval(script, 1, self.key("flow", flow), raw)
+        redis.call('DEL',KEYS[1]);redis.call('ZREM',KEYS[2],KEYS[1]);return ARGV[1] else return false end"""
+        taken = await self.redis.eval(script, 2, self.key("flow", flow), self.ACTIVE, raw)
         if not taken:
             raise iam.IAMFailure(410, "desktop_flow_unavailable")
         return json.loads(taken)
@@ -369,12 +394,15 @@ async def start(request: Request, body: StartBody):
         raise iam.IAMFailure(400, "desktop_invalid_proof")
     async def run(service):
         flow = secrets.token_urlsafe(32)
+        store = desktop_store(service)
+        options = {}
+        if isinstance(store, RedisDesktopStore):
+            options["peer"] = request.client.host if request.client else "unknown"
         if body.remember_device:
             if service.config.identity_mode != 'sso_tokenkey':
                 raise iam.IAMFailure(503, 'desktop_remembered_login_unavailable')
-            await desktop_store(service).create(flow, body.instance_id, body.code_challenge, remember_device=True)
-        else:
-            await desktop_store(service).create(flow, body.instance_id, body.code_challenge)
+            options["remember_device"] = True
+        await store.create(flow, body.instance_id, body.code_challenge, **options)
         return JSONResponse({"remembered_login": service.config.identity_mode == 'sso_tokenkey',
                              "remembered_login_protocol": 1,
                              "flow_id": flow, "expires_in": 300, "verification_code": verification_code(flow),

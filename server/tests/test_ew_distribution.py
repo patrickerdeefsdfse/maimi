@@ -93,7 +93,8 @@ class EwDistribution(unittest.IsolatedAsyncioTestCase):
         with patch.object(grants, '_connect') as connect:
             cur = connect.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value
             for key in sorted(SKILLS):
-                cur.fetchall.side_effect = [[], [{'plugin_key': 'builtin:' + key}], [], []]
+                # Each snapshot resolves bundled, connector and project grants in order.
+                cur.fetchall.side_effect = [[], [{'plugin_key': 'builtin:' + key}], [], [], [], []]
                 visible = grants.bundled_skills_for_workspace(STAFF[0], 'public')
                 self.assertEqual(SKILLS.intersection(visible), {key})
                 self.assertEqual(cur.execute.call_args.args[1][0], STAFF[0])

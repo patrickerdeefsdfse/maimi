@@ -47,6 +47,58 @@ BrandingText "麦米办公助手"
     ${EndIf}
   !macroend
 
+  ; Stack input: previously registered path. Clear errors ONLY for a missing
+  ; directory on a mounted fixed drive, with no linked or unreadable ancestor.
+  ; Never unregister anything while browsing or before a successful swap.
+  Function MaimiMissingRegistration
+    Exch $0
+    Push $1
+    Push $2
+    Push $3
+    Push $4
+    StrCpy $1 $0 2 1
+    StrCmp $1 ":\" 0 unknown
+    StrLen $4 $0
+    IntCmp $4 3 unknown unknown
+    IntCmp $4 240 0 0 unknown
+    System::Call 'kernel32::GetFullPathNameW(w r0, i 260, w .r1, p 0) i .r2'
+    StrCmp $2 $4 0 unknown
+    StrCmp $0 $1 0 unknown
+    StrCpy $1 $0 3
+    System::Call 'kernel32::GetDriveTypeW(w r1) i .r2'
+    StrCmp $2 3 0 unknown
+    System::Call 'kernel32::GetFileAttributesW(w r1) i .r2'
+    IntOp $2 $2 & 0x410
+    StrCmp $2 16 0 unknown
+    StrCpy $1 3
+    nextComponent:
+      IntOp $1 $1 + 1
+      IntCmp $1 $4 inspect 0 unknown
+      StrCpy $2 $0 1 $1
+      StrCmp $2 "\" 0 nextComponent
+    inspect:
+      StrCpy $2 $0 $1
+      System::Call 'kernel32::GetFileAttributesW(w r2) i .r2 ?e'
+      Pop $3
+      StrCmp $2 -1 absent
+      IntOp $2 $2 & 0x410
+      StrCmp $2 16 nextComponent unknown
+    absent:
+      StrCmp $3 2 confirmed
+      StrCmp $3 3 confirmed
+    unknown:
+      SetErrors
+      Goto finish
+    confirmed:
+      ClearErrors
+    finish:
+      Pop $4
+      Pop $3
+      Pop $2
+      Pop $1
+      Pop $0
+  FunctionEnd
+
   Function MaimiValidateDestination
     Push $0
     Push $1
@@ -63,8 +115,15 @@ BrandingText "麦米办公助手"
 
     ReadRegStr $1 HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
     StrCpy $maimiDirectoryMessage "已安装麦米。升级或修复请保留原位置。若需迁移，请先备份并卸载旧版本。"
-    StrCmp $1 "" +2
-    StrCmp $1 $INSTDIR 0 destinationRejected
+    StrCmp $1 "" checkTarget
+    StrCmp $1 $INSTDIR checkTarget
+    Push $1
+    Call MaimiMissingRegistration
+    IfErrors destinationRejected
+    ; A missing previous copy cannot confer permission to reuse a different
+    ; nonempty directory, even if it contains files named like our payload.
+    StrCpy $1 ""
+    checkTarget:
     StrCpy $maimiDirectoryMessage "此位置无法访问，或为链接。请选择当前账号可写的本机专用文件夹。"
     System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR") i .r0 ?e'
     Pop $3
@@ -180,8 +239,14 @@ BrandingText "麦米办公助手"
     ReadRegStr $1 HKCU "${INSTALL_REGISTRY_KEY}" MaimiPendingRoot
     StrCmp $1 "" blocked
     ReadRegStr $3 HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
-    StrCmp $3 "" +2
-    StrCmp $3 $0 0 blocked
+    StrCmp $3 "" validatePending
+    StrCmp $3 $0 validatePending
+    ; During a first install at a new location the old registration still
+    ; points to the absent directory until the registration step commits.
+    Push $3
+    Call MaimiMissingRegistration
+    IfErrors blocked
+    validatePending:
     StrCpy $3 $0 2 1
     StrCmp $3 ":\" 0 blocked
     System::Call 'shlwapi::PathIsRootW(w r0) i .r3'

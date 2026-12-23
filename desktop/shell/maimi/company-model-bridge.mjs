@@ -3,16 +3,9 @@ import crypto from 'node:crypto';
 import {forwardEw, isEwRoute} from './ew-bridge.mjs';
 import {companyModelDescription} from './company-model-description.mjs';
 import {createCompletionGuard, emptyResponse, modelFailure} from './company-model-response.mjs';
+import {localAdvice} from './company-model-advice.mjs';
 
 const MAX_BODY = 16 * 1024 * 1024;
-const localAdvice = {
-  MODEL_NOT_AUTHORIZED:'当前账号没有使用此模型的权限，请更换模型或联系公司 IT。',
-  COMPANY_SESSION_UNAVAILABLE:'暂时无法验证登录状态，请检查公司网络后重试。',
-  COMPANY_SESSION_EXPIRED:'公司登录状态已失效，请重新登录。',
-  COMPANY_SESSION_CHANGED:'登录状态已变化，请确认当前账号后重试。',
-  COMPANY_MODEL_UNAVAILABLE:'暂时无法连接模型服务，请检查公司网络后重试。',
-  INVALID_JSON:'请求格式有误，请检查输入和附件后重试。'
-};
 function deny(res, status, code) {
   res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
   res.end(JSON.stringify({error:{code,message:localAdvice[code]}}));
@@ -104,7 +97,7 @@ export async function createCompanyModelBridge({ getAuthorization, gatewayOrigin
         const state=await getAuthorization();
         if(!active(state)||state.owner!==owner.owner||state.generation!==owner.generation||state.token!==owner.token){controller.abort();res.destroy();return;}
         const output=guard ? guard(part) : part;
-        if (output===null) return emptyResponse(res,body.stream);
+        if (output===null) { controller.abort(); return emptyResponse(res,body.stream); }
         if (!output.length) continue;
         if (!res.headersSent) start();
         if (!res.write(output)) await new Promise((resolve,reject)=>{
@@ -114,7 +107,7 @@ export async function createCompanyModelBridge({ getAuthorization, gatewayOrigin
         });
       }
       const tail=guard?.();
-      if (tail===null) return emptyResponse(res,body.stream);
+      if (tail===null) { controller.abort(); return emptyResponse(res,body.stream); }
       if (tail) {
         const state=await getAuthorization();
         if(!active(state)||state.owner!==owner.owner||state.generation!==owner.generation||state.token!==owner.token){controller.abort();res.destroy();return;}

@@ -759,7 +759,7 @@ class KubernetesWorkerProvider:
         require(after.get("endpoint") == state["endpoint"] and after["ready"], "WORKER_CHANGED_DURING_READY")
         return result
 
-    async def delete_worker(self, handle):
+    async def delete_worker(self, handle, *, drained=False):
         spec = self.check_handle(handle)
         objects = self.bound_manifests(spec, handle)
         # Do not delete PVCs or bootstrap Secrets. Their retention is separate policy.
@@ -777,7 +777,8 @@ class KubernetesWorkerProvider:
                 deletions.append((path, resource_uid))
         for path, resource_uid in deletions:
             status, _ = await self.call("DELETE", path, {"apiVersion": "v1", "kind": "DeleteOptions",
-                "preconditions": {"uid": resource_uid}, "propagationPolicy": "Foreground", "gracePeriodSeconds": 30})
+                "preconditions": {"uid": resource_uid}, "propagationPolicy": "Foreground",
+                "gracePeriodSeconds": 10 if drained is True and spec.mode == "worker" else 30})
             require(status in (200, 202, 404), "RESOURCE_DELETE_REFUSED")
         observation = await self.observe_deleted(handle)
         return {"api_absent": observation["api_absent"], "execution_gone": False,
@@ -787,6 +788,7 @@ class KubernetesWorkerProvider:
         spec = self.check_handle(handle)
         objects = self.bound_manifests(spec, handle)
         absent = []
+        deleting = []
         for plural, key, expected_uid in (("pods", "pod", handle.pod_uid), ("services", "service", handle.service_uid)):
             status, value = await self.call("GET", self.base + "/" + plural + "/" + handle.name)
             if status == 404:
@@ -795,7 +797,9 @@ class KubernetesWorkerProvider:
             require(status == 200, "RESOURCE_READ_REFUSED")
             require(self.verify(objects[key], value, terminating=True) == expected_uid, "DELETE_OBSERVATION_UID_CHANGED")
             absent.append(False)
-        return {"api_absent": all(absent), "execution_gone": False, "reservation_releasable": False}
+            deleting.append(bool(value["metadata"].get("deletionTimestamp")))
+        return {"api_absent": all(absent), "execution_gone": False, "reservation_releasable": False,
+                "deletion_pending": bool(deleting) and all(deleting)}
 
     async def list_owned(self):
         selector = urllib.parse.quote(PREFIX + "instance=" + self.config.instance, safe="")

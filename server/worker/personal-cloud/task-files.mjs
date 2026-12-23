@@ -1,11 +1,14 @@
 // Private, incoming-only control channel for an isolated task's ephemeral volume.
 import {constants} from 'node:fs';
+import {isUtf8} from 'node:buffer';
 import {mkdir,open,opendir,link,unlink} from 'node:fs/promises';
 import {createHash,randomUUID} from 'node:crypto';
 import {pipeline} from 'node:stream/promises';
 const DIR=constants.O_RDONLY|constants.O_DIRECTORY|constants.O_NOFOLLOW;
 const READ=constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK;
 const MAX=32*1024**2, TOTAL=128*1024**2;
+// Mirror managed_output_path's reserved components. Dot entries are already hidden.
+const RESERVED=new Set(['SKILLS','TEMPLATES']);
 const UUID='[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}';
 const sessionRx=new RegExp('^(?:session-)?'+UUID+'$');
 const check=v=>{if(!v)throw Error('TASK_FILE_INVALID');};
@@ -64,42 +67,82 @@ async function materialize(root,parts,data){
 }
 export function taskFileService({root='/workspace',busy,identity}){
  let session=null,inputs=null,signature=null,output=null,outIdentity=null,active=false;
+ let revision=0,lastWarning='',probe=null;
  const imported=new Set(),ack=new Map(),offered=new Map();
  async function outDir(){
   const h=await dir(root,output.split('/').slice(2));
   try{const s=await h.stat({bigint:true});check(s.dev+':'+s.ino===outIdentity);return h;}catch(e){await h.close();throw e;}
  }
- async function list(){
-  if(!output)return [];
-  let count=0,total=0;const results=[];
-  async function walk(parent,prefix,depth){
-   for await(const e of await opendir('/proc/self/fd/'+parent.fd)){
-    check(++count<=128&&safe(e.name));
-    if(e.name.startsWith('.'))continue;
-    const rel=prefix+e.name;
-    if(e.isDirectory()){
-     check(depth<4);const child=await open(at(parent,e.name),DIR);try{await walk(child,rel+'/',depth+1);}finally{await child.close();}continue;
-    }
-    check(e.isFile());
-    const f=await open(at(parent,e.name),READ);
-    try{
-     const s=await f.stat({bigint:true});const bytes=Number(s.size);check(s.isFile()&&s.nlink===1n&&bytes<=MAX&&(total+=bytes)<=TOTAL);
-     const v=version(s),path=output+'/'+rel;
-     if(ack.get(path)===v)continue;
-     const known=offered.get(path);
-     const hash=known?.version===v?known.sha256:await digestOpen(f,bytes);
-     check(version(await f.stat({bigint:true}))===v);
-     const row={path,name:e.name,bytes,version:v,sha256:hash};results.push(row);check(results.length<=32);
-    }finally{await f.close();}
+ function report(skipped){
+  const summary=skipped?JSON.stringify(skipped):'';
+  if(summary&&summary!==lastWarning)console.warn('TASK_OUTPUT_SKIPPED',summary);
+  lastWarning=summary;
+ }
+ // Probe never replaces the active read/ack batch. Only deterministic exclusions
+ // can be ignored for idle release. Any incomplete scan keeps the volume alive.
+ async function list(probing=false){
+  const reply={files:[]};
+  if(!output)return reply;
+  let total=0;
+  function skip(reason){
+   const skipped=reply.skipped??={};
+   skipped[reason]=(skipped[reason]??0)+1;
+  }
+  async function visit(parent,e,name,rel,depth){
+   if(e.isDirectory()){
+    if(depth>=4){skip('depth');return;}
+    const child=await open(at(parent,name),DIR);
+    try{return await walk(child,rel+'/',depth+1);}finally{await child.close();}
    }
+   if(!e.isFile()){skip('unsupported');return;}
+   const f=await open(at(parent,name),READ);
+   try{
+    const s=await f.stat({bigint:true});
+    check(s.isFile()&&s.nlink>0n);
+    if(s.nlink>1n){skip('linked');return;}
+    if(s.size>BigInt(MAX)){skip('oversize');return;}
+    const v=version(s),path=output+'/'+rel;
+    if(ack.get(path)===v)return;
+    const bytes=Number(s.size);
+    if(probing||reply.files.length>=32||total+bytes>TOTAL){reply.more=true;return true;}
+    const known=offered.get(path);
+    const hash=known?.version===v?known.sha256:await digestOpen(f,bytes);
+    check(version(await f.stat({bigint:true}))===v);
+    reply.files.push({path,name,bytes,version:v,sha256:hash});total+=bytes;
+   }finally{await f.close();}
+  }
+  async function walk(parent,prefix,depth){
+   const stamp=version(await parent.stat({bigint:true}));
+   // Stream entries instead of counting already delivered or excluded paths
+   // towards a fixed scan ceiling. Stop at the first pending next-batch file.
+   for await(const e of await opendir('/proc/self/fd/'+parent.fd,{encoding:'buffer'})){
+    if(!isUtf8(e.name)){skip('name');continue;}
+    const name=e.name.toString();
+    if(name.startsWith('.'))continue;
+    if(!safe(name)||RESERVED.has(name.toUpperCase())){skip('name');continue;}
+    try{if(await visit(parent,e,name,prefix+name,depth))return true;}
+    catch{reply.pending=true;if(probing)return true;}
+   }
+   if(stamp!==version(await parent.stat({bigint:true})))reply.pending=true;
   }
   const h=await outDir();try{await walk(h,'',0);}finally{await h.close();}
-  offered.clear();for(const row of results)offered.set(row.path,row);
-  return results;
+  return reply;
  }
- async function fulfilled(){if(!session)return true;if(active||busy())return false;try{return !(await list()).length;}catch{return false;}}
+ async function fulfilled(){
+  if(active||busy())return false;
+  if(!session)return true;
+  if(!probe){
+   const start=revision;
+   probe=list(true).then(reply=>{
+    if(reply.more||reply.pending||active||busy()||revision!==start)return false;
+    report(reply.skipped);
+    return true;
+   }).catch(()=>false).finally(()=>{probe=null;});
+  }
+  return probe;
+ }
  async function handle(req,res){
-  check(!active);active=true;
+  check(!active);active=true;revision++;
   try{
    const op=req.headers['x-maimi-file-operation'],sid=req.headers['x-maimi-file-session'];check(sessionRx.test(sid||'')&&(!session||session===sid));
    check(req.headers['x-maimi-file-generation']===String(identity));
@@ -124,7 +167,15 @@ export function taskFileService({root='/workspace',busy,identity}){
     for(const parts of row.paths)await materialize(root,parts,data);
     imported.add(index);return json(res,{saved:true});
    }
-   if(op==='list'){await parse(req);return json(res,busy()?{running:true}:{files:await list()});}
+   if(op==='list'){
+    await parse(req);
+    if(busy())return json(res,{running:true});
+    const reply=await list();
+    if(busy())return json(res,{running:true});
+    offered.clear();for(const row of reply.files)offered.set(row.path,row);
+    report(reply.skipped);
+    return json(res,reply);
+   }
    const descriptor=await parse(req),row=offered.get(descriptor.path);
    check(row&&row.version===descriptor.version&&row.sha256===descriptor.sha256);
    if(op==='ack'){ack.set(row.path,row.version);return json(res,{saved:true});}

@@ -14,7 +14,7 @@ from . import admin_role_directory
 from .portal_assets import PLUGIN, asset_response, version_links
 from .badge_grants import BADGE_GRANT_QUERY, BADGE_KEY, default_badge_grant
 from .history_store import _connect
-from .builtin_skill_grants import BUNDLED, BUNDLED_GRANTS, READONLY_CONNECTORS, READONLY_GRANTS, READONLY_RUNNER, RETIRED_KEYS
+from .builtin_skill_grants import BUNDLED, BUNDLED_GRANTS, READONLY_CONNECTORS, READONLY_GRANTS, READONLY_RUNNER, RETIRED_KEYS, EXPLICIT_PROJECTS
 
 router = APIRouter()
 ASSETS = Path(__file__).with_name('plugin_admin_assets')
@@ -26,8 +26,9 @@ PROJECTS = {'meeting':'会议文档',
             'infrastructure-monitor':'基础设施监控','sales-orders':'销售订单识别与归档',
             'sales-order-approval':'销售订单审核'}
 VERSION = '1.0.1'
-DEFAULT_GRANTS = {**PROJECTS, **{key: BUNDLED[skill] for key, skill in BUNDLED_GRANTS.items()}}
-BUILTINS = {**DEFAULT_GRANTS, **{key: READONLY_CONNECTORS[skill] for key, skill in READONLY_GRANTS.items()}}
+DEFAULT_GRANTS = {key: name for key, name in PROJECTS.items() if key not in EXPLICIT_PROJECTS}
+DEFAULT_GRANTS.update({key: BUNDLED[skill] for key, skill in BUNDLED_GRANTS.items()})
+BUILTINS = {**PROJECTS, **DEFAULT_GRANTS, **{key: READONLY_CONNECTORS[skill] for key, skill in READONLY_GRANTS.items()}}
 HEADERS = {'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
            'Content-Security-Policy':"default-src 'none'; img-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"}
 class Change(BaseModel):
@@ -56,10 +57,12 @@ def project_granted(user_no, plugin_key):
     if plugin_key not in PROJECTS or not USER.fullmatch(user_no or ''):
         return False
     with _connect() as conn, conn.cursor() as cur:
-        cur.execute('SELECT enabled FROM platform.enterprise_plugin_grants WHERE user_no=%s AND plugin_key=%s AND version=%s',
+        cur.execute('''SELECT g.enabled AND p.enabled AS enabled FROM platform.enterprise_plugin_grants g
+                       JOIN platform.enterprise_plugin_catalog p USING(plugin_key,version)
+                       WHERE g.user_no=%s AND g.plugin_key=%s AND g.version=%s''',
                     (user_no,plugin_key,VERSION))
         row=cur.fetchone()
-    return bool(row['enabled']) if row else True
+    return bool(row['enabled']) if row else plugin_key in DEFAULT_GRANTS
 
 def employee_identity(request):
     user=getattr(request.state,'user',None)

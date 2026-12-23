@@ -3,6 +3,7 @@ from .history_store import _connect
 
 PROJECT_NAMES = {'meeting': 'meeting-documents', 'infrastructure-monitor': 'infrastructure-monitor',
                  'sales-orders': 'sales-orders', 'sales-order-approval': 'sales-order-approval'}
+EXPLICIT_PROJECTS = frozenset({'sales-orders', 'sales-order-approval'})
 # Keep the existing registry/runner identifiers for persisted grants. Each EW
 # capability needs its own explicit grant, including write preparation.
 READONLY_CONNECTORS = {
@@ -44,16 +45,28 @@ def granted_readonly_connectors(employee):
         return _granted_readonly_connectors(cur, employee)
 
 
-def _visible_bundled(cur, employee):
+def visible_projects(cur, employee):
+    """Resolve project grants once per transaction, including the two opt-in skills."""
     from .plugin_admin import VERSION
     from .project_platform import SERVICE_USERS
+    cur.execute("""SELECT g.plugin_key, g.enabled AND p.enabled AS enabled
+                   FROM platform.enterprise_plugin_grants g
+                   JOIN platform.enterprise_plugin_catalog p USING (plugin_key,version)
+                   WHERE g.user_no=%s AND g.version=%s AND g.plugin_key=ANY(%s)""",
+                (employee, VERSION, sorted(PROJECT_NAMES)))
+    decisions = {r['plugin_key']: r['enabled'] for r in cur.fetchall()}
+    return {key for key in PROJECT_NAMES
+            if decisions.get(key, key not in EXPLICIT_PROJECTS)
+            and (key != 'infrastructure-monitor' or employee in SERVICE_USERS)}
+
+
+def _visible_bundled(cur, employee):
+    from .plugin_admin import VERSION
     cur.execute("""SELECT plugin_key FROM platform.enterprise_plugin_grants
                    WHERE user_no=%s AND version=%s AND NOT enabled""", (employee,VERSION))
     denied = {r['plugin_key'] for r in cur.fetchall()}
-    if employee not in SERVICE_USERS:
-        denied.add('infrastructure-monitor')
     bundled = {skill for grant, skill in BUNDLED_GRANTS.items() if grant not in denied}
-    return bundled | _granted_readonly_connectors(cur, employee) | {name for key,name in PROJECT_NAMES.items() if key not in denied}
+    return bundled | _granted_readonly_connectors(cur, employee) | {PROJECT_NAMES[key] for key in visible_projects(cur, employee)}
 
 
 def bundled_skills_for_workspace(employee, network_mode):

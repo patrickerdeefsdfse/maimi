@@ -223,19 +223,13 @@ async def invoke(svc, ctx, action, args):
         return {"status":"completed","project_result":card(KEY,uuid4().hex,"completed",summary),"order_result":result}
     if action=="status":
         state=result["oracle"]
-        target=state.get("expected_target") or {}
         recognition=result.get("recognition") or {}
         rows=[{"field":"识别服务环境","value":{"test":"测试环境","production":"正式环境"}.get(recognition.get("environment"),"由服务端配置")},
               {"field":"识别配置完整","value":bool(recognition.get("configured"))},
               {"field":"Oracle 环境","value":{"test":"测试环境","production":"正式环境"}.get(state["environment"],"尚未配置")},
-              {"field":"目标地址","value":target.get("host", "尚未配置")},
-              {"field":"端口","value":target.get("port", "尚未配置")},
-              {"field":"服务名","value":target.get("service_name", "尚未配置")},
               {"field":"连接与期望目标一致","value":state["target_matches"]},
-              {"field":"Oracle 驱动模式","value":state.get("driver_mode", "thin")},
               {"field":"建单配置完整且目标一致","value":state["write_ready"]},
               {"field":"多行 XML 契约已确认","value":state["multi_line_confirmed"]},
-              {"field":"Oracle 审核过程","value":result.get("approval_procedure","待核对")},
               {"field":"Oracle 审核人分派查询已配置","value":result["approval_configured"]},
               {"field":"鸿翼销售订单收集接口已配置","value":result["archive_configured"]}]
         sections.append(table("销售订单接入状态",[{"key":"field","label":"配置"},{"key":"value","label":"状态"}],rows))
@@ -243,7 +237,6 @@ async def invoke(svc, ctx, action, args):
         if archive_target:
             sections.append(table("审核后归档目标",[{"key":"field","label":"配置"},{"key":"value","label":"状态"}],
                 [{"field":"专用目录","value":archive_target.get("parent_name", "尚未配置")},
-                 {"field":"目录记录号","value":archive_target.get("parent_directory_reference", "尚未配置")},
                  {"field":"父目录 API ID 已配置","value":bool(archive_target.get("parent_folder_id_configured"))}]))
             sections.append(table("按公司主体分类归档",[{"key":"name","label":"分类"},
                 {"key":"business_entities","label":"公司主体"},{"key":"configured","label":"目录 API ID 已配置"}],
@@ -254,9 +247,13 @@ async def invoke(svc, ctx, action, args):
                 sections.append(notice("客户销售订单收集规则待配置："+"、".join(collection["missing"])))
             sections.append(notice("019 目录用于按主体存放原件。上传完成后，麦米用电子附件 ID 推送档案收集；受理和正式入库分别记录。"))
         if state["missing_configuration"]:
-            sections.append(notice("待管理员配置 "+"、".join(state["missing_configuration"])))
+            sections.append(notice("配置尚未完成，请联系管理员。"))
         sections.append(notice("员工核对并确认后，麦米创建 Oracle 订单。业务审核通过后，再推送鸿翼归档。"))
-        sections.append(notice(result["message"]))
+        # Do not forward the internal connection and routing details to tools.
+        result = {"oracle": {k: state[k] for k in ("environment", "target_matches", "write_ready", "multi_line_confirmed")},
+                  "recognition": {k: recognition.get(k) for k in ("environment", "configured")},
+                  "approval_configured": bool(result["approval_configured"]),
+                  "archive_configured": bool(result["archive_configured"])}
         summary=TEST_ORDER_NOTICE if state["environment"] == "test" else "销售订单接入状态，请核对 Oracle 环境后测试。"
     elif action=="prepare":
         xml=result.pop("oracle_xml")
@@ -265,9 +262,9 @@ async def invoke(svc, ctx, action, args):
         sections=review_sections(result)
         editors.append(order_editor(result))
         state=result.get("oracle_target",{})
-        target=state.get("expected_target") or {}
+        result = {**result, "oracle_target": {"environment": state.get("environment")}}
         environment={"test":"测试环境","production":"正式环境"}.get(state.get("environment"),"环境尚未配置")
-        sections.append(notice("Oracle 建单目标："+environment+"，"+str(target.get("host","待配置"))+":"+str(target.get("port","待配置"))+"/"+str(target.get("service_name","待配置"))))
+        sections.append(notice("Oracle 建单目标："+environment))
         if len(result["order"]["lines"]) > 1 and state.get("multi_line_confirmed") is not True:
             summary = "已生成多行订单预览，当前仅供复核和下载。"
             sections.insert(0, notice(MULTILINE_NOTICE))

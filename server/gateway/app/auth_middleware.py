@@ -10,7 +10,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, RedirectResponse, Response
 
 from .auth_client import AuthServiceUnavailable, query_user
-from .iam_oauth import ADMIN_RETURNS, IAMFailure, PUBLIC_PATHS, authenticate_request
+from .iam_oauth import ADMIN_RETURNS, IAMFailure, PUBLIC_PATHS, SESSION_COOKIE, authenticate_request
 from .desktop_auth import PUBLIC_PATHS as DESKTOP_PUBLIC_PATHS, BEARER_SCOPES, authenticate_desktop_request
 
 
@@ -42,6 +42,15 @@ def login_required(request: Request, detail: str) -> Response:
             and (destination != "/maimi/monitor/" or os.getenv("MAIMI_CLUSTER_MONITOR_ENABLED") == "true")):
         return RedirectResponse(destination, status_code=303, headers={"Cache-Control": "no-store"})
     return JSONResponse({"detail": detail}, status_code=401, headers={"Cache-Control": "no-store"})
+
+
+def browser_write_allowed(request: Request) -> bool:
+    """Cookie-authenticated writes must come from the configured browser origin."""
+    if request.method in {"GET", "HEAD", "OPTIONS"} or not request.cookies.get(SESSION_COOKIE):
+        return True
+    origin = os.getenv("IAM_PUBLIC_ORIGIN", "").strip().rstrip("/")
+    return bool(origin and request.headers.getlist("origin") == [origin]
+                and "cross-site" not in request.headers.getlist("sec-fetch-site"))
 
 
 class PlatformAuthMiddleware(BaseHTTPMiddleware):
@@ -85,6 +94,9 @@ class PlatformAuthMiddleware(BaseHTTPMiddleware):
                     request.state.trusted_actor = actor
                     user = actor.platform() if actor else None
                 else:
+                    if not browser_write_allowed(request):
+                        return JSONResponse({"detail": "iam_origin_denied"}, status_code=403,
+                                            headers={"Cache-Control": "no-store"})
                     user = await authenticate_request(request)
             except IAMFailure as exc:
                 if exc.status == 401:

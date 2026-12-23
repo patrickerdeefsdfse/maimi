@@ -1,32 +1,68 @@
 /** Local Web document and authenticated HTTP forwarding for the application window. */
 import { readFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import { extname, resolve, sep } from 'node:path'
 
 const MIME: Readonly<Record<string, string>> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json',
   '.woff2': 'font/woff2', '.png': 'image/png', '.ico': 'image/x-icon',
+  '.mjs': 'text/javascript; charset=utf-8', '.wasm': 'application/wasm', '.webmanifest': 'application/manifest+json',
 }
-const BOOT = '<script>globalThis.__DSH_BOOT_READY__ = Promise.withResolvers()</script>'
+const BOOT_SOURCE = 'globalThis.__DSH_BOOT_READY__ = Promise.withResolvers()'
+const BOOT = '<script>' + BOOT_SOURCE + '</script>'
+const BOOT_HASH = createHash('sha256').update(BOOT_SOURCE).digest('base64')
 const MAIMI_PALETTE = '<link rel="stylesheet" href="/maimi-light.css">'
+
+function applicationPolicy(hostUrl: string | undefined, injections: readonly unknown[]): string {
+  const host = hostUrl ? new URL(hostUrl) : undefined
+  const stream = host?.hostname === '127.0.0.1' && host.port && ['http:', 'https:'].includes(host.protocol)
+    ? ' ' + host.origin + ' ' + host.origin.replace(/^http/, 'ws') : ''
+  // The local Host passes startup scripts to the renderer over the boot IPC.
+  // Allow those exact script texts only, never inline HTML or script URLs.
+  const hashes = new Set([BOOT_HASH])
+  for (const item of injections) {
+    if (typeof item !== 'object' || item === null || !('kind' in item) || item.kind !== 'script'
+        || !('text' in item) || typeof item.text !== 'string') continue
+    hashes.add(createHash('sha256').update(item.text).digest('base64'))
+  }
+  const bootScripts = Array.from(hashes, hash => "'sha256-" + hash + "'").join(' ')
+  return [
+    "default-src 'self'", "base-uri 'none'", "object-src 'none'", "frame-ancestors 'none'",
+    // The shipped DSH UI constructs its expression evaluator with new Function
+    // during module initialization. Keep scripts local and hash the bootstrap.
+    "script-src 'self' " + bootScripts + " 'unsafe-eval'", "style-src 'self' 'unsafe-inline'",
+    "connect-src 'self' https: blob: data:" + stream, "worker-src 'self' blob:",
+    "img-src 'self' https: data: blob:", "media-src 'self' https: blob: data:",
+    "font-src 'self' data: blob:", "frame-src 'self' https: blob: data:", "form-action 'self'",
+  ].join('; ')
+}
 
 /**
  * Read an application-owned static asset; the index waits for asynchronous Host injections.
  * @param request - Local application request.
  * @param root - Packaged Web dist directory.
+ * @param hostUrl - The workspace's local Host URL, once available.
+ * @param injections - Startup records provided by that same Host.
  * @returns Static response, or a missing/invalid path response.
  */
-export async function serveWebDocument(request: Request, root: string): Promise<Response> {
-  if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 405 })
+export async function serveWebDocument(request: Request, root: string, hostUrl?: string, injections: readonly unknown[] = []): Promise<Response> {
+  const headers = new Headers({ 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' })
+  const failure = (status: number): Response => new Response(null, { status, headers })
+  if (!['GET', 'HEAD'].includes(request.method)) return failure(405)
   const url = new URL(request.url)
   let pathname: string
-  try { pathname = decodeURIComponent(url.pathname) } catch { return new Response(null, { status: 400 }) }
+  try { pathname = decodeURIComponent(url.pathname) } catch { return failure(400) }
+  if (/[\0\\:]/.test(pathname)) return failure(400)
   const target = resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname))
   const directory = resolve(root)
-  if (!target.startsWith(directory + sep)) return new Response(null, { status: 403 })
+  if (!target.startsWith(directory + sep)) return failure(403)
   let body: Buffer
   try { body = await readFile(target) } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return new Response(null, { status: 404 })
+    const code = (error as NodeJS.ErrnoException).code
+    if (['ENOENT', 'ENOTDIR', 'EISDIR'].includes(code ?? '')) return failure(404)
+    if (code === 'EPERM' || code === 'EACCES') return failure(403)
+    if (code === 'ENAMETOOLONG') return failure(414)
     throw error
   }
   let html: string | undefined
@@ -41,9 +77,15 @@ export async function serveWebDocument(request: Request, root: string): Promise<
   } else if (url.hostname === 'shell' && ['/update-dialog.html', '/mandatory-update.html'].includes(pathname)) {
     html = body.toString().replace('</head>', MAIMI_PALETTE + '</head>')
   }
-  return new Response(request.method === 'HEAD' ? null : html ?? new Uint8Array(body), {
-    headers: { 'content-type': MIME[extname(target)] ?? 'application/octet-stream' },
-  })
+  const extension = extname(target).toLowerCase()
+  headers.set('content-type', MIME[extension] ?? 'application/octet-stream')
+  // The standalone shell can navigate before any local Host exists. Its boot
+  // scripts cannot be identified until that Host replies. Company workspaces
+  // navigate only after startup has supplied the Host and injections together.
+  if (url.hostname === 'app' && extension === '.html' && hostUrl !== undefined) {
+    headers.set('content-security-policy', applicationPolicy(hostUrl, injections))
+  }
+  return new Response(request.method === 'HEAD' ? null : html ?? new Uint8Array(body), { headers })
 }
 
 /**
