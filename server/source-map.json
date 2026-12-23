@@ -19,7 +19,7 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "839447c5fe8495ffb2283ab1fa18455a472965fccc2385e115ea6c1a99eb9c63"
+      "sha256": "1372244dd6c324057654fa9fe1760d4b502ef2c402d3e03660d7bd24803c6dca"
     },
     {
       "path": "CONTRIBUTING.md",
@@ -471,7 +471,7 @@
     },
     {
       "path": "desktop/README.md",
-      "sha256": "f75b737f03f2b3c03a967a1ddc97297c042c37221d171066c178f216c299245d"
+      "sha256": "0ab956d373051a509f6e3816f229193e5a31c21174061d0a062b52b99fce460e"
     },
     {
       "path": "desktop/assets/Montserrat-OFL.txt",
@@ -3127,7 +3127,7 @@
     },
     {
       "path": "server/release.json",
-      "sha256": "80c23d2125c7840d414fe2a9736e7e26afff54f7ba171ea530e1b6c235bc27f7"
+      "sha256": "06d17c453a983ca6b920d3c2142410ac03591a95da96f408b0c7ef84407981bd"
     },
     {
       "path": "server/storage/nfs_owner_provisioner.py",

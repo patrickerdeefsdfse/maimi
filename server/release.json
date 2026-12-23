@@ -9,7 +9,7 @@
   "deployed_components": {
     "gateway": {
       "image": "docker.io/library/maimi-secured-gateway@sha256:15fc31630f62e21357dcae36a4b29010424bce3d3cd291676e74804c40fc5aba",
-      "generation": 149,
+      "generation": 150,
       "ready": 2,
       "desired": 2
     },
@@ -42,7 +42,7 @@
     "chat": "docker.io/library/maimi-task-files@sha256:c44ae9a87517296dda162c1bc0b41f63c0fe6a5f3ea37d8ad7151c4771fb3353",
     "execution": "docker.io/library/maimi-task-files@sha256:a1a5a2ab9517bf5d2479e1fa8786a7a430731f1231f16cc36114bbd89eba9004"
   },
-  "build_scope": "Desktop candidate and published feed are tracked separately. Gateway, orders and both managers reflect 2026-12-22 deployment receipts. Earlier storage and base-image fields retain the 2026-12-18 baseline.",
+  "build_scope": "Windows feeds and the gateway were verified on 2026-12-23. Orders and both managers retain their 2026-12-22 deployment records. Earlier storage and base images use the 2026-12-18 baseline.",
   "cloud_dsh": {
     "version": "0.3.0-rc.4",
     "node": "24.22.3",
@@ -73,11 +73,14 @@
   "desktop_build_target": {
     "version": "0.15.33",
     "dsh": "0.3.0-rc.4",
-    "distribution": "local release candidate at source snapshot",
-    "stable_feed_observed_version": "0.15.29",
+    "distribution": "Windows x64 published to stable and latest",
+    "stable_feed_observed_version": "0.15.33",
     "stable_feed_observed_date": "2026-12-23",
     "windows_x64_bytes": 327909059,
     "windows_x64_sha256": "0bf16602be4f192a0efcfa1d597658b0919678e363a2c3d20d9549844df891df",
-    "authenticode": "unsigned"
+    "authenticode": "unsigned",
+    "latest_feed_observed_version": "0.15.33",
+    "download_source": "internal release feed",
+    "nightly_changed": false
   }
 }
