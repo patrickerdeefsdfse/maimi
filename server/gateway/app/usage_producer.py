@@ -7,6 +7,7 @@ filename, URL, raw error, credential, or provider model identifier.
 from __future__ import annotations
 
 from collections import OrderedDict
+from bisect import bisect_left
 import json
 import queue
 import re
@@ -33,6 +34,46 @@ def release_lines():
     with _release_lock:
         return [f'maimi_model_responses_total{{revision="{rev}"}} {count}'
                 for rev, count in _releases.items()]
+
+
+class ModelStreamTimings:
+    """Fixed process-local histograms. Update once after forwarding, read on private scrapes."""
+    bounds = (.1, .5, 1, 2.5, 5, 10, 20, 30, 60, 120)
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.requests = 0
+        self.bins = {name: [0] * (len(self.bounds) + 1) for name in ('headers', 'first_text')}
+        self.sums = {name: 0. for name in self.bins}
+
+    def observe(self, headers, first_text):
+        with self.lock:
+            self.requests += 1
+            for name, value in (('headers', headers), ('first_text', first_text)):
+                if value is not None:
+                    self.bins[name][bisect_left(self.bounds, value)] += 1
+                    self.sums[name] += value
+
+    def lines(self):
+        with self.lock:
+            requests = self.requests
+            rows = [(name, tuple(counts), self.sums[name]) for name, counts in self.bins.items()]
+        prefix = 'maimi_model_stream_upstream_seconds'
+        out = ['# TYPE maimi_model_stream_finished_requests_total counter',
+               f'maimi_model_stream_finished_requests_total {requests}',
+               '# HELP ' + prefix + ' Elapsed from upstream send to accepted HTTP response headers or first nonblank SSE text delta.',
+               '# TYPE ' + prefix + ' histogram']
+        for name, counts, total in rows:
+            cumulative = 0
+            for bound, count in zip((*self.bounds, '+Inf'), counts):
+                cumulative += count
+                out.append(f'{prefix}_bucket{{stage="{name}",le="{bound}"}} {cumulative}')
+            out.append(f'{prefix}_count{{stage="{name}"}} {cumulative}')
+            out.append(f'{prefix}_sum{{stage="{name}"}} {total:.6f}')
+        return out
+
+
+model_stream_timings = ModelStreamTimings()
 
 
 def owner(actor):
@@ -165,6 +206,7 @@ class SSEUsage:
         self.done = False
         self.failed = False
         self.tokens = usage(None)
+        self.seen_text = False
 
     def feed(self, chunk):
         for part in chunk.splitlines(keepends=True):
@@ -218,6 +260,13 @@ class SSEUsage:
                 self.observe_response(value['model'])
             if value.get('error') is not None:
                 self.failed = True
+            elif not self.seen_text and isinstance(value.get('choices'), list):
+                for choice in value['choices']:
+                    delta = choice.get('delta') if isinstance(choice, dict) and choice.get('index', 0) == 0 else None
+                    text = delta.get('content') if isinstance(delta, dict) else None
+                    if isinstance(text, str) and text and not text.isspace():
+                        self.seen_text = True
+                        break
             if 'usage' in value and value['usage'] is not None:
                 self.tokens = usage(value['usage'])
         except (ValueError, UnicodeError, RecursionError):
@@ -250,10 +299,15 @@ class ModelMeter:
         self.started = time.monotonic()
         self.parser = SSEUsage()
         self.finished = False
+        self.sent_at = None
+        self.header_delay = None
+        self.text_delay = None
 
-    def feed(self, chunk):
+    def feed(self, chunk, received_at=None):
         if not self.finished:
             self.parser.feed(chunk)
+            if self.text_delay is None and self.sent_at is not None and received_at is not None and self.parser.seen_text:
+                self.text_delay = max(0., received_at - self.sent_at)
 
     def observe_response(self, model):
         if not self.finished:
@@ -263,6 +317,8 @@ class ModelMeter:
         if self.finished:
             return
         self.finished = True
+        if self.sent_at is not None:
+            model_stream_timings.observe(self.header_delay, self.text_delay)
         tokens = usage(reported_usage) if reported_usage is not None else self.parser.tokens
         event = {'event_id': self.id, 'kind': 'model', 'completed_at': time.time(),
                  'status': status or self.parser.status(),

@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from . import enterprise_tasks as cloud
-from . import ew_access
+from . import ew_access, ew_tokenkey
 from .builtin_skill_grants import READONLY_CONNECTORS, granted_readonly_connectors
 from .ew_readonly import valid_personal_key
 from .iam_oauth import SESSION_COOKIE
@@ -60,6 +60,8 @@ def platform_guide():
             label = f'<a href="{html.escape(configured, quote=True)}" rel="noreferrer">{label}</a>'
     except ValueError:
         pass
+    if ew_tokenkey.enabled(ew_access.MATERIAL):
+        return f"物料查询使用麦米登录身份，已有的个人绑定优先。首次开通 EW 和知识库授权请到{label}办理。"
     return f"公司已开通的公共查询可直接使用。如需个人权限，可从{label}进入对应平台的接口中心获取个人 API Key。绑定后优先使用个人身份。"
 
 
@@ -99,13 +101,19 @@ async def page(actor, svc):
     owner = actor.user_no
     grants = await asyncio.to_thread(granted_readonly_connectors, owner)
     sections = []
-    for connector in ew_access.SOURCES:
-        title = READONLY_CONNECTORS[connector]
-        skills = [skill for skill in grants if connector in ew_access.sources_for(skill)]
+    async def read_binding(source):
         try:
             async with asyncio.timeout(2.5):
-                stored = await svc.store.ew_binding(owner, connector)
+                return True, await svc.store.ew_binding(owner, source)
         except Exception:
+            return False, None
+
+    # Both sources have independent settings. A timeout on either must not block the other.
+    states = await asyncio.gather(*(read_binding(source) for source in ew_access.SOURCES))
+    for connector, (available, stored) in zip(ew_access.SOURCES, states):
+        title = READONLY_CONNECTORS[connector]
+        skills = [skill for skill in grants if connector in ew_access.sources_for(skill)]
+        if not available:
             if skills:
                 sections.append(f'<section><h2>{html.escape(title)}</h2><p>暂时无法核实个人绑定状态，请稍后重试。</p></section>')
             continue
@@ -118,19 +126,24 @@ async def page(actor, svc):
         if stored is None:
             issues = await asyncio.to_thread(ew_access.setup_issues, skills, {connector: None})
             ready = [READONLY_CONNECTORS[key] for key in sorted(skills) if not issues[key, connector]]
-            if ready:
+            if ew_tokenkey.enabled(connector):
+                status = ("无需另填密钥。查询时将用本人的 TokenKey 在 EW 核对工号。"
+                          if ready else "物料查询入口配置不完整，请联系管理员。")
+            elif ready:
                 status = "公司只读查询免绑定 · " + html.escape("、".join(ready))
                 if ew_access.AUTHORING in skills:
                     status += "。写入知识库仍需绑定本人身份并逐次确认。"
             elif all(ew_access.managed(key, connector) for key in skills):
                 status = "公司只读查询尚未配置完整，请联系管理员。"
         section = f'<section><h2>{html.escape(title)}</h2><p>{status}</p>'
-        if skills:
+        if skills and (stored or not ew_tokenkey.enabled(connector)):
             button = "更换密钥" if stored else "保存密钥"
             section += (f'<form method="post" action="{PATH}">{hidden}<label>个人 API Key'
                         f'<input name="key" type="password" autocomplete="off" required minlength="8" maxlength="4096"></label>'
                         f'<button name="action" value="bind">{button}</button></form>')
         if stored:
+            if skills and ew_tokenkey.enabled(connector):
+                section += '<p>解除后，后续物料查询将使用本人麦米登录身份。</p>'
             section += f'<form method="post" action="{PATH}">{hidden}<button class="secondary" name="action" value="remove">解除绑定</button></form>'
         sections.append(section+'</section>')
     content = ''.join(sections) or '<p>当前工号还未获授权使用 EW 技能。</p>'

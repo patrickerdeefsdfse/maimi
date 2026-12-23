@@ -19,7 +19,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from . import enterprise_tasks as cloud
-from . import ew_access, ew_readonly
+from . import ew_access, ew_readonly, ew_tokenkey
 from . import ew_credentials
 from . import ew_kb_actions, ew_kb_write
 from .builtin_skill_grants import READONLY_CONNECTORS, granted_readonly_connectors
@@ -90,11 +90,21 @@ class RedisConnectorStore:
 
     async def budget(self, owner):
         # Bounded across workers; no dependence on process-local counters.
-        script = "local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],60) end; return n"
-        count = await self.redis.eval(script, 1, self.key("rate", owner, "minute"))
+        # One atomic operation. Excess attempts from one user cannot consume the shared budget.
+        script = """
+        local function increment(key)
+            local n = redis.call('INCR', key)
+            if n == 1 then redis.call('EXPIRE', key, 60) end
+            return n
+        end
+        local count = increment(KEYS[1])
+        if count > 30 then return {count, 0} end
+        return {count, increment(KEYS[2])}
+        """
+        count, total = await self.redis.eval(script, 2, self.key("rate", owner, "minute"),
+                                             self.key("rate", "global", "minute"))
         if count > 30:
             raise ConnectorFailure(429, "connector_rate_limit")
-        total = await self.redis.eval(script, 1, self.key("rate", "global", "minute"))
         if total > 300:
             raise ConnectorFailure(429, "connector_global_rate_limit")
 
@@ -229,16 +239,28 @@ class ConnectorService:
         if is_ew:
             credential = await self.store.ew_binding(owner, source)
             personal_key = None
+            use_login = credential is None and ew_tokenkey.enabled(source)
             if credential is not None:
                 secret = self.unseal(owner, credential)
                 if (not isinstance(secret, dict) or secret.get("purpose") != "ew-api-key"
                         or secret.get("connector") != source or not ew_readonly.valid_personal_key(secret.get("key"))):
                     raise ConnectorFailure(403, "connector_state_invalid")
                 personal_key = secret["key"]
-            elif not ew_access.managed(body.connector, source):
+            elif not use_login and not ew_access.managed(body.connector, source):
                 raise ConnectorFailure(409, ew_readonly.EwFailure("ew_user_key_missing").message,
                                        ew_error="ew_user_key_missing")
             try:
+                if use_login:
+                    async def check_access():
+                        await self.require_readonly_access(actor, body.connector)
+                        if await self.store.ew_binding(owner, source) is not None:
+                            raise ConnectorFailure(409, "个人密钥已变更，请重新查询。")
+
+                    login = ew_tokenkey.MaterialLogin(actor, actor_validator, check_access)
+                    result = await ew_readonly.invoke_ew(source, body.action, args,
+                        trace_id=request_trace.get() or '', login=login)
+                    # MaterialLogin revalidates the actor, grant and binding before returning.
+                    return {"status": "completed", "result": result}
                 if knowledge_task:
                     if actor_validator:
                         await actor_validator(actor)
@@ -302,7 +324,7 @@ async def respond(operation):
     except ConnectorFailure as exc:
         headers = None
         if exc.ew_error in {"ew_result_changed", "ew_result_too_large", "ew_repo_denied",
-                            "ew_user_key_missing", "ew_user_key_invalid"}:
+                            "ew_user_key_missing", "ew_user_key_invalid", "ew_login_unverified", "ew_login_expired"}:
             headers = {"X-Maimi-EW-Error": exc.ew_error}
         raise HTTPException(exc.status, exc.code, headers=headers) from None
     except HTTPException:

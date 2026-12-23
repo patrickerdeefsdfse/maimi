@@ -4,6 +4,14 @@ The base lists the Deployments, Services, NetworkPolicies, PodDisruptionBudgets 
 
 Run `kubectl kustomize deploy/kustomize/overlays/fixture` on the build worker. The production overlay uses a private JSON values file with the resource names and JSON Pointer keys listed in `bindings.json`. These values include addresses, configuration payloads, environment settings and site-specific arguments. Constrain access to the file and rendered output to the deployment identity.
 
+## RC.4 deployment and model service DNS
+
+Keep the captured rollback values with their matching prior base. When the cluster still holds unreferenced RC.3 ConfigMaps, copy only the bindings listed for the new base into a separate private file. Check the diff first. Leave the rollback ConfigMaps in the cluster. The renderer rejects additional keys and verifies active admissions before creating output.
+
+Use the current private settings for both manager ConfigMaps. Match each immutable ConfigMap name and worker digest to the corresponding chat or execution manager. In the gateway container, set `MAIMI_GATEWAY_BUILD` (environment index 77) to the image digest prefix and `MAIMI_DSH_BASELINE` (index 78) to `0.3.0-rc.4`. The runtime image and both manager admission records must agree before general release.
+
+The gateway uses cluster DNS for the model service. Remove both legacy host alias pointers from private values and verify the DNS results from each gateway Pod. Supply the approved IPv4 /32 for the dedicated TCP 443 rule at `/spec/egress/12/to/0/ipBlock/cidr` in `maimi-production/NetworkPolicy/gateway`. During an address transition, capture the two-peer policy before rendering and keep both bindings until the replacement has been tested. Verify the rendered diff against the live policy so a routine rollout cannot silently drop the temporary peer. The resolver and the egress policy must be checked separately at each address change.
+
 To bootstrap private values, run the following under a trusted production read identity in a private directory. For a different Kubernetes CLI entry point set `MAIMI_KUBECTL_JSON` to its JSON argument list. Capture uses fresh output paths and exports public templates separately from the private values.
 
 ```sh
@@ -40,3 +48,23 @@ Provision the following Secrets in `maimi-production` through the company's secr
 | `maimi-ew-kb-readonly` | `origin`, `api-key`, `public-codes` | Read-only published repositories on port 8002. Supply comma-separated repository codes approved for employee searches. An empty list enables none. |
 
 Origins are complete service URLs. Use read-only upstream identities. After changing a Secret, roll the gateway using the usual availability checks so environment settings are reloaded. Check both gateway Pods against each service's `/api/health`, then use a granted pilot identity to verify at least one actual read for each service.
+
+## Optional employee login for material reads
+
+The gateway can check an existing employee's EW identity on each authorized material lookup. Explicit personal bindings take precedence. This setting does not register employees, grant skills, change knowledge access or authorize writes. Keep account setup and permission reviews in EW.
+
+Use a private copy of the site values. The committed `site-value` entry and documentation networks are fixtures. Never put employee credentials in the overlay. Check the environment names against the selected base when updating positional pointers.
+
+| Resource | JSON Pointer | Private value |
+| --- | --- | --- |
+| `maimi-production/Deployment/gateway` | `/spec/template/spec/containers/0/env/3/value` | Existing `IAM_IDENTITY_MODE` must be `sso_tokenkey` for this feature |
+| Same deployment | `/spec/template/spec/containers/0/env/77/value` | Keep `MAIMI_GATEWAY_BUILD` aligned with the deployed image digest, using `sha256:` and its first 12 hex characters |
+| Same deployment | `/spec/template/spec/containers/0/env/95/value` | Optional `MAIMI_EW_MATERIAL_TOKENKEY_ORIGIN` with an approved HTTPS hostname on port 443, such as `https://material.example.invalid`. No credentials, path, query or fragment |
+| `maimi-production/NetworkPolicy/gateway-to-ew-material-https-145` | `/spec/egress/0/to/0/ipBlock/cidr` | Only when additional egress is needed, supply the approved single IPv4 destination with explicit `/32` |
+| Same policy | `/metadata/annotations` | Keep the captured creation receipt private. Omit this pointer for a new site |
+
+Omit the entire optional policy entry when existing egress already permits the approved route. The separate policy selects only the production gateway and adds TCP 443. Preserve the original two-port EW policy. Verify that gateway Pods already have egress isolation before introducing this additional rule. Check DNS, certificate trust, destination, health and anonymous denial on both gateway replicas before an employee pilot.
+
+Older site values omit both new entries. In that case the renderer removes the new environment variable and excludes the optional policy. To disable an enabled site, remove the origin pointer and the optional policy entry together. Review the rendered diff and verify the variable is absent after rollout. Applying an overlay alone does not delete a previous policy. Withdraw only the matching policy after checking its recorded identity and confirming no replica needs it.
+
+Run `python3 -IB deploy/kustomize/test_material_render.py` for offline checks of old and new values, policy scope, capture redaction and rejected settings.

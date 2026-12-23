@@ -25,6 +25,8 @@ const statuses = new Map([
 ]);
 
 const ewFailures = new Map([
+  ['ew_login_unverified', {status:403, detail:'EW 未确认当前工号的物料访问身份。首次使用请先在 EW 开通，已开通请联系管理员核对物料接口。'}],
+  ['ew_login_expired', {status:401, detail:'无法确认当前登录身份，请重新登录麦米。'}],
   ['ew_result_changed', {status:409, detail:'当前页的查询条件或结果已有变化，请移除续查参数后重新读取这一页。'}],
   ['ew_result_too_large', {status:413, detail:'结果过大，请缩小查询范围。'}],
   ['ew_repo_denied', {status:403, detail:'该知识库当前不在允许检索的公共库范围。'}],

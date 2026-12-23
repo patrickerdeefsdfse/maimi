@@ -73,18 +73,20 @@ def create_app(settings=None, *, auth_key=None, provider=None, oracle=None, arch
         if service.reference is not None:
             service.reference.directory = directory
         archive = ArchiveService(service, archive_apis)
+        # Display metadata only. Never copy connection details or accept an environment from the caller.
+        target_hint = service.display_target()
         if action in {"approval_pending", "approval_detail", "approval_decide"}:
             from .order_approvals import OrderApprovals
             approvals = OrderApprovals(store, OracleAssignments(scoped, getattr(archive.apis, "config", {})))
             if action == "approval_pending" and not (set(arguments) - {"after"}):
-                return await asyncio.to_thread(approvals.pending, arguments.get("after", ""))
+                return await asyncio.to_thread(approvals.pending, arguments.get("after", "")) | target_hint
             if action == "approval_detail" and set(arguments) == {"order_id"}:
-                return await asyncio.to_thread(approvals.detail, arguments["order_id"])
+                return await asyncio.to_thread(approvals.detail, arguments["order_id"]) | target_hint
             if action == "approval_decide" and role == "human" and set(arguments) == {"review_id"}:
                 decision = await asyncio.to_thread(approvals.approve, arguments["review_id"])
                 conf = getattr(archive.apis, "config", {})
                 decision["archive_configured"] = archive_ready(conf)
-                return decision
+                return decision | target_hint
             raise ValueError("此审核操作须由获分派的员工本人在详情页确认。")
         if action == "status" and not arguments:
             from .oracle import OracleGateway
@@ -153,7 +155,7 @@ def create_app(settings=None, *, auth_key=None, provider=None, oracle=None, arch
         if action == "confirm_order":
             if role != "human" or set(arguments) not in ({"order_id","revision"},{"order_id","revision","changes"}):
                 raise ValueError("此操作须由提交人本人在复核表中确认。")
-            return await service.confirm_order(rid,arguments["revision"],arguments.get("changes",{}))
+            return await service.confirm_order(rid,arguments["revision"],arguments.get("changes",{})) | target_hint
         if action == "lookup_customer":
             return await service.lookup_customer(rid)
         if action == "lookup_price":
@@ -172,7 +174,7 @@ def create_app(settings=None, *, auth_key=None, provider=None, oracle=None, arch
         if action == "submit" and role == "human":
             if oracle is None and not (scoped.dsn and scoped.db_user and scoped.db_password):
                 raise ValueError("Oracle 连接尚未配置，订单仍为待确认。")
-            return await service.submit(rid, arguments["revision"], arguments["confirmation_token"], True)
+            return await service.submit(rid, arguments["revision"], arguments["confirmation_token"], True) | target_hint
         if action == "archive":
             return await archive.sync(rid)
         if action == "query":

@@ -22,6 +22,8 @@ test('EW invocation failures survive tool selection and use fixed local messages
   t.after(() => toolkit.close());
   await toolkit.execute({operation:'select', session_id, plugins:[connector]}, context);
   for (const [code, status, expected] of [
+    ['ew_login_unverified', 403, /首次使用请先在 EW 开通/],
+    ['ew_login_expired', 401, /无法确认当前登录身份，请重新登录麦米/],
     ['ew_result_changed', 409, /移除续查参数后重新读取这一页/],
     ['ew_result_too_large', 413, /结果过大，请缩小查询范围/],
     ['ew_repo_denied', 403, /不在允许检索的公共库范围/],

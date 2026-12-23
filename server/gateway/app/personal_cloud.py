@@ -494,16 +494,18 @@ async def open_workspace(request:Request):
     if actor.network_mode != 'public':
         raise IAMFailure(409,'confidential_offline_runtime_required')
     timing.mark('auth')
-    row=await asyncio.to_thread(ensure_personal_workspace,actor)
-    timing.mark('workspace')
-    raw=await request.body()
-    if len(raw)>128:raise IAMFailure(400,'personal_cloud_open_takes_no_identity')
+    raw=bytearray()
+    async for chunk in request.stream():
+        if len(raw)+len(chunk)>128:raise IAMFailure(400,'personal_cloud_open_takes_no_identity')
+        raw.extend(chunk)
     try:
         value=json.loads(raw or b'{}')
         if not isinstance(value,dict) or set(value)-{'queue_request_id'}:raise ValueError()
         queue_id=value.get('queue_request_id')
         if queue_id is not None and (not isinstance(queue_id,str) or not re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}',queue_id)):raise ValueError()
     except (ValueError,TypeError):raise IAMFailure(400,'personal_cloud_open_takes_no_identity') from None
+    row=await asyncio.to_thread(ensure_personal_workspace,actor)
+    timing.mark('workspace')
     await asyncio.to_thread(retention.access,owner_key(actor),actor.user_no,activity=True)
     timing.mark('retention')
     lease,expires=await issue_lease(request,actor)

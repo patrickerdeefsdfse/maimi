@@ -7,7 +7,7 @@ import asyncio
 import os
 import re
 
-from . import ew_kb_actions, ew_readonly
+from . import ew_kb_actions, ew_readonly, ew_tokenkey
 from .ew_readonly import KNOWLEDGE, MATERIAL, EwFailure
 
 AUTHORING = "knowledge-authoring"
@@ -74,6 +74,9 @@ def setup_issue(skill, source, *, bound, _cache=None):
         return EwFailure("ew_access_denied").message
     try:
         repo_codes(skill, source, bound=bound)
+        if not bound and ew_tokenkey.enabled(source):
+            ew_tokenkey.origin()
+            return ""
     except EwFailure as exc:
         return exc.message
     personal = bound or not managed(skill, source)

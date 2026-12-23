@@ -82,6 +82,48 @@ class Batch:
 
 
 class BatchTests(IsolatedAsyncioTestCase):
+    async def test_test_target_warning_is_local_to_each_review_card(self):
+        batch = Batch(1, 3)
+        original = batch.sales_orders
+        async def reply(action, args):
+            value = await original(action, args)
+            if action == "review":
+                value["warnings"] = ["请核对原件"]
+                if value["id"] == batch.orders[0]:
+                    value["oracle_environment"] = "test"
+                elif value["id"] == batch.orders[1]:
+                    value["oracle_environment"] = "production"
+            return value
+        batch.sales_orders = reply
+        card = await batch.run()
+        for i, editor in enumerate(card["order_editors"]):
+            expected = [sales_orders.TEST_ORDER_NOTICE] if i == 0 else []
+            self.assertEqual(editor["warnings"], expected + ["请核对原件"])
+            self.assertFalse(editor["can_prepare"])
+        self.assertEqual(len(card["order_editors"]), 3)
+        self.assertEqual([a["action"] for a in card["actions"]], ["confirm_order"] * 3)
+        self.assertEqual(["测试" in a["label"] for a in card["actions"]], [True, False, False])
+
+    async def test_approval_cards_only_render_known_environment_and_error_codes(self):
+        from maimi_projects import order_approvals as review
+        ctx = SimpleNamespace(source="human")
+        service = SimpleNamespace(_save_result=AsyncMock(side_effect=lambda _, card:card))
+        args = {"review_id":"1" * 32}
+        for environment in ("test","production","unconfigured",None,"synthetic diagnostic"):
+            reply = {"approved":False,"oracle_environment":environment,
+                     "booking_state":"rejected","message":"synthetic diagnostic"}
+            service.sales_orders = AsyncMock(return_value=reply)
+            card = await review.invoke(service,ctx,"approve",args)
+            self.assertEqual(card["status"],"failed")
+            self.assertEqual(card["summary"].count("测试单据不得用于正式业务"),int(environment=="test"))
+            self.assertIn("审核失败",card["summary"])
+            self.assertNotIn("synthetic diagnostic",str(card))
+            self.assertEqual(card["actions"],[])
+        service.sales_orders=AsyncMock(side_effect=OrderCallFailed("synthetic diagnostic"))
+        denied = await review.invoke(service,ctx,"approve",args)
+        self.assertNotIn("synthetic diagnostic",str(denied))
+        self.assertEqual(denied["status"],"failed")
+
     async def test_single_file_and_many_content_orders(self):
         batch=Batch(1,2); card=await batch.run()
         self.assertEqual(batch.high,1)

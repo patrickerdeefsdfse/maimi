@@ -10,7 +10,7 @@ router=APIRouter()
 from .portal_assets import version_links
 from .plugin_admin import employee_identity, lookup_role
 from .observability.cluster_monitor import monitor_readers
-from .distribution import router as distribution_router, current_release, PREFIX
+from .distribution import router as distribution_router, current_release, PREFIX, VERSION
 from .plugin_admin import router as plugin_admin_router
 from .employee_self_check import help_page, router as employee_self_check_router
 router.include_router(employee_self_check_router)
@@ -33,15 +33,19 @@ def matching_download_share(version):
     if os.getenv('MAIMI_WINDOWS_DOWNLOAD_SHARE_VERSION') == version:
         return dingtalk_share(os.getenv('MAIMI_WINDOWS_DOWNLOAD_SHARE_URL', ''))
 
-def installer_info():
+def installer_info(*, include_reference=False):
     company_file = dingtalk_share(os.getenv('MAIMI_WINDOWS_INSTALLER_SHARE_URL', ''))
     if company_file:
         # Only identify shared file versions explicitly attested by the publisher.
         version = os.getenv('MAIMI_WINDOWS_DOWNLOAD_SHARE_VERSION', '')
-        verified = bool(version and matching_download_share(version) == company_file)
-        release = current_release() if verified else None
-        size = release[2] if release and release[0] == version else None
-        return dict(url=company_file, version=version if verified else None, bytes=size, shared=True)
+        verified = bool(re.fullmatch(VERSION, version) and matching_download_share(version) == company_file)
+        release = current_release() if verified or include_reference else None
+        size = release[2] if verified and release and release[0] == version else None
+        info = dict(url=company_file, version=version if verified else None, bytes=size, shared=True)
+        # The reference never selects a download URL or attests a shared file.
+        if include_reference:
+            info['update_version'] = release[0] if release else None
+        return info
     release = current_release()
     if not release:
         return dict(url=None, version=None, bytes=None, shared=False)
@@ -97,11 +101,27 @@ def download(request: Request):
     view = request.query_params.get('view') if request.scope.get('query_string') else None
     if view in {'check', 'guide', 'check-js', 'help-css'}:
         return help_page(request, view)
-    info = installer_info()
+    info = installer_info(include_reference=True)
     source = '钉钉网盘' if info['shared'] else '公司更新服务'
-    fallback = '见网盘文件' if info['shared'] else '待发布'
-    version = escape(info['version']) if info['version'] else fallback
-    size = f"{info['bytes']/1024**2:.1f} MiB" if info['bytes'] else fallback
+    version_label = '钉钉文件版本' if info['shared'] else '安装包版本'
+    version = escape(info['version']) if info['version'] else ('未核实' if info['shared'] else '待发布')
+    reference = info.get('update_version')
+    check = ''
+    if info['shared'] and not info['bytes']:
+        detail_label = '公司更新源版本'
+        detail = escape(reference) if reference else '暂时无法获取'
+        if not reference:
+            note = '请先向管理员确认本次发布的版本，再安装钉钉文件。'
+        elif info['version']:
+            note = '钉钉文件与公司更新源版本不同。请先向管理员确认，再安装。'
+        else:
+            note = '请与上方公司更新源版本核对。版本不同或看不到版本号时，请先联系管理员。'
+        check = ('<p class="download-check"><strong>安装前核对版本</strong>'
+                 '在 Windows 中右键单击下载的文件，打开“属性”中的“详细信息”，查看“产品版本”。'
+                 + note + '</p>')
+    else:
+        detail_label = '文件大小'
+        detail = f"{info['bytes']/1024**2:.1f} MiB" if info['bytes'] else '待发布'
     action = (f'<a class="primary" href="{escape(info["url"], quote=True)}" '
               + ('target="_blank" rel="noopener noreferrer"' if info['shared'] else 'download')
               + '>下载安装包</a>') if info['url'] else '<p role="status">安装包暂未发布。</p>'
@@ -110,13 +130,14 @@ def download(request: Request):
         '<link rel="stylesheet" href="/maimi/plugins/assets/workbench.css"></head>'
         '<body class="mm-entry mm-download"><main class="download-card"><span class="wordmark">MEGMEET</span>'
         '<h1>麦米办公助手</h1><p class="download-platform">Windows x64 · ' + source + '</p>'
-        '<dl class="download-specs"><div><dt>安装包版本</dt><dd>' + version + '</dd></div>'
-        '<div><dt>文件大小</dt><dd>' + size + '</dd></div></dl>'
-        '<ul class="download-features"><li><strong>本机文档</strong><span>通过已授权的 WPS 读取公司加密文档。</span></li>'
+        '<dl class="download-specs"><div><dt>' + version_label + '</dt><dd>' + version + '</dd></div>'
+        '<div><dt>' + detail_label + '</dt><dd>' + detail + '</dd></div></dl>'
+        + check + action + '<a class="back" href="/maimi/web/">返回麦米对话</a>'
+        + ('<p class="download-note">下载后可在安装包属性中查看产品版本，与公司发布记录核对。</p>'
+           if info['url'] and not check else '')
+        + '<ul class="download-features"><li><strong>本机文档</strong><span>通过已授权的 WPS 读取公司加密文档。</span></li>'
         '<li><strong>终端与插件</strong><span>在本机工作区运行命令，按需启用桌面插件。</span></li></ul>'
-        + action + '<a class="back" href="/maimi/web/">返回麦米对话</a>'
-        + ('<p class="download-note">下载后可在安装包属性中查看产品版本，与公司发布记录核对。</p>' if info['url'] else '')
-        + '<p><a href="?view=guide">员工使用指南</a> · <a href="?view=check">环境自检</a> · <a href="/maimi/admin/?view=skills">插件中心</a></p>'
+        '<nav aria-label="员工帮助"><a href="?view=guide">员工使用指南</a><a href="?view=check">环境自检</a><a href="/maimi/admin/?view=skills">插件中心</a></nav>'
         + '</main></body></html>')
     return HTMLResponse(body if request.method == 'GET' else '', headers={'Cache-Control':'no-store',
         'Content-Length':str(len(body.encode())), 'Referrer-Policy':'no-referrer',

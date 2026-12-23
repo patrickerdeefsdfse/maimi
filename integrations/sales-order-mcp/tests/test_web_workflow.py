@@ -40,7 +40,7 @@ def source(fmt):
 
 
 @pytest.fixture
-async def backend(tmp_path,monkeypatch):
+async def backend(tmp_path,monkeypatch,request):
     api=FakeApis()
     db=FakeOracle()
     class SyntheticExtractor:
@@ -52,7 +52,8 @@ async def backend(tmp_path,monkeypatch):
             return {"rows":orders,"workbook":b"synthetic-xlsx","workbook_kind":"xlsx"}
     master=tmp_path/"master.json"
     master.write_text(json.dumps({"items":[{"account_number":"910001","customer_item":"TEST-001","item_code":"R0001"}]}))
-    settings=Settings(data_dir=tmp_path,master_data=master,enable_write=True)
+    settings=Settings(data_dir=tmp_path,master_data=master,enable_write=True,
+                      oracle_environment=getattr(request,"param","unconfigured"))
     secret="synthetic-only-"*4
     app=create_app(settings,auth_key=secret,provider=SyntheticExtractor(),oracle=db,archive_apis=api)
     sock=socket.socket()
@@ -75,13 +76,17 @@ async def backend(tmp_path,monkeypatch):
         sock.close()
 
 
-@pytest.mark.parametrize("fmt",["png","pdf","xlsx"])
-async def test_recognize_submit_approve_archive_once(backend,fmt,monkeypatch):
+@pytest.mark.parametrize(("fmt","backend","test_mode"),[
+    ("png","unconfigured",False), ("pdf","unconfigured",False), ("xlsx","unconfigured",False),
+    ("xlsx","test",True), ("xlsx","production",False),
+],indirect=["backend"])
+async def test_recognize_submit_approve_archive_once(backend,fmt,test_mode,monkeypatch):
     db,api,url=backend
     caller={"source":"model","display_name":"测试员工","employee":"M90000001","conversation":str(uuid4())}
     data=await transport.rpc("recognize",source(fmt),**caller)
     assert len(data["orders"])==1
     r=data["orders"][0]
+    assert (r.get("oracle_environment") == "test") is test_mode
     assert r["file_name"]=="synthetic."+fmt and len(r["normalized"]["rows"])==1
     rid={"order_id":r["id"]}
     with pytest.raises(transport.OrderCallFailed):
@@ -92,7 +97,8 @@ async def test_recognize_submit_approve_archive_once(backend,fmt,monkeypatch):
         await transport.rpc("submit",submit,**caller)
     with pytest.raises(transport.OrderCallFailed):
         await transport.rpc("review",rid,**(caller|{"conversation":str(uuid4())}))
-    await transport.rpc("submit",submit,**(caller|{"source":"human"}))
+    created=await transport.rpc("submit",submit,**(caller|{"source":"human"}))
+    assert (created.get("oracle_environment")=="test") is test_mode
     assert db.calls==1
     assert (await transport.rpc("pending",{},source="scheduler"))["items"]==[]
     await transport.rpc("archive",rid,**(caller|{"source":"archive"}))
@@ -143,6 +149,10 @@ async def test_recognize_submit_approve_archive_once(backend,fmt,monkeypatch):
     ctx,svc = review_service("human")
     decision = (await svc.invoke(ctx,"sales-order-approval","approve",confirm["arguments"]))["project_result"]
     assert decision["status"]=="completed" and "已审核通过" in decision["summary"]
+    for view in (pending, detail, decision):
+        assert view["summary"].count("测试单据不得用于正式业务") == int(test_mode)
+        assert ("测试环境" in view["summary"]) is test_mode
+    assert ("测试" in confirm["label"]) is test_mode
     assert (await transport.rpc("pending",{},source="scheduler"))["items"][0]["order_id"]==r["id"]
     await transport.rpc("archive",rid,**(caller|{"source":"archive"}))
     await transport.rpc("archive",rid,**(caller|{"source":"archive"}))

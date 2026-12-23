@@ -175,6 +175,10 @@ class OrderService:
         from .sales_reference import SalesReference
         self.reference = SalesReference(self.oracle) if isinstance(self.oracle, OracleGateway) and settings.dsn else None
 
+    def display_target(self):
+        # Only use the configured Oracle target. Recognition may run in another environment.
+        return {"oracle_environment": "test"} if self.settings.oracle_environment == "test" else {}
+
     async def extract_drafts(self, source, file_name, employee, display_name, *, allow_blank=False, chat_text="", source_text="", single_attachment=True):
         raw=source.read_bytes()
         digest_value=hashlib.sha256(raw).hexdigest()
@@ -281,6 +285,8 @@ class OrderService:
         from .integrations import archive_state
         reviewed = {k: v for k, v in record.items() if k not in {"original_path","originals","raw","confirmation","pending_po_reservation","reference_retry_after"}}
         if record.get("status") in {"review", "prepared"}:
+            # Keep the environment label out of stored drafts and exported XML.
+            reviewed.update(self.display_target())
             # Older drafts already submit this type via validate()/export_xml().
             # Display it without modifying an existing confirmation or its signed input.
             kind = default_domestic_type(record)

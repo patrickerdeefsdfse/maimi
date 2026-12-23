@@ -1,5 +1,6 @@
 """Produce a portable Kustomize base and render an explicit, site-private overlay."""
 import argparse
+import hashlib
 import ipaddress
 import json
 import os
@@ -12,6 +13,16 @@ from pathlib import Path, PurePosixPath
 
 NAMESPACES = ('maimi-production', 'maimi-production-execution')
 EW_POLICY = 'maimi-production/NetworkPolicy/gateway-to-ew-readonly'
+GATEWAY = 'maimi-production/Deployment/gateway'
+DSH_RUNTIME = '0.3.0-rc.4'
+MANAGERS = {
+    'chat': 'maimi-production/Deployment/personal-cloud-manager',
+    'execution': 'maimi-production-execution/Deployment/execution-manager',
+}
+GATEWAY_POLICY = 'maimi-production/NetworkPolicy/gateway'
+MODEL_CIDR = '/spec/egress/12/to/0/ipBlock/cidr'
+MATERIAL_POLICY = 'maimi-production/NetworkPolicy/gateway-to-ew-material-https-145'
+MATERIAL_ORIGIN = 'MAIMI_EW_MATERIAL_TOKENKEY_ORIGIN'
 EW_CIDR = '/spec/egress/0/to/0/ipBlock/cidr'
 KINDS = 'deployments,services,networkpolicies,poddisruptionbudgets,configmaps'
 KUSTOMIZATION = {'apiVersion': 'kustomize.config.k8s.io/v1beta1', 'kind': 'Kustomization'}
@@ -116,9 +127,19 @@ def capture(destination, site_values=None):
                 controllers[ident+'/data']='node telemetry writer'
             bound = {}
             template = redact(canonical,[],bound)
+            if ident == GATEWAY_POLICY:
+                check_model_egress(canonical['spec'])
+                for i, peer in enumerate(template['spec']['egress'][12]['to']):
+                    peer['ipBlock']['cidr'] = f'192.0.2.{3+i}/32'
             if ident == EW_POLICY:
                 check_ew_address(bound[EW_CIDR])
                 template['spec']['egress'][0]['to'][0]['ipBlock']['cidr']='192.0.2.1/32'
+            if ident == MATERIAL_POLICY:
+                check_material_address(bound[EW_CIDR])
+                template['spec']['egress'][0]['to'][0]['ipBlock']['cidr']='192.0.2.2/32'
+                # A deployment-specific creation receipt belongs only in private values.
+                template['metadata']['annotations'] = {}
+                bound.setdefault('/metadata/annotations', {})
             relative = ident+'.json'
             resources.append(relative)
             write(destination/'base'/relative,template)
@@ -175,32 +196,190 @@ def check_ew_address(value):
         raise ValueError('EW egress must specify a single IPv4 address with /32')
 
 
+def check_material_address(value):
+    try:
+        net = ipaddress.IPv4Network(value)
+    except (ValueError, TypeError):
+        raise ValueError('invalid material HTTPS destination') from None
+    ip = net.network_address
+    if (net.prefixlen != 32 or value != str(net) or ip.is_unspecified or ip.is_loopback
+            or ip.is_link_local or ip.is_multicast or ip.is_reserved):
+        raise ValueError('material HTTPS egress requires a single routable IPv4 /32')
+
+
+def check_model_egress(spec):
+    """The dedicated model rule may include a second peer during an address change."""
+    rules = spec.get('egress', [])
+    if len(rules) <= 12 or rules[12].get('ports') != [{'protocol': 'TCP', 'port': 443}]:
+        raise ValueError('review the model HTTPS rule before rendering')
+    peers = rules[12].get('to') or []
+    if len(peers) not in (1, 2):
+        raise ValueError('expected one or two model service addresses')
+    seen = set()
+    for peer in peers:
+        value = peer.get('ipBlock', {}).get('cidr')
+        if not isinstance(value, str) or peer != {'ipBlock': {'cidr': value}} or value in seen:
+            raise ValueError('invalid or repeated model service peer')
+        try:
+            check_material_address(value)
+        except ValueError as exc:
+            raise ValueError('model HTTPS egress requires an approved IPv4 /32') from exc
+        seen.add(value)
+
+
+def material_options(source, schema, values):
+    """Keep strict legacy bindings. Only the last gateway setting and its policy are optional."""
+    gateway = source/'base'/(GATEWAY+'.json')
+    enabled = False
+    remove_env = None
+    if gateway.is_file():
+        containers = json.loads(gateway.read_bytes())['spec']['template']['spec']['containers']
+        for index, container in enumerate(containers):
+            if container['name'] != 'gateway':
+                continue
+            env = container.get('env', [])
+            for i, entry in enumerate(env):
+                if entry['name'] != MATERIAL_ORIGIN:
+                    continue
+                base = f'/spec/template/spec/containers/{index}/env'
+                path = f'{base}/{i}/value'
+                if i != len(env)-1 or path not in schema.get(GATEWAY, []):
+                    raise ValueError('material origin must be the final bound gateway setting')
+                data = values.get(GATEWAY, {})
+                origin = data.get(path, '')
+                if origin == '':
+                    # Legacy values have no such pointer. Remove the entire env entry on render.
+                    schema[GATEWAY].remove(path)
+                    data.pop(path, None)
+                    remove_env = f'{base}/{i}'
+                    continue
+                label = r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?'
+                match = re.fullmatch(rf'https://((?:{label}\.)+[a-z]{{2,63}})(?::443)?/?', origin) if isinstance(origin,str) else None
+                if not match or len(match[1]) > 253 or match[1].endswith('.localhost'):
+                    raise ValueError('material origin must be a reviewed HTTPS hostname on port 443')
+                modes = [data.get(f'{base}/{j}/value') for j, item in enumerate(env) if item['name']=='IAM_IDENTITY_MODE']
+                if modes != ['sso_tokenkey']:
+                    raise ValueError('material login requires IAM sso_tokenkey')
+                enabled = True
+    if MATERIAL_POLICY not in values:
+        return remove_env, schema.pop(MATERIAL_POLICY, None) is not None
+    if not enabled or MATERIAL_POLICY not in schema:
+        raise ValueError('material HTTPS egress requires an enabled gateway origin')
+    settings = values[MATERIAL_POLICY]
+    if not isinstance(settings, dict):
+        raise ValueError('invalid material egress values')
+    check_material_address(settings.get(EW_CIDR))
+    if '/metadata/annotations' in schema[MATERIAL_POLICY]:
+        annotations = settings.setdefault('/metadata/annotations', {})
+        if not isinstance(annotations, dict) or not all(isinstance(v,str) for v in annotations.values()):
+            raise ValueError('invalid material policy metadata')
+    return remove_env, False
+
+
+def release_env(pod, container_name, setting):
+    containers = [c for c in pod['containers'] if c['name'] == container_name]
+    if len(containers) != 1:
+        raise ValueError('expected one release container')
+    entries = [e for e in containers[0]['env'] if e['name'] == setting]
+    if len(entries) != 1 or not isinstance(entries[0].get('value'), str):
+        raise ValueError(f'missing or ambiguous {setting}')
+    return entries[0]['value']
+
+
+def bound_pod(source, ident, values):
+    deployment = json.loads((source/'base'/(ident+'.json')).read_bytes())
+    for path, value in values.get(ident, {}).items():
+        cursor = deployment
+        parts = [p.replace('~1','/').replace('~0','~') for p in path[1:].split('/')]
+        for part in parts[:-1]:
+            cursor = cursor[int(part)] if isinstance(cursor,list) else cursor[part]
+        cursor[int(parts[-1]) if isinstance(cursor,list) else parts[-1]] = value
+    return deployment['spec']['template']['spec']
+
+
+def image_digest(image):
+    match = re.fullmatch(r'[^@\s]+@sha256:([0-9a-f]{64})', image) if isinstance(image, str) else None
+    if not match:
+        raise ValueError('expected a digest-pinned release image')
+    return match[1]
+
+
+def check_release(source, values):
+    if (source/'base'/(GATEWAY+'.json')).is_file():
+        pod = bound_pod(source, GATEWAY, values)
+        check_gateway_mounts(pod)
+        build = release_env(pod, 'gateway', 'MAIMI_GATEWAY_BUILD')
+        image = next(c['image'] for c in pod['containers'] if c['name'] == 'gateway')
+        if build != 'sha256:' + image_digest(image)[:12]:
+            raise ValueError('MAIMI_GATEWAY_BUILD does not match gateway image')
+        if release_env(pod, 'gateway', 'MAIMI_DSH_BASELINE') != DSH_RUNTIME:
+            raise ValueError('MAIMI_DSH_BASELINE does not match release runtime')
+
+    # Only the mounted admission is active. Historical ConfigMaps can describe older releases.
+    for role, ident in MANAGERS.items():
+        if not (source/'base'/(ident+'.json')).is_file():
+            continue
+        pod = bound_pod(source, ident, values)
+        name, = [v['configMap']['name'] for v in pod['volumes'] if v['name'] == 'config']
+        cm = ident.split('/')[0] + '/ConfigMap/' + name
+        try:
+            raw = values[cm]['/data']['image-admission.json']
+            if not isinstance(raw, str):
+                raise TypeError
+            admission = json.loads(raw)
+        except (KeyError, TypeError, ValueError):
+            raise ValueError(f'invalid {role} image admission') from None
+        if not isinstance(admission, dict) or admission.get('runtime') != DSH_RUNTIME:
+            raise ValueError(f'{role} admission does not match release runtime')
+        digest = image_digest(admission.get('worker_image'))
+        if name != f'maimi-native-{role}-{digest[:16]}':
+            raise ValueError(f'{role} worker image does not match active ConfigMap')
+        expected = release_env(pod, 'manager', 'PERSONAL_CLOUD_K8S_IMAGE_ADMISSION_SHA256')
+        if hashlib.sha256(raw.encode('utf8')).hexdigest() != expected:
+            raise ValueError(f'{role} admission SHA-256 does not match manager')
+
+
 def render(source, site_values, target):
     if os.name=='posix' and stat.S_IMODE(site_values.stat().st_mode)&0o077:
         raise ValueError('site values must be readable only by their owner')
     schema=json.loads((source/'bindings.json').read_bytes())
     values=json.loads(site_values.read_bytes())
+    if any(p.startswith('/spec/template/spec/hostAliases/') for p in values.get(GATEWAY, {})):
+        raise ValueError('remove legacy hostAliases and review DNS and model HTTPS egress')
+    remove_env, omit_policy = material_options(source, schema, values)
     if set(schema)!=set(values) or any(set(paths)!=set(values[ident]) for ident,paths in schema.items()):
         raise ValueError('site values do not match template bindings')
     if EW_POLICY in schema:
         check_ew_address(values[EW_POLICY][EW_CIDR])
-    gateway = 'maimi-production/Deployment/gateway'
-    gateway_path = source/'base'/ (gateway + '.json')
-    if gateway_path.is_file():
-        deployment = json.loads(gateway_path.read_bytes())
-        for pointer, value in values.get(gateway, {}).items():
-            cursor = deployment
-            parts = [p.replace('~1','/').replace('~0','~') for p in pointer[1:].split('/')]
-            for part in parts[:-1]:
-                cursor = cursor[int(part)] if isinstance(cursor,list) else cursor[part]
-            cursor[int(parts[-1]) if isinstance(cursor,list) else parts[-1]] = value
-        check_gateway_mounts(deployment['spec']['template']['spec'])
+    if GATEWAY_POLICY in schema:
+        spec = json.loads((source/'base'/(GATEWAY_POLICY+'.json')).read_bytes())['spec']
+        check_model_egress(spec)
+        for i, peer in enumerate(spec['egress'][12]['to']):
+            path = f'/spec/egress/12/to/{i}/ipBlock/cidr'
+            if path not in schema[GATEWAY_POLICY]:
+                raise ValueError('missing model service address binding')
+            peer['ipBlock']['cidr'] = values[GATEWAY_POLICY][path]
+        check_model_egress(spec)
+    check_release(source, values)
     target.mkdir(mode=0o700,parents=True,exist_ok=False)
-    shutil.copytree(source/'base',target/'base')
+    policy_file = MATERIAL_POLICY+'.json'
+    ignore = shutil.ignore_patterns(Path(policy_file).name) if omit_policy else None
+    shutil.copytree(source/'base',target/'base',ignore=ignore)
+    if omit_policy:
+        listing = target/'base/kustomization.yaml'
+        manifest = json.loads(listing.read_bytes())
+        manifest['resources'].remove(policy_file)
+        write(listing, manifest)
     patches=[]
     for ident,paths in sorted(schema.items()):
         ns,kind,name=ident.split('/')
         operations=[{'op':'replace','path':p,'value':values[ident][p]} for p in paths]
+        if ident == MATERIAL_POLICY:
+            for op in operations:
+                if op['path'] == '/metadata/annotations':
+                    op['op'] = 'add'  # Kustomize may drop an empty map during normalization.
+        if ident == GATEWAY and remove_env:
+            operations.append({'op':'remove','path':remove_env})
         # Kustomize matches names as regex; quote dots and all other metacharacters.
         patches.append({'target':{'namespace':re.escape(ns),'kind':kind,'name':re.escape(name)},'patch':json.dumps(operations)})
     write(target/'overlays/production/kustomization.yaml',{**KUSTOMIZATION,'resources':['../../base'],'patches':patches})

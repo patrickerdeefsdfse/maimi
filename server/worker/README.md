@@ -1,6 +1,6 @@
 # 云工作区运行时
 
-聊天和执行均使用 DSH 0.3.0-rc.3。Linux 的依赖锁在 [dsh/package-lock.json](dsh/package-lock.json)，两类镜像的源文件组装和验证共用 [Dockerfile](Dockerfile)。兼容现有构建工具，脚本目录沿用历史名称 [alpha4](alpha4)。
+聊天和执行均使用 DSH 0.3.0-rc.4。Linux 的依赖锁在 [dsh/package-lock.json](dsh/package-lock.json)，两类镜像的源文件组装和验证共用 [Dockerfile](Dockerfile)。兼容现有构建工具，脚本目录沿用历史名称 [alpha4](alpha4)。
 
 RC.3 调整了电脑操作的默认值。上游包中的 `@deepseek-ai/dsh-web-app/cua.patch.yml` 对 Linux 平台禁用该功能。升级检查需核对运行时中这项限制和四种聊天预设实际提供的工具。
 
@@ -12,6 +12,7 @@ RC.3 调整了电脑操作的默认值。上游包中的 `@deepseek-ai/dsh-web-a
 
 ## 验收和回退
 
+- 在 Linux 运行时安装依赖后，运行 `node --test alpha4/bash-description.test.mjs` 检查省略说明、正常说明、空白说明及空命令。默认从同级的 `dsh` 目录解析依赖，镜像中可设置 `MAIMI_TEST_DSH_ROOT=/opt/dsh`。
 - 运行 `node --test alpha4/catalog-default.test.mjs` 检查模型别名、原始编号和权限边界。聊天测试设置 `TEST_FLASH_REVISION=1` 时使用同时包含新旧两种 Flash 的模拟目录，校验请求实际使用新版标识。
 
 - 对两个管理器分别校验新增版本和上一个版本，拒绝未登记的版本及错误摘要。修改新建工作区的默认镜像时，保留已有实例绑定的镜像与代次。

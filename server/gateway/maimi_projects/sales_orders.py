@@ -8,6 +8,7 @@ from uuid import uuid4
 from .contracts import card, invoke_action, notice, table
 
 KEY = "sales-orders"
+TEST_ORDER_NOTICE = "Oracle 建单配置为测试环境。测试单据不得用于正式业务。"
 REF = {"type":"string","maxLength":128}
 CHAT = {"type":"string","maxLength":2000}
 BATCH_WINDOW_SECONDS = 45
@@ -69,6 +70,18 @@ def missing_required(view):
                 where += f"等共 {len(rows)} 行"
         labels.append(where + "的" + label)
     return "、".join(labels)
+
+
+def create_order_label(environment):
+    return "确认创建 Oracle 测试订单" if environment == "test" else "确认创建 Oracle 订单"
+
+
+def editor_warnings(view):
+    # Compact batch cards hide their summary, so the notice belongs in each editor.
+    warnings = view.get("warnings", [])
+    if view.get("oracle_environment") == "test":
+        return [TEST_ORDER_NOTICE, *(w for w in warnings if w != TEST_ORDER_NOTICE)]
+    return warnings
 
 
 def order_editor(view, confirmation_error=None):
@@ -244,7 +257,7 @@ async def invoke(svc, ctx, action, args):
             sections.append(notice("待管理员配置 "+"、".join(state["missing_configuration"])))
         sections.append(notice("员工核对并确认后，麦米创建 Oracle 订单。业务审核通过后，再推送鸿翼归档。"))
         sections.append(notice(result["message"]))
-        summary="销售订单接入状态，请核对 Oracle 环境后测试。"
+        summary=TEST_ORDER_NOTICE if state["environment"] == "test" else "销售订单接入状态，请核对 Oracle 环境后测试。"
     elif action=="prepare":
         xml=result.pop("oracle_xml")
         xml_name="Oracle订单-"+result["order_id"][:12]+"-v"+str(result["revision"])+".xml"
@@ -259,8 +272,11 @@ async def invoke(svc, ctx, action, args):
             summary = "已生成多行订单预览，当前仅供复核和下载。"
             sections.insert(0, notice(MULTILINE_NOTICE))
         else:
-            actions=[invoke_action("确认创建 Oracle 订单",KEY,"submit",{k:result[k] for k in ("order_id","revision","confirmation_token")})]
+            label = create_order_label(state.get("environment"))
+            actions=[invoke_action(label,KEY,"submit",{k:result[k] for k in ("order_id","revision","confirmation_token")})]
             summary="请核对以下订单、核算价格与警告，确认后将写入 Oracle。"
+        if state.get("environment") == "test":
+            summary = TEST_ORDER_NOTICE + summary
         result={k:v for k,v in result.items() if k!="confirmation_token"}
     elif action in {"recognize","recognize_test","recognize_production","review","revise","generate_po"}:
         if action in {"recognize","recognize_test","recognize_production"} and result.get("workbook"):
@@ -279,7 +295,7 @@ async def invoke(svc, ctx, action, args):
                 editor=order_editor(view, confirmation_error)
                 if compact:
                     editor["source_names"]=view["source_names"]
-                    editor["warnings"]=view.get("warnings",[])
+                    editor["warnings"]=editor_warnings(view)
                 editors.append(editor)
                 if view.get("can_prepare") is False:
                     needs_correction = True
@@ -289,12 +305,14 @@ async def invoke(svc, ctx, action, args):
                 if not compact and not view["order"].get("customer_po"):
                     actions.append(invoke_action("原件无 PO：生成内部编号待复核",KEY,"generate_po",identity | {"revision":view["revision"]}))
             if view["status"] in {"review","prepared"}:
-                actions.append(invoke_action("确认创建 Oracle 订单",KEY,"confirm_order",{"order_id":view["id"],"revision":view["revision"]}))
+                actions.append(invoke_action(create_order_label(view.get("oracle_environment")),KEY,"confirm_order",{"order_id":view["id"],"revision":view["revision"]}))
         summary="订单已识别，可核对字段和原文依据。" if action in {"recognize","recognize_test","recognize_production"} else "订单复核结果"
         if needs_correction:
             summary = "草稿已保存，请核对待补字段及校验问题，可在本对话回复更正内容。"
         if confirmation_error:
             summary = confirmation_error
+        if any(v.get("oracle_environment") == "test" and not v.get("source_names") for v in views):
+            summary = TEST_ORDER_NOTICE + summary
         if action=="review" and result.get("status")=="submitted":
             receipt=result.get("oracle_result") or {}
             summary="已在 Oracle 建单，销售订单号 "+str(receipt["order_number"])+"。"
@@ -353,6 +371,8 @@ async def invoke(svc, ctx, action, args):
         result={"id":result["id"],"revision":result["revision"],"full_review_in_card":True}
     if len(json.dumps([result,sections,editors],ensure_ascii=False).encode())>650000:
         raise ProjectFailure(413,"project_order_split_required")
+    if action in {"submit","confirm_order"} and result.get("oracle_environment") == "test":
+        summary = TEST_ORDER_NOTICE + summary
     response_card = card(KEY,uuid4().hex,"needs_input" if actions or needs_correction else "completed",summary,sections=sections,actions=actions,artifacts=artifacts)
     if editors:
         response_card["order_editors"] = editors
@@ -516,11 +536,11 @@ async def recognize_batch(svc, ctx, args):
             return None
         editor = order_editor(view)
         editor["source_names"] = view.get("source_names") or row["source_names"]
-        editor["warnings"] = view.get("warnings",[])
+        editor["warnings"] = editor_warnings(view)
         row.update(customer_po=editor["header"].get("customer_po") or row["customer_po"],
                    customer_name=editor["header"].get("customer_name") or row["customer_name"],
                    can_prepare=editor["can_prepare"])
-        return editor
+        return editor, create_order_label(view.get("oracle_environment"))
 
     # Preserve every order in the index. Expand common cases immediately. Other
     # rows can be opened through the existing scoped 'review' action on selection.
@@ -528,12 +548,13 @@ async def recognize_batch(svc, ctx, args):
     editors, actions = [], []
     used = len(json.dumps(rows, ensure_ascii=False).encode())
     for index, row in enumerate(rows):
-        editor = initial[index] if index < len(initial) else None
+        detail_row = initial[index] if index < len(initial) else None
+        editor, label = detail_row if detail_row is not None else (None, None)
         size = len(json.dumps(editor, ensure_ascii=False).encode()) if editor else 0
         if editor and used + size < 550000:
             editors.append(editor)
             used += size
-            actions.append(invoke_action("确认创建 Oracle 订单",KEY,"confirm_order",
+            actions.append(invoke_action(label,KEY,"confirm_order",
                            {"order_id":row["order_id"],"revision":editor["revision"]}))
         else:
             if row["status"] in {"review","prepared"}:

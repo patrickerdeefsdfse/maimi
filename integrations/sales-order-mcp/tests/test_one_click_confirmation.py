@@ -10,7 +10,10 @@ from test_orders import service, record
 from test_web_workflow import backend, source, transport
 
 
-async def test_human_only_http_confirmation_and_scoped_receipt(backend):
+@pytest.mark.parametrize(("backend","test_mode"), [
+    ("unconfigured",False), ("test",True), ("production",False),
+], indirect=["backend"])
+async def test_human_only_http_confirmation_and_scoped_receipt(backend,test_mode):
     oracle, _, _ = backend
     caller = dict(source="model", display_name="测试员工", employee="M90000001", conversation=str(uuid4()))
     view = (await transport.rpc("recognize",source("xlsx"),**caller))["orders"][0]
@@ -23,10 +26,32 @@ async def test_human_only_http_confirmation_and_scoped_receipt(backend):
     edited = args | {"changes":{"customer_po":"QA-CLICK"}}
     created = await transport.rpc("confirm_order",edited,**human)
     assert created["status"] == "submitted" and created["order_number"] == "1001" and created["batch_number"] == "10"
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from maimi_projects import sales_orders
+    gateway = SimpleNamespace(sales_orders=AsyncMock(return_value=created), _authorize=AsyncMock(),
+                              _save_result=AsyncMock(side_effect=lambda ctx,card: {"project_result":card}))
+    receipt_card = await sales_orders.invoke(gateway, SimpleNamespace(source="human"), "confirm_order", edited)
+    assert receipt_card["project_result"]["summary"].count("测试单据不得用于正式业务") == int(test_mode)
+    gateway.sales_orders.assert_awaited_once_with("confirm_order",edited)
     assert await transport.rpc("confirm_order",edited,**human) == created
     receipt = await transport.rpc("query",{"order_id":view["id"]},**caller)
     assert receipt["order_number"] == created["order_number"] and receipt["batch_number"] == created["batch_number"]
     assert oracle.calls == 1
+
+
+def test_environment_notice_tracks_server_configuration_without_altering_draft(tmp_path):
+    s = service(tmp_path)
+    rid = record(s)["id"]
+    original = s.review(rid)
+    stored = s.store.get(rid)
+    xml = s.export(rid)["xml"]
+    s.settings.oracle_environment = "test"
+    assert s.review(rid) == original | {"oracle_environment":"test"}
+    assert s.export(rid)["xml"] == xml
+    assert s.store.get(rid) == stored
+    s.settings.oracle_environment = "production"
+    assert s.review(rid) == original and s.store.get(rid) == stored
 
 
 async def test_uncertain_query_through_http_is_private_and_never_resubmits(backend):

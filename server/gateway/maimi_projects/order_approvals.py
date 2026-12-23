@@ -4,6 +4,14 @@ from uuid import uuid4
 from .contracts import card, invoke_action, notice, table
 
 KEY = "sales-order-approval"
+TEST_APPROVAL_NOTICE = "Oracle 审核配置为测试环境。测试单据不得用于正式业务。"
+APPROVAL_MESSAGES = {
+    "in_progress": "已受理 ERP 审核。若长时间未返回，请按原批次核查。",
+    "unknown": "ERP 审核结果待核查，请按建单批次核实后处理。",
+    "rejected": "ERP 返回审核失败，请联系管理员按建单批次核查。",
+    "batch_requires_check": "建单批次与待审核订单未能唯一匹配，或订单已在 ERP 审核，请管理员核查。",
+    "legacy_unverified": "历史审核仅有麦米回执，请管理员核查 Oracle 审核状态。",
+}
 REFERENCE = {"type":"string","pattern":"^[a-f0-9]{32}$"}
 TOOLS = [
     ("pending", "查看 Oracle 分派给本人的待审核销售订单",
@@ -27,10 +35,13 @@ async def invoke(svc, ctx, action, args):
     sections, actions = [], []
     try:
         result = await svc.sales_orders({"pending":"approval_pending","detail":"approval_detail","approve":"approval_decide"}[action],args)
-    except OrderCallFailed as error:
-        # OrderCallFailed has already removed raw database and transport messages.
-        value = card(KEY,uuid4().hex,"failed","审核操作未完成。",sections=[notice(str(error))])
+    except OrderCallFailed:
+        value = card(KEY,uuid4().hex,"failed","审核操作未完成。",sections=[notice("请重新查询审核分派和订单状态，核对回执后再操作。")])
         return await svc._save_result(ctx,value)
+    test_target = result.get("oracle_environment") == "test"
+    # Only display known states, never raw service diagnostics.
+    state = result.get("booking_state")
+    message = APPROVAL_MESSAGES.get(state) if isinstance(state, str) else None
     if action == "pending":
         if not result["configured"]:
             summary = "还缺 Oracle 待审订单与审核工号的分派查询。接通后这里会显示分派给你的订单。"
@@ -64,12 +75,13 @@ async def invoke(svc, ctx, action, args):
             stop=min(start+50,len(order["lines"]))
             sections.append(table(f"订单明细（{start+1}–{stop}）", columns, order["lines"][start:stop]))
         if result.get("booking_state","pending") == "pending":
-            actions.append(invoke_action("确认并提交 Oracle 审核",KEY,"approve",{"review_id":result["review_id"]}))
+            label = "确认并提交 Oracle 测试审核" if test_target else "确认并提交 Oracle 审核"
+            actions.append(invoke_action(label,KEY,"approve",{"review_id":result["review_id"]}))
         else:
-            summary = result.get("message") or "这笔订单的 Oracle 审核回执需要核对。"
+            summary = message or "这笔订单的 Oracle 审核回执需要核对。"
             status = "needs_input"
     elif not result.get("approved") or result.get("oracle_status") != "S":
-        summary = result.get("message") or "Oracle 审核尚未确认成功，请按建单批次核查。"
+        summary = message or "Oracle 审核尚未确认成功，请按建单批次核查。"
         sections.append(notice("该订单尚未进入鸿翼档案收集。"))
         status = "failed"
     else:
@@ -87,6 +99,8 @@ async def invoke(svc, ctx, action, args):
         else:
             summary += "原件已进入自动归档队列。" if result["archive_configured"] else "原件已列入待归档，等待鸿翼接口接通。"
         status = "completed"
+    if test_target:
+        summary = TEST_APPROVAL_NOTICE + summary
     value = card(KEY,uuid4().hex,status,summary,sections=sections,actions=actions)
     value["approval_stage"] = action
     return await svc._save_result(ctx,value)

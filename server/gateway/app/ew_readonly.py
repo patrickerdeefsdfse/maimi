@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import time
 import zlib
 from pathlib import Path
 from typing import Annotated, Literal
@@ -136,6 +137,8 @@ EW_ACTIONS = {
 _ERRORS = {
     "ew_configuration_missing": (503, "企业数据服务尚未配置只读接口或凭据，请联系管理员。"),
     "ew_user_key_missing": (409, "请在麦米的「EW 个人密钥」中绑定这个平台的 API Key。"),
+    "ew_login_unverified": (403, "EW 未确认当前工号的物料访问身份。首次使用请先在 EW 开通，已开通请联系管理员核对物料接口。"),
+    "ew_login_expired": (401, "无法确认当前登录身份，请重新登录麦米。"),
     "ew_user_key_invalid": (409, "EW 拒绝了当前绑定的个人 API Key，请检查有效期和平台，再到「EW 个人密钥」更换。"),
     "ew_public_scope_missing": (503, "尚未配置企业允许检索的公共知识库，请联系管理员。"),
     "ew_review_missing": (503, "知识库写入复核入口未配置，请联系管理员。"),
@@ -255,15 +258,31 @@ async def _response_body(response):
     return body
 
 
+def _identity_object(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise EwFailure("ew_login_unverified")
+    return obj
+
+
 class _Reader:
-    def __init__(self, plugin, trace_id, personal_key=None):
-        self.personal = personal_key is not None
-        self.origin, self.key = _configuration(plugin, personal_key)
+    def __init__(self, plugin, trace_id, personal_key=None, *, login=None, credential=None):
+        self.personal = personal_key is not None or login is not None
+        self.deadline = None
+        if login is not None:
+            if plugin != MATERIAL or personal_key is not None or credential is None:
+                raise EwFailure("ew_access_denied")
+            self.origin, self.key = login.origin, credential.api_key
+            self.deadline = credential.expires_at
+        else:
+            self.origin, self.key = _configuration(plugin, personal_key)
         self.headers = {"X-API-Key": self.key, "Accept": "application/json", "Accept-Encoding": "identity"}
         if re.fullmatch(r"[0-9a-fA-F]{32}", trace_id or ""):
             self.headers.update({"X-Trace-Id": trace_id, "X-Maimi-Trace-Id": trace_id})
 
     async def fetch(self, method, path, *, params=None, body=None):
+        if self.deadline is not None and self.deadline <= time.time():
+            raise EwFailure("ew_login_expired")
         # Build a fresh request so neither employee authorization nor upstream cookies are forwarded.
         request = httpx.Request(method, self.origin + "/api/v1/" + path, params=params, json=body,
                                 headers=self.headers, extensions={"timeout": TIMEOUT.as_dict()})
@@ -278,7 +297,8 @@ class _Reader:
                 raise EwFailure("ew_invalid_response")
             wire = await _response_body(response)
             try:
-                envelope = json.loads(wire)
+                envelope = (json.loads(wire, object_pairs_hook=_identity_object)
+                            if path == "auth/me" and self.deadline is not None else json.loads(wire))
             except (ValueError, RecursionError):
                 raise EwFailure("ew_invalid_response") from None
             if not isinstance(envelope, dict) or type(envelope.get("code")) is not int:
@@ -628,7 +648,7 @@ def _result_window(result, encoded, query, offset, snapshot):
 
 
 async def invoke_ew(connector: str, action: str, validated_args: dict, *, trace_id="", personal_key=None,
-                    repo_codes=None) -> dict:
+                    repo_codes=None, login=None) -> dict:
     spec = EW_ACTIONS.get(connector, {}).get(action)
     if not spec:
         raise EwFailure("ew_unknown_action")
@@ -636,13 +656,23 @@ async def invoke_ew(connector: str, action: str, validated_args: dict, *, trace_
         args = spec[0].model_validate(validated_args).model_dump(exclude_none=True)
     except ValidationError:
         raise EwFailure("ew_invalid_arguments") from None
-    reader = _Reader(connector, trace_id, personal_key)
+    if login is not None and (connector != MATERIAL or personal_key is not None or repo_codes is not None):
+        raise EwFailure("ew_access_denied")
+    credential = await login.credential() if login is not None else None
+    reader = _Reader(connector, trace_id, personal_key, login=login, credential=credential)
     reader.repo_codes = repo_codes
     offset = args.pop("result_offset", 0)
     snapshot = args.pop("result_snapshot", None)
     operation = _knowledge if connector == KNOWLEDGE else _material
     try:
-        data = await asyncio.wait_for(operation(reader, action, dict(args)), timeout=15)
+        async with asyncio.timeout(15):
+            if login is not None:
+                await login.verify(reader)
+            data = await operation(reader, action, dict(args))
+            if login is not None:
+                await login.authorize()
+                if credential.expires_at <= time.time():
+                    raise EwFailure("ew_login_expired")
         result = data if isinstance(data, dict) else {"items": data}
         encoded = json.dumps(result, ensure_ascii=False, allow_nan=False, sort_keys=True)
         if json.dumps(reader.key, ensure_ascii=False)[1:-1] in encoded:
@@ -652,6 +682,10 @@ async def invoke_ew(connector: str, action: str, validated_args: dict, *, trace_
                 raise EwFailure("ew_result_too_large")
             return result
         return _result_window(result, encoded, (connector, action, args), offset, snapshot)
+    except EwFailure as exc:
+        if login is not None and exc.code == "ew_user_key_invalid":
+            raise EwFailure("ew_login_unverified") from None
+        raise
     except (httpx.TimeoutException, asyncio.TimeoutError):
         raise EwFailure("ew_timed_out") from None
     except httpx.HTTPError:

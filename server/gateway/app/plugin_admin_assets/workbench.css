@@ -20,6 +20,13 @@
 .download-features li { display: grid; grid-template-columns: 6em auto; align-items: baseline; margin: 8px 0 }
 .download-features span { color: #486b5c }
 .mm-download .download-note { margin: 17px 0 0 }
+.mm-download .download-specs { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; margin-bottom: 18px; overflow-wrap: anywhere }
+.mm-download .download-specs dt { font-size: 14px }
+.mm-download .download-check { margin: 0 0 20px; padding: 12px 16px; border-left: 3px solid #b37528; border-radius: 4px; background: #fff5df; color: #5b451b }
+.mm-download .download-check strong { display: block; margin-bottom: 4px }
+.mm-download .primary { min-height: 44px; text-align: center; padding-block: 10px }
+.mm-download nav { display: flex; flex-wrap: wrap; gap: 0 18px; border-top: 1px solid #d6e7dc; padding-top: 8px }
+.mm-download nav a { display: inline-flex; align-items: center; min-height: 44px }
 
 .mm-entry { color:#173a32; background:linear-gradient(145deg,#e5f3e8,#f1f8ef 60%,#e3f2e8); }
 .mm-entry .opening,.mm-entry .download-card { background:#fbfef9; box-shadow:0 16px 52px #13492f0d; border-radius:18px; }
@@ -32,4 +39,12 @@
   .mm-entry .steps { gap:6px; font-size:12px; }
   .mm-entry .opening { padding:20px; }
   .mm-download .download-features li { grid-template-columns:1fr; }
+  .mm-download .download-card { padding: 20px; overflow-wrap: anywhere }
+  .mm-download .download-platform { margin-bottom: 16px }
+  .mm-download .download-specs { grid-template-columns: 1fr; gap: 8px }
+  .mm-download .download-specs div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 8px }
+  .mm-download .download-specs dd { margin: 0 }
+  .mm-download .primary,.mm-download .back { display: block; width: 100%; margin: 0; padding-block: 10px; text-align: center }
+  .mm-download .download-features { margin: 12px 0 18px }
+  .mm-download nav { justify-content: space-between; column-gap: 8px }
 }

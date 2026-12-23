@@ -719,7 +719,11 @@ class PersonalModelBroker:
         try:
             request = client.build_request("POST", self.base_url + "/chat/completions",
                                            headers={"Authorization": "Bearer " + credential.api_key}, json=body)
+            if meter and body.get("stream") is True:
+                meter.sent_at = time.monotonic()
             response = await client.send(request, stream=True)
+            if meter and meter.sent_at is not None and response.status_code == 200:
+                meter.header_delay = max(0., time.monotonic() - meter.sent_at)
             if response.status_code != 200:
                 if response.status_code in {401, 403}:
                     await response.aclose()
@@ -794,17 +798,20 @@ class PersonalModelBroker:
             total = 0
             try:
                 async for chunk in response.aiter_bytes():
+                    # Measure arrival without including downstream backpressure or authorization checks.
+                    received_at = time.monotonic() if meter and meter.text_delay is None else None
                     total += len(chunk)
                     if total > MAX_RESPONSE or time.time() >= expires:
                         raise IAMFailure(502, "personal_model_stream_ended")
                     if time.monotonic() - checked >= 5:
                         await self.actor_validator(current)
                         checked = time.monotonic()
-                    yield chunk
-                    # Tap only after forwarding: no metric store await or I/O
-                    # is added before the first yielded upstream byte.
-                    if meter:
-                        meter.feed(chunk)
+                    try:
+                        yield chunk
+                    finally:
+                        # Reuse the existing SSE parse after delivery, including on consumer close.
+                        if meter:
+                            meter.feed(chunk, received_at)
                 if meter:
                     meter.finish()
             except (asyncio.CancelledError, GeneratorExit):

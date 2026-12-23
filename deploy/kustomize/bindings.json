@@ -2,7 +2,7 @@
   "maimi-production-execution/ConfigMap/maimi-native-execution-01c07d53e65b88aa": [
     "/data"
   ],
-  "maimi-production-execution/ConfigMap/maimi-native-execution-04e103ca5d629834": [
+  "maimi-production-execution/ConfigMap/maimi-native-execution-d11e718cd7f956fc": [
     "/data"
   ],
   "maimi-production-execution/ConfigMap/maimi-native-execution-163beff88dadaf8c": [
@@ -91,7 +91,7 @@
   "maimi-production/ConfigMap/maimi-ebstest-validation-09b607ff5f1a": [
     "/data"
   ],
-  "maimi-production/ConfigMap/maimi-native-chat-09521c70e5ba5d24": [
+  "maimi-production/ConfigMap/maimi-native-chat-2beaabd0128c86a3": [
     "/data"
   ],
   "maimi-production/ConfigMap/maimi-native-chat-418aa4e3f700e6ea": [
@@ -192,8 +192,7 @@
     "/spec/template/spec/containers/0/env/79/value",
     "/spec/template/spec/containers/0/env/8/value",
     "/spec/template/spec/containers/0/env/9/value",
-    "/spec/template/spec/hostAliases/0/hostnames/0",
-    "/spec/template/spec/hostAliases/0/ip",
+    "/spec/template/spec/containers/0/env/95/value",
     "/spec/template/spec/initContainers/0/command",
     "/spec/template/spec/volumes/9/hostPath/path"
   ],
@@ -280,6 +279,10 @@
     "/spec/egress/9/to/0/ipBlock/cidr",
     "/spec/ingress/1/from/0/ipBlock/cidr",
     "/spec/ingress/1/from/1/ipBlock/cidr"
+  ],
+  "maimi-production/NetworkPolicy/gateway-to-ew-material-https-145": [
+    "/metadata/annotations",
+    "/spec/egress/0/to/0/ipBlock/cidr"
   ],
   "maimi-production/NetworkPolicy/gateway-to-ew-readonly": [
     "/spec/egress/0/to/0/ipBlock/cidr"

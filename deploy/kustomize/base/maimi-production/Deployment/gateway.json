@@ -593,6 +593,10 @@
                     "optional": true
                   }
                 }
+              },
+              {
+                "name": "MAIMI_EW_MATERIAL_TOKENKEY_ORIGIN",
+                "value": "site-value"
               }
             ],
             "envFrom": [
@@ -602,7 +606,7 @@
                 }
               }
             ],
-            "image": "docker.io/library/maimi-secured-gateway@sha256:827b75984621ed4bc511e69b0acb42b69b08f56fc6f3e70c674c66fb5824e7c6",
+            "image": "docker.io/library/maimi-secured-gateway@sha256:15fc31630f62e21357dcae36a4b29010424bce3d3cd291676e74804c40fc5aba",
             "imagePullPolicy": "Never",
             "livenessProbe": {
               "failureThreshold": 6,
@@ -742,14 +746,6 @@
           }
         ],
         "dnsPolicy": "ClusterFirst",
-        "hostAliases": [
-          {
-            "hostnames": [
-              "site-value"
-            ],
-            "ip": "site-value"
-          }
-        ],
         "initContainers": [
           {
             "command": [

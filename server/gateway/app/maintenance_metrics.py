@@ -5,6 +5,7 @@ from fastapi import APIRouter,Request
 from fastapi.responses import PlainTextResponse
 from .history_store import _connect
 from .iam_oauth import IAMFailure
+from .usage_producer import model_stream_timings
 router=APIRouter()
 PATH='/internal/maintenance/metrics'
 def internal_route(request):return request.method=='GET' and request.url.path==PATH
@@ -26,6 +27,7 @@ def collect():
         row=cur.fetchone()
         result.append('maimi_storage_source_copies_pending '+str(row['pending']))
         result.append('maimi_storage_source_copies_manual_review '+str(row['manual_review']))
+    result.extend(model_stream_timings.lines())
     from .browser_timings import lines as browser_timing_lines
     from .usage_producer import release_lines
     result.extend(browser_timing_lines())

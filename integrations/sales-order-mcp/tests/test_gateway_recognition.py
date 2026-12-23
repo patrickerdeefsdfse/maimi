@@ -28,7 +28,7 @@ from maimi_projects.service import Context, ProjectFailure, ProjectSkillService
 @pytest.fixture
 async def configured_backend(tmp_path, monkeypatch, request):
     db,api,seen=FakeOracle(),FakeApis(),[]
-    count, allow_multiline = request.param
+    count, allow_multiline, environment = request.param
     monkeypatch.setenv('ORDER_EXTRACT_URL',TEST+'/noauth')
     monkeypatch.delenv('ORDER_EXTRACT_PLATFORM_TOKEN',raising=False)
     async def extract(self,name,raw,employee,display_name):
@@ -42,7 +42,7 @@ async def configured_backend(tmp_path, monkeypatch, request):
     monkeypatch.setattr(FastAPIExtractor,'extract',extract)
     master=tmp_path/'master.json'
     master.write_text(json.dumps({"items":[{"customer_item":f"TEST-{i}","item_code":f"R000{i}","account_number":"910001"} for i in range(1,count+1)]}))
-    settings=Settings(data_dir=tmp_path,master_data=master,enable_write=True,
+    settings=Settings(data_dir=tmp_path,master_data=master,enable_write=True,oracle_environment=environment,
                       multi_line_confirmed=allow_multiline,integration_config=tmp_path/'empty')
     secret='synthetic-recognition-only-'*3
     app=create_app(settings,auth_key=secret,oracle=db,archive_apis=api)
@@ -56,16 +56,20 @@ async def configured_backend(tmp_path, monkeypatch, request):
             while not server.started:
                 if runner.done():await runner
                 await asyncio.sleep(.01)
-        yield db,api,seen,count,allow_multiline
+        yield db,api,seen,count,allow_multiline,environment
     finally:
         server.should_exit=True
         await runner
         sock.close()
 
 
-@pytest.mark.parametrize("configured_backend", [(3, True), (3, False), (1, False)], indirect=True)
+@pytest.mark.parametrize("configured_backend", [
+    (3, True, "unconfigured"), (3, False, "unconfigured"), (1, False, "unconfigured"),
+    (3, False, "test"), (1, False, "test"), (1, False, "production")
+], indirect=True)
 async def test_catalog_recognize_reaches_review_and_human_preview_without_mode_loop(configured_backend,monkeypatch):
-    db,api,seen,count,allow_multiline=configured_backend
+    db,api,seen,count,allow_multiline,environment=configured_backend
+    test_target = environment == "test"
     # Grant SQL is separately exercised in the real gateway runtime tests.
     # This image carries the order MCP runtime, not the gateway's FastAPI stack.
     monkeypatch.setitem(sys.modules,'app.plugin_admin',SimpleNamespace(
@@ -102,6 +106,8 @@ async def test_catalog_recognize_reaches_review_and_human_preview_without_mode_l
     status=await svc.invoke(ctx,'sales-orders','status',{})
     assert not status['order_result']['approval_configured'] and not status['order_result']['archive_configured']
     assert status['order_result']['recognition']['environment']=='test'
+    # A test recognition service alone must not mark a production order as a test order.
+    assert ('测试单据不得用于正式业务' in status['project_result']['summary']) is test_target
     assert status['order_result']['recognition']['configured']
     result=await svc.invoke(ctx,'sales-orders','recognize',{'attachment_id':'qa-png'})
     assert len(seen)==1 and seen[0]['base']==TEST+'/noauth' and seen[0]['employee']==ctx.user_no
@@ -143,10 +149,14 @@ async def test_catalog_recognize_reaches_review_and_human_preview_without_mode_l
         assert '仅供复核和下载' in preview['project_result']['summary']
     else:
         confirm=next(a for a in preview['project_result']['actions'] if a['action']=='submit')
-        assert confirm['label']=='确认创建 Oracle 订单'
+        assert confirm['label']==('确认创建 Oracle 测试订单' if test_target else '确认创建 Oracle 订单')
         with pytest.raises(ProjectFailure):
             await svc.invoke(ctx,'sales-orders','submit',confirm['arguments'])
     assert 'confirmation_token' not in preview['order_result']
+    for response in (result, resumed, revised, preview):
+        card = response['project_result']
+        assert json.dumps(card, ensure_ascii=False).count('测试单据不得用于正式业务') == int(test_target)
+    assert ('测试' in result['project_result']['actions'][0]['label']) is test_target
     assert preview['project_result']['order_editors'][0]['revision'] == preview['order_result']['revision']
     human = replace(ctx,source='human')
     reorder={'order_id':view['id'],'revision':preview['order_result']['revision'],'reason':'示例员甲复核增删',

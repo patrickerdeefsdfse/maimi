@@ -1411,11 +1411,12 @@ async def dispatch(lease, operation, body):
         return await consume_human_proof(lease, body)
     common = {'native_session_id', 'invocation_id'}
     history_fields = {'history_job_ids','history_children_of','history_before','history_limit'}
+    result_fields = history_fields | {'selection_only'}
     extra = {'invoke': {'connector','action','arguments','request_id','parent_job_id'}, 'status': {'job_id'}, 'cancel': {'job_id'},
              'secure-form': {'ticket','fields','request_id','parent_job_id','form'}, 'form-ticket': {'form'}, 'catalog': {'approval_catalog'}, 'results': history_fields, 'attachments': set(), 'current-step': set()}
     if operation not in extra:
         raise failure('project_route_not_found', 404)
-    optional = {'job_id'} if operation == 'cancel' else {'arguments','parent_job_id'} if operation == 'invoke' else {'parent_job_id','form'} if operation == 'secure-form' else history_fields if operation == 'results' else set()
+    optional = {'job_id'} if operation == 'cancel' else {'arguments','parent_job_id'} if operation == 'invoke' else {'parent_job_id','form'} if operation == 'secure-form' else result_fields if operation == 'results' else set()
     if operation == 'catalog':
         optional = {'approval_catalog'}
     exact(body, common | extra[operation], common | (extra[operation] - optional))
@@ -1423,6 +1424,12 @@ async def dispatch(lease, operation, body):
     access = await r.open(lease,body['native_session_id'],body['invocation_id'],
                           operation=operation if operation in {'cancel','status'} else 'authorize',
                           metadata_only=operation in {'catalog','results'})
+    if operation == 'results' and 'selection_only' in body:
+        if body['selection_only'] is not True or history_fields.intersection(body):
+            raise failure('project_history_query_invalid', 400)
+        # The worker owns tool selection and human confirmation. The original
+        # identity and session checks above still run for every state refresh.
+        return {'selection_only': True}
     svc, ctx = r.service(access)
     if operation == 'catalog':
         items = await svc.catalog(ctx)

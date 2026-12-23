@@ -602,16 +602,24 @@ class IAMService:
         return actor
 
     async def _actor_and_deadline(self, sid: str) -> tuple[dict | None, int | None]:
+        actor, deadline, _ = await self._verified_session(sid)
+        return actor, deadline
+
+    async def _verified_session(self, sid: str):
+        """Read, authenticate and revalidate a single session snapshot. Never share it across requests."""
         if not OPAQUE.fullmatch(sid):
-            return None, None
+            return None, None, None
         record = await self.store.session_read(sid)
         if record is None:
-            return None, None
+            return None, None, None
         if self.config.identity_mode == "sso_tokenkey":
             # v1 IAM-token sessions cannot be upgraded into a longer-lived local
             # authorization. They require one fresh SSO exchange.
-            _decrypt_personal_credential(record, sid)
+            credential = _decrypt_personal_credential(record, sid)
+            original = record
             record = await persistent.promote_session(self, sid, record)
+            if record is not original:
+                credential = _decrypt_personal_credential(record, sid)
             actor = self.sso_actor(record["account_no"])
         elif self.config.identity_mode == "directory":
             if "version" in record:
@@ -623,10 +631,10 @@ class IAMService:
             await self.store.session_delete(sid)
             raise IAMFailure(403, "iam_identity_changed")
         if self.config.identity_mode == "sso_tokenkey":
-            return actor, await self._live_personal_deadline(sid, record)
+            return actor, await self._live_personal_deadline(sid, record), credential
         else:
             await self._check_account_revocation(record)
-            return actor, None
+            return actor, None, None
 
     async def _check_account_revocation(self, record):
         # No IAM refresh/introspection contract is assumed. An explicit local
@@ -661,16 +669,10 @@ class IAMService:
         from .personal_model_proxy import PersonalCredential
         if self.config.identity_mode != "sso_tokenkey":
             raise IAMFailure(401, "iam_personal_credentials_require_login")
-        current = await self.authenticate(sid)
-        if current is None or current["user_no"] != user_no or current["account_no"] != account_no:
+        current, deadline, credential = await self._verified_session(sid)
+        if (not current or credential is None or deadline is None or current["user_no"] != user_no
+                or credential.user_no != user_no or current["account_no"] != account_no):
             raise IAMFailure(401, "desktop_session_expired")
-        record = await self.store.session_read(sid)
-        if record is None:
-            raise IAMFailure(401, "desktop_session_expired")
-        if record.get("user_no") != user_no or record.get("account_no") != account_no:
-            raise IAMFailure(401, "iam_personal_credentials_require_login")
-        credential = _decrypt_personal_credential(record, sid)
-        deadline = await self._live_personal_deadline(sid, record)
         return PersonalCredential(credential.user_no, credential.api_key, deadline, credential.models)
 
     async def session_deadline(self, sid: str, user_no: str, account_no: str) -> int:
@@ -711,70 +713,88 @@ def _headers():
     return {"Cache-Control": "no-store", "Pragma": "no-cache", "Referrer-Policy": "no-referrer"}
 
 
-@dataclass
-class _IAMStoreGeneration:
-    store: RedisIAMStore
-    created: float
-    leases: int = 0
+# Borrow only the transport. IAMService and all identity, idle and revocation
+# checks stay request-scoped. Exclusive borrowing also keeps an overloaded
+# replica from exhausting a shared Sentinel client's connection limit.
+_idle_stores = {}
+_max_idle_stores = 6
+_store_lifetime = 60
+_redis_settings = ("MASTER_NAME", "SENTINELS", "ALLOWED_DATA_NODES", "USERNAME",
+                   "SENTINEL_USERNAME", "DB", "ACCEPTED_PRIMARY_RUN_ID", "ACCEPTED_CONFIG_EPOCH")
+_redis_files = ("PASSWORD_FILE", "SENTINEL_PASSWORD_FILE", "CA_FILE",
+                "CLIENT_CERT_FILE", "CLIENT_KEY_FILE")
 
 
-# Only the synchronous, PostgreSQL-fenced Sentinel transport is shared. Its
-# clients are thread-safe. IAM credentials, actors and sessions are never cached.
-_fenced_store = None
-_fenced_store_lock = asyncio.Lock()
+def _transport_identity(url):
+    mode = os.getenv("MAIMI_REDIS_MODE", "standalone")
+    if mode != "sentinel":
+        return (url, mode)
+    # Kubernetes rotates projected secrets by replacing their targets.
+    # A permission or file change must go through full client initialization.
+    files = []
+    for name in _redis_files:
+        path = os.getenv("MAIMI_REDIS_" + name)
+        if path:
+            meta = os.stat(path)
+            files.append((path, meta.st_dev, meta.st_ino, meta.st_mode,
+                          meta.st_size, meta.st_mtime_ns, meta.st_ctime_ns))
+        else:
+            files.append(None)
+    return (url, mode, tuple(os.getenv("MAIMI_REDIS_" + name) for name in _redis_settings), tuple(files))
 
 
-async def close_shared_iam():
-    global _fenced_store
-    async with _fenced_store_lock:
-        previous, _fenced_store = _fenced_store, None
-    if previous and not previous.leases:
-        await previous.store.close()
-
-
-@asynccontextmanager
-async def _iam_store(config):
-    global _fenced_store
-    if (os.getenv("MAIMI_REDIS_MODE") != "sentinel"
-            or os.getenv("MAIMI_REDIS_SECURITY_FENCE") != "postgres-v1"):
-        store = RedisIAMStore(config.redis_url)
-        try:
-            yield store
-        finally:
-            try:
-                await store.close()
-            except Exception:
-                pass
-        return
-    previous = None
-    async with _fenced_store_lock:
-        generation = _fenced_store
-        # Reopen on a bounded interval so projected credentials and CA changes
-        # take effect. Older in-flight requests keep their original transport.
-        if generation is None or monotonic() - generation.created >= 60:
-            store = await asyncio.to_thread(RedisIAMStore, config.redis_url)
-            previous = generation
-            generation = _fenced_store = _IAMStoreGeneration(store, monotonic())
-        generation.leases += 1
+async def _close_store(store):
     try:
-        if previous is not None and not previous.leases:
-            await previous.store.close()
-        yield generation.store
-    finally:
-        generation.leases -= 1
-        if not generation.leases and generation is not _fenced_store:
-            await generation.store.close()
+        await store.close()
+    except Exception:
+        pass
+
+
+async def _start_stores():
+    _idle_stores.setdefault(asyncio.get_running_loop(), [])
+
+
+async def _stop_stores():
+    batch = _idle_stores.pop(asyncio.get_running_loop(), [])
+    await asyncio.gather(*(_close_store(store) for _, _, store in batch))
+
+
+async def _acquire_store(config, pool):
+    if pool is None:
+        return None, 0, RedisIAMStore(config.redis_url)
+    key = _transport_identity(config.redis_url)
+    now = monotonic()
+    while pool:
+        stored_key, expiration, store = pool.pop()
+        if key == stored_key and expiration > now:
+            return key, expiration, store
+        await _close_store(store)
+    return key, now + _store_lifetime, RedisIAMStore(config.redis_url)
 
 
 async def _with_service(action: Callable[[IAMService], Awaitable[Any]]):
     config = IAMConfig.from_env()
+    loop = asyncio.get_running_loop()
+    pool = _idle_stores.get(loop)
     try:
-        async with _iam_store(config) as store:
-            return await action(IAMService(config, store))
+        key, expiration, store = await _acquire_store(config, pool)
+    except Exception as exc:
+        raise IAMFailure(503, "iam_session_store_unavailable") from exc
+    succeeded = False
+    try:
+        result = await action(IAMService(config, store))
+        succeeded = True
+        return result
     except IAMFailure:
         raise
     except Exception as exc:
         raise IAMFailure(503, "iam_session_store_unavailable") from exc
+    finally:
+        if (succeeded and pool is not None and _idle_stores.get(loop) is pool
+                and len(pool) < _max_idle_stores and expiration > monotonic()):
+            pool.append((key, expiration, store))
+        else:
+            await _close_store(store)
 
 
 async def authenticate_request(request: Request) -> dict | None:
@@ -793,6 +813,8 @@ def _enabled():
 
 
 router = APIRouter()
+router.add_event_handler("startup", _start_stores)
+router.add_event_handler("shutdown", _stop_stores)
 
 
 @router.get(LOGIN_PATH)
@@ -919,3 +941,7 @@ async def logout(request: Request):
         return await _with_service(run)
     except IAMFailure as exc:
         return JSONResponse({"detail": exc.code}, status_code=exc.status, headers=_headers())
+
+
+# Alias for the shared gateway shutdown hook on this installation.
+close_shared_iam = _stop_stores
