@@ -271,7 +271,7 @@
                 "value": "site-value"
               }
             ],
-            "image": "docker.io/library/maimi-secured-personal-cloud-manager@sha256:cd31042697f77f01640678d8f36359cf1dccf939df338ced683f6109be7cc3a6",
+            "image": "docker.io/library/maimi-secured-personal-cloud-manager@sha256:6b095160df23eb25c813d71b629b3291af854f1e742c3ba115de398e66869942",
             "imagePullPolicy": "Never",
             "livenessProbe": {
               "exec": {

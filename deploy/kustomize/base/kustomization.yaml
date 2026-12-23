@@ -3,7 +3,7 @@
   "kind": "Kustomization",
   "resources": [
     "maimi-production-execution/ConfigMap/maimi-native-execution-01c07d53e65b88aa.json",
-    "maimi-production-execution/ConfigMap/maimi-native-execution-d11e718cd7f956fc.json",
+    "maimi-production-execution/ConfigMap/maimi-task-execution-ad19e6f88aecc399.json",
     "maimi-production-execution/ConfigMap/maimi-native-execution-163beff88dadaf8c.json",
     "maimi-production-execution/ConfigMap/maimi-native-execution-5372bd788d05a63e.json",
     "maimi-production-execution/ConfigMap/maimi-native-execution-756d700b746064be.json",

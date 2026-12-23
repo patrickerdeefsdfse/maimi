@@ -606,7 +606,7 @@
                 }
               }
             ],
-            "image": "docker.io/library/maimi-secured-gateway@sha256:15fc31630f62e21357dcae36a4b29010424bce3d3cd291676e74804c40fc5aba",
+            "image": "docker.io/library/maimi-secured-gateway@sha256:84a3e35ee93979104ca07ed28be3968564ee2f7d6fcf8fea1a9c1d5ca9002cec",
             "imagePullPolicy": "Never",
             "livenessProbe": {
               "failureThreshold": 6,

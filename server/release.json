@@ -1,21 +1,21 @@
 {
   "snapshot_date": "2026-12-23",
   "upstream_desktop": {
-    "version": "0.15.33",
+    "version": "0.15.37",
     "dsh": "0.3.0-rc.4",
     "commit": "22a53e17f6b4c38096bfa655da76c46f2f9887b3",
     "binary_commit": "63fc956a03bd0f5959dc06614651ee8016a6b53e"
   },
   "deployed_components": {
     "gateway": {
-      "image": "docker.io/library/maimi-secured-gateway@sha256:15fc31630f62e21357dcae36a4b29010424bce3d3cd291676e74804c40fc5aba",
-      "generation": 150,
+      "image": "docker.io/library/maimi-secured-gateway@sha256:84a3e35ee93979104ca07ed28be3968564ee2f7d6fcf8fea1a9c1d5ca9002cec",
+      "generation": 153,
       "ready": 2,
       "desired": 2
     },
     "chat": {
-      "image": "docker.io/library/maimi-secured-personal-cloud-manager@sha256:cd31042697f77f01640678d8f36359cf1dccf939df338ced683f6109be7cc3a6",
-      "generation": 94,
+      "image": "docker.io/library/maimi-secured-personal-cloud-manager@sha256:6b095160df23eb25c813d71b629b3291af854f1e742c3ba115de398e66869942",
+      "generation": 95,
       "ready": 2,
       "desired": 2
     },
@@ -26,8 +26,8 @@
       "desired": 2
     },
     "execution": {
-      "image": "docker.io/library/maimi-secured-personal-cloud-manager@sha256:709ad5552a4682067b78e6f7767b427ee28fbfb66ecc5567d8b291ef607be08e",
-      "generation": 83,
+      "image": "docker.io/library/maimi-secured-personal-cloud-manager@sha256:6b6f4fe70381bafb27cfb9f0c0b2ea0ea299623d12a8343116ecee6eda41d749",
+      "generation": 86,
       "ready": 2,
       "desired": 2
     },
@@ -42,13 +42,13 @@
     "chat": "docker.io/library/maimi-task-files@sha256:c44ae9a87517296dda162c1bc0b41f63c0fe6a5f3ea37d8ad7151c4771fb3353",
     "execution": "docker.io/library/maimi-task-files@sha256:a1a5a2ab9517bf5d2479e1fa8786a7a430731f1231f16cc36114bbd89eba9004"
   },
-  "build_scope": "Windows feeds and the gateway were verified on 2026-12-23. Orders and both managers retain their 2026-12-22 deployment records. Earlier storage and base images use the 2026-12-18 baseline.",
+  "build_scope": "Windows, gateway, chat and execution controller releases on 2026-12-23. The execution workspace uses the updated Office layer. Site-specific addresses and admission data must be supplied during deployment.",
   "cloud_dsh": {
     "version": "0.3.0-rc.4",
     "node": "24.22.3",
     "worker_images": {
       "chat": "docker.io/library/maimi-task-files@sha256:2beaabd0128c86a36b5236e194540feb7f5ca998a17d3bddb49698554aa6784e",
-      "execution": "docker.io/library/maimi-task-files@sha256:d11e718cd7f956fc8924694a66f42158a355f90f5cba5009cd2cb204ef4f67a0"
+      "execution": "docker.io/library/maimi-task-files@sha256:ad19e6f88aecc3991b56a69842d0700dec4d13d0e32ce1d308b91ba424d4b54f"
     },
     "admission": {
       "chat": {
@@ -56,8 +56,8 @@
         "admission_sha256": "e851e347f28f49edde2cdaea182d9ec7bf9eb738d172e3433c00ee4c768dbe66"
       },
       "execution": {
-        "admission": "maimi-native-execution-d11e718cd7f956fc",
-        "admission_sha256": "4f5bcf1cadfb45e8c80a447298ed788673ab2a6a02675c3b75001c75c797596e"
+        "admission": "maimi-task-execution-ad19e6f88aecc399",
+        "admission_sha256": "c9eb6a7dc66249829b144c307b9d0eb736d7dd497102b575d5c9ed52dbc6b3ee"
       }
     }
   },
@@ -71,15 +71,15 @@
     "iam_idle": 7200
   },
   "desktop_build_target": {
-    "version": "0.15.33",
+    "version": "0.15.37",
     "dsh": "0.3.0-rc.4",
     "distribution": "Windows x64 published to stable and latest",
-    "stable_feed_observed_version": "0.15.33",
+    "stable_feed_observed_version": "0.15.37",
     "stable_feed_observed_date": "2026-12-23",
-    "windows_x64_bytes": 327909059,
-    "windows_x64_sha256": "0bf16602be4f192a0efcfa1d597658b0919678e363a2c3d20d9549844df891df",
+    "windows_x64_bytes": 327912404,
+    "windows_x64_sha256": "3045c2786642bab5b19c12975fcd855392b97a371028e8b4a35931d760e4f720",
     "authenticode": "unsigned",
-    "latest_feed_observed_version": "0.15.33",
+    "latest_feed_observed_version": "0.15.37",
     "download_source": "internal release feed",
     "nightly_changed": false
   }

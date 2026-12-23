@@ -19,7 +19,7 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "1372244dd6c324057654fa9fe1760d4b502ef2c402d3e03660d7bd24803c6dca"
+      "sha256": "d8e626ec7ba0de7236089c850e6a4cd706e54f4bd3c0e185dba827adad6e7436"
     },
     {
       "path": "CONTRIBUTING.md",
@@ -127,7 +127,7 @@
     },
     {
       "path": "deploy/kustomize/base/kustomization.yaml",
-      "sha256": "94b264b32af800e52b5ec4809e826130bfae87d93710d84f760b665085d08bc7"
+      "sha256": "df720e85596c8b429cf012cbec33ca4b7776bafc6713cf84ffaa34dd90573f78"
     },
     {
       "path": "deploy/kustomize/base/maimi-production-execution/ConfigMap/maimi-native-execution-01c07d53e65b88aa.json",
@@ -158,12 +158,16 @@
       "sha256": "aa6cc429a6aa176bb38f059d78add8b438fc896e9171d4f9a4c2dfa2f5e8d719"
     },
     {
+      "path": "deploy/kustomize/base/maimi-production-execution/ConfigMap/maimi-task-execution-ad19e6f88aecc399.json",
+      "sha256": "e44a58d8f0b704084ffc386f40738922f79d08c659326f4a0a555e6b285d6a8b"
+    },
+    {
       "path": "deploy/kustomize/base/maimi-production-execution/ConfigMap/sr-execution-manag-08e8632ed9e8.json",
       "sha256": "ee720072699de56386ec28b1f1139c14c50936deee4611b1bad65ae7a2af2c17"
     },
     {
       "path": "deploy/kustomize/base/maimi-production-execution/Deployment/execution-manager.json",
-      "sha256": "a4802fe7f68b757de435557892926b8885c908d4fbab15ddb8cf02cce1eea65d"
+      "sha256": "1429e7ee5a3a309f2c2af00230f452ecea2c3b90c660434ad035e9d3f076b91d"
     },
     {
       "path": "deploy/kustomize/base/maimi-production-execution/NetworkPolicy/manager-r96.json",
@@ -239,11 +243,11 @@
     },
     {
       "path": "deploy/kustomize/base/maimi-production/Deployment/gateway.json",
-      "sha256": "359441c47001cc1c9a469e5f67fc0ac3f96da095e382f387eddace239ba4504b"
+      "sha256": "ebc30044efef12fcf8fc6405972b3ea17ac27c4a518b65b1ca1e3bb3780e09c5"
     },
     {
       "path": "deploy/kustomize/base/maimi-production/Deployment/personal-cloud-manager.json",
-      "sha256": "08463d3102479f7286b0a3c7ca3c5c6d56d8eefe74460586e3ffd203828f59cb"
+      "sha256": "62fc8cb112704125602f31be5dde1e455af9bc613a2d7b1cd7f55f6e689b0e0a"
     },
     {
       "path": "deploy/kustomize/base/maimi-production/Deployment/sales-orders.json",
@@ -471,7 +475,7 @@
     },
     {
       "path": "desktop/README.md",
-      "sha256": "0ab956d373051a509f6e3816f229193e5a31c21174061d0a062b52b99fce460e"
+      "sha256": "c1c9c4d7867721af5c969d0eb85c35234616d8e04388f4f74e019d7d50a2d28a"
     },
     {
       "path": "desktop/assets/Montserrat-OFL.txt",
@@ -3147,7 +3151,7 @@
     },
     {
       "path": "server/release.json",
-      "sha256": "06d17c453a983ca6b920d3c2142410ac03591a95da96f408b0c7ef84407981bd"
+      "sha256": "41a282ee7e64543aafcfcd55abe83d464d4dbf0f8debd2d1dacda587e6b79732"
     },
     {
       "path": "server/storage/nfs_owner_provisioner.py",
