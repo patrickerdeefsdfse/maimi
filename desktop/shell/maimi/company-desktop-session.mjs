@@ -13,9 +13,9 @@ import {startDesktopTelemetry} from './desktop-telemetry.mjs';
 import {activeDesktopOutcomes} from './desktop-outcomes.mjs';
 import {createDistributionSync} from './distributed-sync.mjs';
 import {readAheadWorkspace} from './workspace-read-ahead.mjs';
-import {beginWorkspaceStartup,startupFailure} from './workspace-startup.mjs';
+import {beginWorkspaceStartup,startupFailure,watchHostTermination} from './workspace-startup.mjs';
 import nativeDigests from './trusted-native-digests.json' with {type:'json'};
-const DESKTOP_VERSION='0.15.36';
+const DESKTOP_VERSION='0.15.37';
 const require=createRequire(import.meta.url);
 const companyAuth=require('./company-auth/auth.cjs');
 const MARKER='maimi-native-desktop-isolated-candidate-state-v1';
@@ -84,8 +84,13 @@ async function openNativeSession({auth,models,defaultModel,runtimeRoot,stateRoot
  const ready=new Promise((resolve,reject)=>{readyResolve=resolve;readyReject=reject;});
  // The existing stop path must complete before the user can retry a slow host.
  const startupTimeout=setTimeout(()=>readyReject(entryError('workspace-timeout')),180_000);startupTimeout.unref();
- let shutdownComplete=false;
- const stopped=new Promise(resolve=>child.once('exit',resolve));
+ let shutdownComplete=false, reason;
+ const {stopped,drain}=watchHostTermination(child,()=>{
+  clearTimeout(startupTimeout);
+  if(!reportedReady)readyReject(Error('NATIVE_HOST_EXITED'));
+  else if(!shutdownComplete&&!stopping)onFailure(Error('NATIVE_HOST_EXITED'));
+  void stop().catch(()=>{}); // The startup or backend owner awaits the same stop promise.
+ });
  const stop=()=>stopping??=(async()=>{
   telemetry?.stop();
   distribution?.stop();
@@ -103,23 +108,26 @@ async function openNativeSession({auth,models,defaultModel,runtimeRoot,stateRoot
   onStatus('stopped');
   return shutdownComplete && !forced && child.exitCode===0 && child.signalCode===null;
  })();
- const aborted=()=>{readyReject(Error('DESKTOP_START_CANCELLED'));void stop();};
+ const aborted=()=>{readyReject(Error('DESKTOP_START_CANCELLED'));void stop().catch(()=>{});};
  signal?.addEventListener('abort',aborted,{once:true});
- child.on('error',error=>{startup.fail(startupFailure(error));readyReject(Error('NATIVE_HOST_START_FAILED'));});
- child.on('exit',()=>{clearTimeout(startupTimeout);if(!shutdownComplete){readyReject(Error('NATIVE_HOST_EXITED'));if(reportedReady&&!stopping)onFailure(Error('NATIVE_HOST_EXITED'));}void stop();});
+ child.on('error',error=>{
+  if(!reportedReady&&!stopping){reason??=startupFailure(error);readyReject(Error('NATIVE_HOST_START_FAILED'));}
+ });
  child.on('message',message=>{
   if(!reportedReady&&!stopping&&message?.type==='startup-progress'&&['modules','profile','plugins','services','desktop'].includes(message.stage)){
    startup.stage(message.stage);
    onStatus('workspace-'+message.stage);
   }
-  if(message?.type==='bootstrap-ready')child.send({type:'maimi-native-start',desktopSecret,home,profileRoot,runtimeRoot,primaryRuntime,packageManager,modelBase:bridge.origin+'/v1',models:models.map(companyModelDescription),modelId:models.find(x=>x.id===defaultModel)?.id ?? models[0].id,capability:bridge.capability});
-  if(message?.type==='fatal'&&!reportedReady&&!stopping){startup.fail(message.reason);readyReject(Error('NATIVE_HOST_START_FAILED'));}
+  if(message?.type==='bootstrap-ready'&&!stopping&&!reportedReady&&child.connected)child.send({type:'maimi-native-start',desktopSecret,home,profileRoot,runtimeRoot,primaryRuntime,packageManager,modelBase:bridge.origin+'/v1',models:models.map(companyModelDescription),modelId:models.find(x=>x.id===defaultModel)?.id ?? models[0].id,capability:bridge.capability},error=>{
+   if(error&&!reportedReady&&!stopping)readyReject(Error('NATIVE_HOST_START_FAILED'));
+  });
+  if(message?.type==='fatal'&&!reportedReady&&!stopping){reason??=message.reason;readyReject(Error('NATIVE_HOST_START_FAILED'));}
   if(message?.type==='shutdown-complete')shutdownComplete=true;
   if(Number.isSafeInteger(message?.requestId)&&controls.has(message.requestId)){
    const request=controls.get(message.requestId);controls.delete(message.requestId);clearTimeout(request.timer);
    if(message.type!==request.type||message.error)request.reject(Error('NATIVE_TASK_STATE_UNAVAILABLE'));else request.resolve(message);
   }
-  if(message?.type==='ready'){
+  if(message?.type==='ready'&&!stopping&&!reportedReady){
    try{const url=new URL(message.url);if(url.protocol!=='http:'||url.hostname!=='127.0.0.1'||!url.port||url.username||url.password||url.pathname!=='/'||url.search||url.hash)throw Error();clearTimeout(startupTimeout);reportedReady=true;readyResolve({url:message.url,desktopCookie:'dsh-desktop-session='+desktopSecret,injections:message.injections});}
    catch{readyReject(Error('NATIVE_READY_URL_INVALID'));}
   }
@@ -135,6 +143,8 @@ async function openNativeSession({auth,models,defaultModel,runtimeRoot,stateRoot
  try{
   signal?.throwIfAborted();
   const page=await ready;
+  signal?.throwIfAborted();
+  if(stopping)throw Error('NATIVE_HOST_EXITED');
   if(auth.expiresAt<=Date.now())throw Object.assign(Error('expired'),{name:'CompanySignInError'});
   distribution=createDistributionSync({home,runtimeRoot,gatewayOrigin,testOnly,nativeDigests,getAuthorization:()=>active?auth:null,apply:action=>control('apply-distribution',action)});
   distribution.start();
@@ -147,7 +157,17 @@ async function openNativeSession({auth,models,defaultModel,runtimeRoot,stateRoot
    inspectQuit:async()=>{const v=await control('quit-inspection');if(typeof v.activeTasks!=='boolean'||typeof v.scheduledTasks!=='boolean')throw Error('NATIVE_CONTROL_INVALID');return {activeTasks:v.activeTasks,scheduledTasks:v.scheduledTasks};},
    updateTasks:async action=>{if(!['inspect','lock','unlock'].includes(action))throw Error('NATIVE_UPDATE_ACTION_INVALID');const v=await control('update-tasks',action);if(typeof v.active!=='boolean')throw Error('NATIVE_CONTROL_INVALID');return v.active;},cloudEntryRequired:false,companyPublishAllowed:false};
  }
- catch(error){startup.fail(startupFailure(error));await stop();throw error;}
+ catch(error){
+  // Never reopen the workspace while an earlier Host still owns the profile.
+  try{await stop();}finally{
+   if(!reportedReady&&!signal?.aborted)await drain();
+   startup.fail(reason??startupFailure(error));
+  }
+  if(!reportedReady&&!signal?.aborted&&['NATIVE_HOST_START_FAILED','NATIVE_HOST_EXITED','NATIVE_READY_URL_INVALID'].includes(error?.message)){
+   throw entryError('workspace-failed');
+  }
+  throw error;
+ }
  finally{child.stderr.off('data',startup.stderr);child.stderr.resume();}
 }
 
@@ -213,7 +233,11 @@ export async function signInAndStartCompanyNativeSession(options){
   }
   const {auth}=discovery;
   if(!(auth.expiresAt>Date.now()))throw entryError('expired');
-  session=await startCompanyNativeSession({...options,...discovery,gatewayOrigin:companyAuth.GATEWAY,testOnly:false});
+  session=await startCompanyNativeSession({...options,...discovery,gatewayOrigin:companyAuth.GATEWAY,testOnly:false,
+   onStatus(stage){
+    if(stage==='workspace-services')readAhead.abort();
+    options.onStatus?.(stage);
+   }});
   expiry.arm(auth);const stop=session.stop;
   session.stop=async()=>{expiry.clear();await deviceLogin.stop();return stop();};
   session.blockResume=async()=>{deviceLogin.blockResume();};

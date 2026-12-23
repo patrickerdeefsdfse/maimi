@@ -26,6 +26,36 @@ export function startupFailure(error) {
 }
 
 let latest;
+// A child may exit before the stderr pipe delivers its final chunk. A failed
+// spawn can also emit close without exit. Release shutdown immediately in both
+// cases and wait only on failed starts for the diagnostic stream to drain.
+export function watchHostTermination(child, onExit, graceMs=250) {
+  const ended=Promise.withResolvers();
+  const closed=Promise.withResolvers();
+  let done=false;
+  function exit() {
+    if (done) return;
+    done=true;
+    ended.resolve();
+    onExit();
+  }
+  child.once('exit',exit);
+  child.once('close',()=>{
+    child.off('exit',exit);
+    closed.resolve();
+    exit();
+  });
+  return {
+    stopped:ended.promise,
+    async drain(){
+      let timer;
+      try {
+        await Promise.race([closed.promise,new Promise(resolve=>{timer=setTimeout(resolve,graceMs);})]);
+      } finally { clearTimeout(timer); }
+    },
+  };
+}
+
 export function beginWorkspaceStartup(now = () => performance.now()) {
   const start = now();
   let stage='prepare', result, stderrHint;

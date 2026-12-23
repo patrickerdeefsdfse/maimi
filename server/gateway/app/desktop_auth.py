@@ -10,6 +10,7 @@ import base64
 from dataclasses import dataclass, field
 import hashlib
 import hmac
+import ipaddress
 from html import escape
 import json
 import os
@@ -121,6 +122,47 @@ def _lifetime() -> int:
         raise iam.IAMFailure(503, "desktop_configuration_unavailable") from None
 
 
+def _address(value: str) -> str:
+    if not isinstance(value, str) or not value or '%' in value or len(value) > 45:
+        raise ValueError()
+    address = ipaddress.ip_address(value)
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+        address = address.ipv4_mapped
+    if address.is_multicast or address.is_unspecified:
+        raise ValueError()
+    return str(address)
+
+
+# Exact source addresses of the two site HAProxy instances. These identify
+# a transport hop only, never an employee, authorization or a routing target.
+ENTRY_PEERS = frozenset(("192.0.2.121", "192.0.2.122"))
+
+
+def _start_addresses(request: Request) -> tuple[str, str | None]:
+    """Always retain the peer bucket. Verified headers can only add a limit."""
+    if not request.client:
+        return "unknown", None
+    try:
+        peer = _address(request.client.host)
+    except ValueError:
+        return "unknown", None
+    # Both entry points overwrite both headers with their observed source.
+    # Do not infer a chain or read a forwarded ASGI peer a second time.
+    if peer not in ENTRY_PEERS or not request.client.port:
+        return peer, None
+    try:
+        real = request.headers.getlist("x-real-ip")
+        forwarded = request.headers.getlist("x-forwarded-for")
+        if len(real) != 1 or len(forwarded) != 1:
+            return peer, None
+        address = _address(real[0])
+        if address == _address(forwarded[0]) and address not in ENTRY_PEERS:
+            return peer, address
+    except ValueError:
+        pass
+    return peer, None
+
+
 class RedisDesktopStore:
     # Bound the 5-minute start records across gateway replicas. The peer here
     # is the transport peer supplied by ASGI, never a client-supplied header.
@@ -128,6 +170,8 @@ class RedisDesktopStore:
     # wave under one peer, while keeping a distinct deployment-wide ceiling.
     START_LIMIT = 1200
     PEER_LIMIT = 720
+    CLIENT_LIMIT = 600
+    INSTANCE_LIMIT = 12
     FLOW_LIMIT = 4800
     ACTIVE = "megmeet:desktop:active-flows"
 
@@ -137,22 +181,32 @@ class RedisDesktopStore:
     def key(self, kind, token):
         return "megmeet:desktop:" + kind + ":" + _hash(token)
 
-    async def create(self, flow, instance, challenge, ttl=300, remember_device=False, *, peer="unknown"):
+    async def create(self, flow, instance, challenge, ttl=300, remember_device=False, *, peer="unknown", client=None):
         record = {"instance": instance, "challenge": challenge, "status": "pending", "remember_device": remember_device}
         script = """local now=tonumber(redis.call('TIME')[1])
         redis.call('ZREMRANGEBYSCORE',KEYS[4],'-inf',now)
         if redis.call('ZCARD',KEYS[4])>=tonumber(ARGV[5]) then return -1 end
         if tonumber(redis.call('GET',KEYS[2]) or '0')>=tonumber(ARGV[3]) then return -1 end
         if tonumber(redis.call('GET',KEYS[3]) or '0')>=tonumber(ARGV[4]) then return -1 end
+        if tonumber(redis.call('GET',KEYS[5]) or '0')>=tonumber(ARGV[6]) then return -1 end
+        if KEYS[6] and tonumber(redis.call('GET',KEYS[6]) or '0')>=tonumber(ARGV[7]) then return -1 end
         if not redis.call('SET',KEYS[1],ARGV[1],'EX',ARGV[2],'NX') then return 0 end
         if redis.call('INCR',KEYS[2])==1 then redis.call('EXPIRE',KEYS[2],60) end
         if redis.call('INCR',KEYS[3])==1 then redis.call('EXPIRE',KEYS[3],60) end
+        if redis.call('INCR',KEYS[5])==1 then redis.call('EXPIRE',KEYS[5],60) end
+        if KEYS[6] and redis.call('INCR',KEYS[6])==1 then redis.call('EXPIRE',KEYS[6],60) end
         redis.call('ZADD',KEYS[4],now+tonumber(ARGV[2]),KEYS[1])
         redis.call('EXPIRE',KEYS[4],ARGV[2])
         return 1"""
-        result = await self.redis.eval(script, 4, self.key("flow", flow), "megmeet:desktop:start-count",
-                                       self.key("start-peer", peer), self.ACTIVE, json.dumps(record), ttl,
-                                       self.START_LIMIT, self.PEER_LIMIT, self.FLOW_LIMIT)
+        # Instance IDs are client-provided. They may only add a throttle, never
+        # replace the shared transport, active-flow or global counters.
+        keys = [self.key("flow", flow), "megmeet:desktop:start-count", self.key("start-peer", peer),
+                self.ACTIVE, self.key("start-instance", instance)]
+        if client:
+            keys.append(self.key("start-client", client))
+        result = await self.redis.eval(script, len(keys), *keys, json.dumps(record), ttl,
+                                       self.START_LIMIT, self.PEER_LIMIT, self.FLOW_LIMIT,
+                                       self.INSTANCE_LIMIT, self.CLIENT_LIMIT)
         if result == -1:
             raise iam.IAMFailure(429, "desktop_start_rate_limited")
         if result != 1:
@@ -397,7 +451,7 @@ async def start(request: Request, body: StartBody):
         store = desktop_store(service)
         options = {}
         if isinstance(store, RedisDesktopStore):
-            options["peer"] = request.client.host if request.client else "unknown"
+            options["peer"], options["client"] = _start_addresses(request)
         if body.remember_device:
             if service.config.identity_mode != 'sso_tokenkey':
                 raise iam.IAMFailure(503, 'desktop_remembered_login_unavailable')

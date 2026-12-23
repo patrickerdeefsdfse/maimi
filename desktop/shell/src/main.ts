@@ -872,7 +872,7 @@ async function main(): Promise<void> {
       updateJournal?.action('workspace-failed')
       if (COMPANY_CANDIDATE && error instanceof Error && error.name === 'CompanySignInError') {
         if (!quitting && !shuttingDown) {
-          const phase = ['cancelled','expired','workspace-timeout'].includes(error.message) ? error.message : 'unavailable'
+          const phase = ['cancelled','expired','workspace-timeout','workspace-failed'].includes(error.message) ? error.message : 'unavailable'
           await navigateMain('dsh-app://shell/company-login.html?state=' + phase)
           mainWindow?.show()
         }

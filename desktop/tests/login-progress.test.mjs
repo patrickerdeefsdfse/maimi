@@ -124,6 +124,15 @@ test('workspace timeout offers a local retry without a fatal dialog', async () =
   assert.equal(actions[0][0], 'retry');
 });
 
+test('workspace startup failure supports retry and reports a local failure',async()=>{
+  const {element, actions}=fixture('workspace-failed');
+  assert.equal(element('title').textContent,'工作区启动失败');
+  assert.match(element('detail').textContent,/自检/);
+  assert.equal(element('retry').hidden,false);
+  await element('retry').click();
+  assert.equal(actions[0][0],'retry');
+});
+
 for (const phase of ['expired', 'cancelled', 'unavailable']) {
   test(phase + ' retains the retry action and hides progress', () => {
     const {element, notify, stateRequests} = fixture(phase);

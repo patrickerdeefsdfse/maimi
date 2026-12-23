@@ -47,8 +47,8 @@ BrandingText "麦米办公助手"
     ${EndIf}
   !macroend
 
-  ; Stack input: previously registered path. Clear errors ONLY for a missing
-  ; directory on a mounted fixed drive, with no linked or unreadable ancestor.
+  ; A missing folder on a fixed drive and an unassigned drive letter may
+  ; both leave a stale registration. Never adopt an inaccessible volume.
   ; Never unregister anything while browsing or before a successful swap.
   Function MaimiMissingRegistration
     Exch $0
@@ -66,6 +66,7 @@ BrandingText "麦米办公助手"
     StrCmp $0 $1 0 unknown
     StrCpy $1 $0 3
     System::Call 'kernel32::GetDriveTypeW(w r1) i .r2'
+    StrCmp $2 1 unassigned
     StrCmp $2 3 0 unknown
     System::Call 'kernel32::GetFileAttributesW(w r1) i .r2'
     IntOp $2 $2 & 0x410
@@ -85,7 +86,26 @@ BrandingText "麦米办公助手"
       StrCmp $2 16 nextComponent unknown
     absent:
       StrCmp $3 2 confirmed
-      StrCmp $3 3 confirmed
+      StrCmp $3 3 confirmed unknown
+    unassigned:
+      ; DRIVE_NO_ROOT_DIR can also mean a disconnected network mapping.
+      ; Require an unused A-Z slot and no remembered share or DOS device.
+      System::Call 'shlwapi::PathGetDriveNumberW(w r1) i .r2'
+      IntCmp $2 0 +1 unknown +1
+      IntCmp $2 25 +1 +1 unknown
+      IntOp $2 1 << $2
+      System::Call 'kernel32::GetLogicalDrives() i .r3'
+      StrCmp $3 0 unknown
+      IntOp $3 $3 & $2
+      StrCmp $3 0 0 unknown
+      StrCpy $3 $0 1
+      ReadRegStr $2 HKCU "Network\$3" "RemotePath"
+      StrCmp $2 "" 0 unknown
+      StrCpy $1 $0 2
+      System::Call 'kernel32::QueryDosDeviceW(w r1, w .r2, i 260) i .r3 ?e'
+      Pop $4
+      StrCmp $3 0 0 unknown
+      StrCmp $4 2 confirmed unknown
     unknown:
       SetErrors
       Goto finish
@@ -109,6 +129,9 @@ BrandingText "麦米办公助手"
     StrCmp $0 ":\" 0 destinationRejected
     System::Call 'shlwapi::PathIsRootW(w "$INSTDIR") i .r0'
     StrCmp $0 0 0 destinationRejected
+    StrCpy $0 $INSTDIR 3
+    System::Call 'kernel32::GetDriveTypeW(w r0) i .r0'
+    StrCmp $0 3 0 destinationRejected
     StrCpy $maimiDirectoryMessage "安装路径过长，请使用不超过 180 个字符的路径。已安装的用户请联系公司 IT。"
     StrLen $0 "$INSTDIR"
     IntCmp $0 180 0 0 destinationRejected

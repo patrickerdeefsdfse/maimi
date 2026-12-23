@@ -1,9 +1,11 @@
 """Owner-bound EW review pages. Only a browser confirmation can claim a durable write."""
 import asyncio
+from contextlib import contextmanager
 import hashlib
 import html
 import json
 import re
+import threading
 import time
 from urllib.parse import parse_qsl
 from uuid import UUID
@@ -11,6 +13,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.routing import APIRoute
 from fastapi.responses import HTMLResponse, RedirectResponse
+from psycopg import Error as DatabaseError
 
 from . import ew_credentials as settings
 from . import ew_kb_write as upstream
@@ -34,6 +37,8 @@ INDEX = "/v1/connectors/ew/reviews"
 DETAIL = "/v1/connectors/ew/review/"
 TTL = 1800
 LIMIT = 32
+CLAIM_SLOTS = threading.BoundedSemaphore(2)
+CLAIM_WAIT = 12
 SKILL = "enterprise-knowledge"  # Binding namespace, never the write entitlement.
 LABELS = {"basic_document":"新建文档", "blueprint":"解析并写入知识库", "insert_rows":"新增数据行"}
 STATUS = {"pending":"待本人确认", "submitting":"已发送或正在提交，等待核对，请勿重复提交",
@@ -48,11 +53,44 @@ def stable(value):
     return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
+@contextmanager
+def _receipt_connection(op):
+    if op != "claim":
+        with _connect() as conn:
+            yield conn
+        return
+    # remote_apply can still be waiting after the local commit. Keep those
+    # sessions off the shared query pool. A timed-out caller must not release
+    # this slot while its DB thread still owns the connection.
+    from .db_pool import dedicated
+    if not CLAIM_SLOTS.acquire(blocking=False):
+        raise TimeoutError("ew_receipt_busy")
+    try:
+        uncertain = False
+        def notice(diag):
+            nonlocal uncertain
+            if diag.sqlstate in ("57014", "57P01"):
+                uncertain = True
+        with dedicated() as conn:
+            conn.add_notice_handler(notice)
+            conn.execute("""
+                SELECT set_config(name, CASE name WHEN 'statement_timeout' THEN '8s' ELSE '2s' END, true)
+                FROM pg_settings WHERE name IN ('statement_timeout','lock_timeout')
+                  AND (setting::bigint=0 OR setting::bigint >
+                       CASE name WHEN 'statement_timeout' THEN 8000 ELSE 2000 END)
+            """)
+            yield conn
+        if uncertain:
+            raise TimeoutError("ew_claim_unconfirmed")
+    finally:
+        CLAIM_SLOTS.release()
+
+
 def receipts(op, owner, value=None, *, job=None, draft=None, action=None, attempt=None,
              state=None, outcome=None):
     table = "platform.ew_knowledge_write_receipts"
     visible_state = "CASE WHEN state='submitting' AND changed_at<now()-interval '3 minutes' THEN 'unknown' ELSE state END AS state"
-    with _connect() as db, db.cursor() as cur:
+    with _receipt_connection(op) as db, db.cursor() as cur:
         if op == "recent":
             cur.execute(f"SELECT draft_id,action_code,{visible_state} FROM {table} WHERE owner_hash=%s ORDER BY changed_at DESC LIMIT %s",(owner,LIMIT))
             return cur.fetchall()
@@ -82,7 +120,14 @@ def receipts(op, owner, value=None, *, job=None, draft=None, action=None, attemp
 
 
 async def ledger(op, owner, *args, **kwargs):
-    return await asyncio.to_thread(receipts, op, hashed(owner), *args, **kwargs)
+    try:
+        async with asyncio.timeout(CLAIM_WAIT if op=="claim" else 15):
+            return await asyncio.to_thread(receipts, op, hashed(owner), *args, **kwargs)
+    except (TimeoutError, DatabaseError):
+        # A late commit must never trigger a second upstream write.
+        detail = ("写入回执暂未确认，请先到 EW 核对，避免重复提交。" if op in {"claim","finish"}
+                  else "写入记录暂时不可用，请稍后再查看。")
+        raise HTTPException(503,detail,headers=settings.HEADERS) from None
 
 
 class Drafts:

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {beginWorkspaceStartup,startupFailure,workspaceStartupSummary} from '../shell/maimi/workspace-startup.mjs';
+import {EventEmitter} from 'node:events';
+import {beginWorkspaceStartup,startupFailure,workspaceStartupSummary,watchHostTermination} from '../shell/maimi/workspace-startup.mjs';
 
 test('workspace diagnostics keep fixed labels and freeze elapsed time after failure',()=>{
   assert.equal(workspaceStartupSummary(),'');
@@ -49,4 +50,39 @@ test('only recognized low-level causes are reported, with no raw exception strin
     [Object.assign(Error('details'),{name:'AbortError'}),'cancelled'],
     [Error('private file name EPERM'),'unknown'],[{get code(){throw Error('secret');}},'unknown']
   ])assert.equal(startupFailure(error),expected);
+});
+test('startup retains a final stderr hint between exit and close and never leaks the text',async()=>{
+  const boot=beginWorkspaceStartup(()=>0),child=new EventEmitter();
+  let exits=0;
+  const lifecycle=watchHostTermination(child,()=>{exits++;});
+  child.emit('exit',1);
+  await lifecycle.stopped;
+  const drained=lifecycle.drain();
+  boot.stderr(Buffer.from('late user data ENOSPC example'));
+  child.emit('close',1);
+  await drained;
+  boot.fail('exit');
+  assert.equal(exits,1);
+  assert.match(workspaceStartupSummary(),/本机服务提前结束 · 可能与存储空间不足有关$/);
+  assert.doesNotMatch(workspaceStartupSummary(),/late|user|ENOSPC|example/);
+});
+
+test('a spawn failure can close without exit and settle every waiter',async()=>{
+  const child=new EventEmitter();
+  let exits=0;
+  const lifecycle=watchHostTermination(child,()=>{exits++;});
+  child.emit('close',-1);
+  await lifecycle.stopped;
+  await lifecycle.drain();
+  assert.equal(exits,1);
+  assert.equal(child.listenerCount('exit'),0);
+});
+
+test('an inherited pipe cannot stall a retry indefinitely',async()=>{
+  const child=new EventEmitter();
+  const lifecycle=watchHostTermination(child,()=>{},5);
+  child.emit('exit',1);
+  await lifecycle.stopped;
+  await lifecycle.drain();
+  child.emit('close',1);
 });

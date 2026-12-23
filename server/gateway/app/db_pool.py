@@ -35,17 +35,29 @@ def dedicated():
     return Connection.connect(dsn, **_settings(dsn))
 
 
-def _reset(conn):
-    # Reset committed session settings, prepared statements, temp objects and locks
-    # before making the physical connection available to another employee.
+def _configure(conn, *, reset=False):
+    # In autocommit so the caller can still start a read-only / repeatable-read
+    # transaction as its first statement. Keep existing operator limits intact.
     conn.autocommit = True
     try:
-        conn.execute("DISCARD ALL")
+        if reset:
+            conn.execute("DISCARD ALL")
+        conn.execute("""
+            SELECT CASE WHEN current_setting('statement_timeout')='0'
+                        THEN set_config('statement_timeout','30s',false) END,
+                   CASE WHEN current_setting('lock_timeout')='0'
+                        THEN set_config('lock_timeout','5s',false) END
+        """)
     finally:
         conn.autocommit = False
 
 
-def transaction():
+def _reset(conn):
+    # Clear all previous session state, then restore the short-query defaults.
+    _configure(conn, reset=True)
+
+
+def transaction(*, timeout=None):
     global _pool, _pool_dsn
     dsn = _dsn()
     with _mutex:
@@ -54,7 +66,7 @@ def transaction():
             _pool = ConnectionPool(
                 dsn, kwargs=_settings(dsn), min_size=0, max_size=12, max_waiting=64,
                 timeout=6, max_lifetime=900, max_idle=120, reconnect_timeout=12,
-                name="maimi-gateway", reset=_reset, check=ConnectionPool.check_connection,
+                name="maimi-gateway", configure=_configure, reset=_reset, check=ConnectionPool.check_connection,
                 open=False,
             )
             _pool.open()
@@ -62,7 +74,7 @@ def transaction():
             if previous is not None:
                 previous.close()
         pool = _pool
-    return pool.connection()
+    return pool.connection(timeout=timeout)
 
 
 def shutdown():

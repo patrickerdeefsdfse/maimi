@@ -62,9 +62,9 @@ export async function startNativeCompanyHost({ runtimeRoot, profileRoot, modelBa
   }
   signal?.throwIfAborted();
   progress('modules');
-  const {loadProfileDirectory,loadLayeredEnv}=await load('dsh-app-boot/lib/index.js');
-  signal?.throwIfAborted();
-  const {runProfile}=await load('dsh/lib/profile-boot.js');
+  const [{loadProfileDirectory,loadLayeredEnv},{runProfile}]=await Promise.all([
+    load('dsh-app-boot/lib/index.js'),load('dsh/lib/profile-boot.js'),
+  ]);
   signal?.throwIfAborted();
   progress('profile');
   const installAnchor=path.join(runtimeRoot,'node_modules/@deepseek-ai/dsh/package.json');

@@ -65,9 +65,8 @@ def sample_view(path=SAMPLE, now=None):
 
 
 def database_view():
-    import psycopg
-    from psycopg.rows import dict_row
-    with psycopg.connect(os.environ['DATABASE_URL'], connect_timeout=3, row_factory=dict_row) as connection, connection.cursor() as cursor:
+    from ..db_pool import transaction
+    with transaction(timeout=1) as connection, connection.cursor() as cursor:
         cursor.execute('SET TRANSACTION READ ONLY')
         cursor.execute("SET LOCAL statement_timeout='3s'")
         cursor.execute("SET LOCAL lock_timeout='500ms'")

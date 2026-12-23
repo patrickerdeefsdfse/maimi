@@ -17,9 +17,12 @@ const catalogMessages = {
   denied: ['当前账号没有模型访问权限', '请联系公司管理员确认访问权限，或切换到已获授权的账号。'],
   unavailable: ['暂时无法获取模型列表', '公司登录已完成。请检查网络连接或稍后重新获取模型，无需再次登录。'],
 };
-if (phase === 'workspace-timeout') {
-  element('title').textContent = '工作区启动超时';
-  element('detail').textContent = '本次启动已停止。请关闭暂时不用的程序后重试。若多次超时，请联系公司 IT。';
+if (phase === 'workspace-timeout' || phase === 'workspace-failed') {
+  const timedOut = phase === 'workspace-timeout';
+  element('title').textContent = timedOut ? '工作区启动超时' : '工作区启动失败';
+  element('detail').textContent = timedOut
+    ? '本次启动已停止。请关闭暂时不用的程序后重试。若多次超时，请联系公司 IT。'
+    : '本机服务未能启动。请重试。若再次失败，请通过应用菜单打开自检，并将结果交给公司 IT。';
   retry.textContent = '重新启动工作区';
   retry.hidden = false;
 }
@@ -113,7 +116,9 @@ for (const name of ['retry', 'switch-account', 'update']) {
       return;
     }
     button.disabled = true;
-    try { await entry.action(name); } finally { button.disabled = false; }
+    try { await entry.action(name); }
+    catch { element('detail').textContent = name === 'retry' ? '暂时无法重新启动，请稍后重试。' : '暂时无法检查更新，请稍后重试。'; }
+    finally { button.disabled = false; }
   });
 }
 entry.onChange(() => void refresh());

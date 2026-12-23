@@ -153,7 +153,7 @@ class GatewayReleaseTests(IsolatedAsyncioTestCase):
         args = ("fixture", "example", "test")
         await store.create(*args)
         self.assertGreaterEqual(store.PEER_LIMIT, 600)
-        self.assertEqual(redis.eval.call_args.args[1], 4)
+        self.assertEqual(redis.eval.call_args.args[1], 5)
         for expected in (429, 503):
             with self.assertRaises(iam_oauth.IAMFailure) as caught:
                 await store.create(*args)
