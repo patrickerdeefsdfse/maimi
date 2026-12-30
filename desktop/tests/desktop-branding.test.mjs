@@ -18,15 +18,28 @@ test('company UI occupies the three real branding slots and keeps employee title
  const source=readFileSync(new URL('../shell/maimi/native-desktop-ui/client.js',import.meta.url),'utf8');
  runInNewContext(source,{window,document,MutationObserver});
  const ui=module.factory(()=>({createElement:(name,props,...children)=>({name,props,children})}));
- ui.apply({slots:{inject:(_name,fn)=>fn(),register:({name},render)=>slots.set(name,render)},effect:fn=>fn()});
- assert.deepEqual([...slots.keys()],['sidebar.brand.mark','sidebar.brand.name','conversation.hero.brand.mark']);
+ ui.apply({slots:{inject:(_name,fn)=>fn(),register:({name,inject},render)=>slots.set(name,props=>render({...props,...inject?.()}))},
+  effect:fn=>fn(),inject(_,run){run(this)},theme:{setTheme:id=>{preference=id}}});
+ assert.deepEqual([...slots.keys()],['sidebar.brand.mark','sidebar.brand.name','conversation.hero.brand.mark','conversation.input.dock','conversation.input.overlay','sidebar.footer.action']);
  const mark=slots.get('sidebar.brand.mark')();
  assert.equal(mark.props.src,'/megmeet-wordmark.svg');
  assert.equal(mark.props.width,144);assert.equal(mark.props.height,14);
  assert.equal(slots.get('sidebar.brand.name')(),null);
  const hero=slots.get('conversation.hero.brand.mark')();
- assert.equal(hero.props.src,'/chat-hero.png');
- assert.equal(hero.props.width,84);assert.equal(hero.props.height,84);
+ assert.equal(hero.props['data-megmeet-home'],'');
+ assert.match(hero.children[1].children[0],/^(上午好|下午好|晚上好)，今天想完成什么？$/);
+ let preference='light';
+ const dock=wide=>slots.get('sidebar.footer.action')({wide,useTheme:fn=>fn({preference})});
+ for(const wide of [true,false]){
+  const controls=dock(wide).children.filter(Boolean);
+  assert.equal(controls.length,wide?2:1);
+  assert.ok(controls.every(node=>node.name==='button'));
+  assert.ok(!JSON.stringify(controls).includes('maimi-icon.png'));
+ }
+ for(const next of ['dark','system','light']){
+  dock(true).children.at(-1).props.onClick();
+  assert.equal(preference,next);
+ }
  const css=readFileSync(new URL('../shell/renderer/maimi-light.css',import.meta.url),'utf8');
  assert.ok(css.includes('_previewBadge"] { display:none; }'));
  assert.equal(title.textContent,'My DeepSeek Harness notes — 麦格米特 MEGMEET');
@@ -45,6 +58,7 @@ test('all desktop dictionaries and host HTML use corporate product naming withou
  const page=await (await serveWebDocument(new Request('dsh-app://app/'),dir)).text();
  assert.match(page,/<title>麦格米特 MEGMEET<\/title>/);
  assert.ok(page.includes('/maimi-icon.png') && page.includes('/maimi-light.css'));
+ assert.ok(page.includes('/maimi-shell.css') && page.includes('/maimi-home.css'));
  assert.ok(!page.includes('favicon.svg'));
  assert.match(page,/<body>DeepSeek Harness<\/body>/);
 });

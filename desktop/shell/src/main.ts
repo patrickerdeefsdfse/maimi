@@ -428,14 +428,20 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
 }
 
 async function main(): Promise<void> {
-  if (app.isPackaged && COMPANY_CANDIDATE) {
+  if (app.isPackaged && COMPANY_CANDIDATE) CompanyNativeDesktopHost.preload()
+  const initializeOutcomes = async (): Promise<void> => {
+    if (!app.isPackaged || !COMPANY_CANDIDATE) return
     try {
       const url = pathToFileURL(join(app.getAppPath(), 'maimi', 'desktop-outcomes.mjs')).href
       const store = await import(url) as {initializeDesktopOutcomes(directory: string, version: string): DesktopOutcomes | undefined}
       desktopOutcomes = store.initializeDesktopOutcomes(app.getPath('userData'), app.getVersion())
     } catch { /* Local diagnostics are optional during startup. */ }
   }
-  const desktopSettings = await readDesktopSettings(app.getPath('userData'))
+  const [desktopSettings, manifestText] = await Promise.all([
+    readDesktopSettings(app.getPath('userData')),
+    readFile(join(app.getAppPath(), 'package.json'), 'utf8'),
+    initializeOutcomes(),
+  ])
   void pruneCrashReports(app.getPath('logs'))
   const journalDirectory = process.env.DSH_DESKTOP_UPDATE_JOURNAL_DIR
   const updateJournal = journalDirectory === undefined ? undefined : new DesktopUpdateJournal(journalDirectory, app.getVersion())
@@ -657,6 +663,7 @@ async function main(): Promise<void> {
       updateStopFailure = error
     }
   }
+  let loginDiagnostic = ''
   const backend = new DesktopBackendController((onFailure) => {
     if (COMPANY_CANDIDATE) {
       companyRecoveryProfile = undefined
@@ -850,6 +857,7 @@ async function main(): Promise<void> {
     startup ??= (async () => {
       if (COMPANY_CANDIDATE) {
         companyPreparation = undefined
+        loginDiagnostic = ''
         await navigateMain('dsh-app://shell/company-login.html?state=waiting')
         const loginWindow = mainWindow
         loginWindow?.show()
@@ -872,7 +880,14 @@ async function main(): Promise<void> {
       updateJournal?.action('workspace-failed')
       if (COMPANY_CANDIDATE && error instanceof Error && error.name === 'CompanySignInError') {
         if (!quitting && !shuttingDown) {
-          const phase = ['cancelled','expired','workspace-timeout','workspace-failed'].includes(error.message) ? error.message : 'unavailable'
+          const phase = ['cancelled','expired','workspace-timeout','workspace-failed','login-proxy','login-tls','login-dns','login-timeout','login-storage','login-limit','login-service','login-network'].includes(error.message) ? error.message : 'unavailable'
+          const {status, trace} = error as Error & {status?:number, trace?:string}
+          // Only a fixed category, HTTP status and the gateway's opaque diagnostic ID.
+          loginDiagnostic = [
+            '上次启动 · ' + phase + ' · ' + new Date().toISOString(),
+            typeof status==='number' && Number.isInteger(status) && status>=400 && status<=599 ? 'HTTP ' + status : '',
+            typeof trace==='string' && /^[a-f0-9]{32}$/.test(trace) ? '诊断码 ' + trace : '',
+          ].filter(Boolean).join('　')
           await navigateMain('dsh-app://shell/company-login.html?state=' + phase)
           mainWindow?.show()
         }
@@ -884,7 +899,7 @@ async function main(): Promise<void> {
     return startup
   }
 
-  const manifest: unknown = JSON.parse(await readFile(join(app.getAppPath(), 'package.json'), 'utf8'))
+  const manifest: unknown = JSON.parse(manifestText)
   const packagedChannel = desktopUpdateChannel(manifest)
   const channelSettings = new DesktopUpdateSettings(app.getPath('userData'), packagedChannel)
   const initialChannel = await channelSettings.load()
@@ -992,7 +1007,9 @@ async function main(): Promise<void> {
     if (url.hostname === 'shell') return serveWebDocument(request, join(app.getAppPath(),
       url.pathname === '/design-platform.css' ? 'lib/welcome' : 'renderer'))
     if (url.hostname === 'app') {
-      if (['/maimi-light.css', '/maimi-icon.png', '/megmeet-wordmark.svg', '/chat-hero.png'].includes(url.pathname)) return serveWebDocument(request, join(app.getAppPath(), 'renderer'))
+      if (['/maimi-light.css', '/maimi-icon.png', '/megmeet-wordmark.svg', '/chat-hero.png',
+        '/maimi-shell.css', '/maimi-home.css', '/megmeet-voyage.png', '/maimi-seasons.css',
+        '/maimi-seasons.js'].includes(url.pathname)) return serveWebDocument(request, join(app.getAppPath(), 'renderer'))
       if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname.startsWith('/assets/')
         || ['/favicon.svg', '/manifest.webmanifest'].includes(url.pathname)) {
         return serveWebDocument(request, join(resources.dsh, 'node_modules', '@deepseek-ai', 'dsh-web-frontend', 'dist'), hostUrl, injections)
@@ -1121,6 +1138,7 @@ async function main(): Promise<void> {
       answerCompanyLogin(action === 'authorize')
       return
     }
+    if (action === 'diagnose') return showCompanyEnvironment()
     if (action === 'retry') return reconcileBackend()
     if (action === 'update') return openUpdatePrompt(true)
     throw Error('ENTRY_ACTION_INVALID')
@@ -1434,7 +1452,7 @@ async function main(): Promise<void> {
       const check = await CompanyNativeDesktopHost.selfCheck(companyActiveHost)
       const startup = await import(pathToFileURL(join(app.getAppPath(), 'maimi', 'workspace-startup.mjs')).href)
         .then(module => module.workspaceStartupSummary()).catch(() => '')
-      const detail = [check, startup].filter(Boolean).join('\n')
+      const detail = ['麦米桌面版 ' + app.getVersion(), loginDiagnostic, check, startup].filter(Boolean).join('\n')
       const answer = await show({type:'info', title:'麦米环境自检', message:'环境自检结果',
         detail, buttons:['关闭','复制诊断摘要'], defaultId:0, cancelId:0})
       if(answer.response===1) clipboard.writeText(detail)

@@ -39,7 +39,9 @@ export async function startNativeCompanyHost({ runtimeRoot, profileRoot, modelBa
     {id:'system-prompt',disabled:true},
     {insert:[{id:'maimi-system-prompt',name:new URL('./company-system-prompt.mjs',import.meta.url).href,config:{personaPrefix:''}}]},
     {id:'llm-deepseek',disabled:true},{id:'llm-deepseek-account',disabled:true},
-    {id:'ui-settings-account',disabled:true},
+    // The upstream account notifications require accountUi from settings-account.
+    // Enterprise sign-in replaces that pair. Leave all other notifications intact.
+    {id:'ui-settings-account',disabled:true},{id:'ui-account-notifications',disabled:true},
     {id:'ui-brand-official',disabled:true},
     {insert:[{id:'maimi-desktop-identity',name:new URL('./native-desktop-ui/index.mjs',import.meta.url).href}]},
     {id:'authentication-token',disabled:true},
@@ -49,6 +51,7 @@ export async function startNativeCompanyHost({ runtimeRoot, profileRoot, modelBa
     {insert:[{id:'maimi-company-llm',name:'@deepseek-ai/dsh-llm-pi-ai/provider',config:{
       provider:'maimi-company',displayName:'麦米公司模型',api:'openai-completions',baseURL:modelBase,
       apiKeyEnv:'MAIMI_LOCAL_MODEL_TOKEN',retryPolicy:{mode:'normal',maxRetries:0},models:models.map(nativeModelDescription),
+      maxRequestImageBytes:12*1024*1024,
     }}]},
     {id:'agent-default-model',config:{provider:'maimi-company',model:modelId}},
     ...(managedPlugins?managedPluginProfile({surface:'desktop',runtimeRoot,pluginRoot:managedPluginRoot,workspaceRoot:profileRoot}):[]),
@@ -79,7 +82,7 @@ export async function startNativeCompanyHost({ runtimeRoot, profileRoot, modelBa
     await installEwTools(application.ctx, runtimeRoot, modelBase);
     signal?.throwIfAborted();
     if (primaryRuntime !== undefined) {
-      await application.ctx.plugin(wpsRead,{root:path.join(process.env.DSH_HOME,'dsh-runtimes','maimi-wps-read'),node:path.join(primaryRuntime,'dependencies','node','bin',process.platform==='win32'?'node.exe':'node')});
+      await application.ctx.plugin(wpsRead,{runtimeRoot,primaryRuntime,root:path.join(process.env.DSH_HOME,'dsh-runtimes','maimi-wps-read'),node:path.join(primaryRuntime,'dependencies','node','bin',process.platform==='win32'?'node.exe':'node')}).await();
     }
   } catch (error) { await application.shutdown.shutdown(signal?.aborted ? 0 : 1); throw error; }
   return application;

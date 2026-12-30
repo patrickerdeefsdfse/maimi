@@ -14,6 +14,8 @@ import tarfile
 
 from asar_extract import extract
 from bundled_display_text import index_bundled_display_text
+from document_preview import patch_document_preview
+from update_segment import patch_transfer
 
 
 def load(path):
@@ -135,6 +137,8 @@ def overlay(repo,work,target,previous,mime_archive,cfg):
         if (repo/"runtime/plugins/managed/runtime"/name).exists():
             copy(repo/"runtime/plugins/managed/runtime"/name,app/managed/name)
     retained_modules(old/"dsh/node_modules",app/"dsh/node_modules")
+    preview = patch_document_preview(app / "dsh")
+    patch_transfer(app / "dsh")
     labels = index_bundled_display_text(app / "dsh")
     pin=load(repo/"deps/pins.json")["mime"]["sha512"]
     with mime_archive.open("rb") as stream:
@@ -143,7 +147,7 @@ def overlay(repo,work,target,previous,mime_archive,cfg):
     with tarfile.open(mime_archive) as archive:
         archive.extractall(work/"source-assets/mime",filter="data")
     with (work/"inputs.json").open("w",encoding="utf8") as report:
-        json.dump({"upstream":cfg["officialInstaller"]["sha256"],"baseline":cfg["previousInstaller"]["sha256"],"displayIndex":labels},report)
+        json.dump({"upstream":cfg["officialInstaller"]["sha256"],"baseline":cfg["previousInstaller"]["sha256"],"preview":preview,"displayIndex":labels},report)
     return target,previous
 
 if __name__=="__main__":

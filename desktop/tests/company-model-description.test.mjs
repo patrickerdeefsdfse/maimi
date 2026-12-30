@@ -12,7 +12,8 @@ test('a custom company model keeps its capabilities across the desktop boundary'
   assert.equal(publicModel.baseURL, undefined);
   assert.deepEqual(nativeModelDescription(publicModel), {id:'second', name:'Second', contextWindow:96000,
     maxTokens:8192, input:['text','image'], reasoning:true, compat:{thinkingFormat:'deepseek'}});
-  assert.deepEqual(nativeModelDescription({id:'old'}), {id:'old', name:'old'});
+  assert.deepEqual(companyModelDescription({id:'old'}), {id:'old', name:'old'});
+  assert.deepEqual(nativeModelDescription({id:'old'}), {id:'old', name:'old', input:['text','image']});
 });
 
 test('the desktop sidebar can start a side chat while unsafe previews remain blocked', () => {

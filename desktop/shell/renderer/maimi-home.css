@@ -1,0 +1,150 @@
+/* Only the main, empty conversation gets this layout. The host still owns
+   the workspace picker, composer, input state, drop handling and transcript. */
+[data-megmeet-home], [data-maimi-home-tasks] { display: none; }
+
+[data-conversation-variant="main"][data-content-phase="hero"] {
+  --mm-home-art: #00886f;
+  --mm-home-accent: var(--mm-accent, #007e68);
+  --mm-home-stroke: #dfe5e3;
+  --mm-home-surface: #fff;
+  --mm-home-hover: #eaf7f3;
+  --mm-home-ink: #40474a;
+}
+[data-ds-dark-theme] [data-conversation-variant="main"][data-content-phase="hero"] {
+  --mm-home-art: #35d5af;
+  --mm-home-accent: #35d5af;
+  --mm-home-stroke: #40484a;
+  --mm-home-surface: #23272a;
+  --mm-home-hover: #213631;
+  --mm-home-ink: #d8e2e0;
+}
+
+/* Match the paired default headline and badge. Leave embedded conversations
+   and custom, feature-owned headings alone. */
+[data-conversation-variant="main"][data-content-phase="hero"] [data-conversation-scroll]:has([data-megmeet-home]) {
+  justify-content: safe center;
+}
+[data-conversation-variant="main"][data-content-phase="hero"] [class$="_headline"]:has([data-megmeet-home]) {
+  & > [class$="_titleGroup"]:has([class$="_previewBadge"]) { display: none; }
+  &:has([class$="_previewBadge"]) > [class$="_fishHitbox"] {
+    width: 100%;
+    min-width: 0;
+    pointer-events: none;
+  }
+  &:has([class$="_previewBadge"]) [data-megmeet-home] {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    flex-direction: column;
+    gap: clamp(3px, .6vh, 8px);
+    margin-bottom: clamp(0px, .8vh, 9px);
+    text-align: center;
+  }
+}
+.mm-home-art {
+  position: relative;
+  width: min(96%, 370px, 40vh);
+  aspect-ratio: 640 / 206;
+  color: var(--mm-home-art);
+}
+.mm-home-orbits { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .75; }
+.mm-home-stars { fill: var(--mm-home-art); }
+.mm-home-voyage {
+  position: absolute;
+  left: 30.7%;
+  top: 9%;
+  width: 38.6%;
+  height: 79%;
+  background-color: currentColor;
+  mask: url('/megmeet-voyage.png') center / contain no-repeat;
+  opacity: .87;
+}
+.mm-home-greeting {
+  font-size: clamp(20px, min(3.3vh, 4.7vw), 30px);
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: .04em;
+  text-wrap: balance;
+  padding-inline-start: .45em;
+}
+
+/* Dock entries and composer are flex siblings through the host's
+   display:contents outlets. Reorder just this entry, never the other docks. */
+[data-conversation-variant="main"][data-content-phase="hero"] [data-composer-seat]:has([data-megmeet-home]):has([data-composer-input][contenteditable="true"]) [data-maimi-home-tasks] {
+  display: block;
+  order: 1;
+  container: mm-home / inline-size;
+  min-width: 0;
+  margin: 6px var(--dsh-composer-side-clearance, 16px) 0;
+}
+.mm-home-list {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  margin: 0 auto;
+  max-width: 728px;
+}
+.mm-home-list button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 6px 4px;
+  gap: 6px;
+  border: 1px solid var(--mm-home-stroke);
+  border-radius: 18px;
+  background: var(--mm-home-surface);
+  color: var(--mm-home-ink);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.mm-home-list svg { flex: none; color: var(--mm-home-art); }
+.mm-home-list button:is(:hover, :focus-visible) {
+  border-color: var(--mm-home-accent);
+  background: var(--mm-home-hover);
+}
+.mm-home-list button:focus-visible { outline: 2px solid var(--mm-home-accent); outline-offset: 2px; }
+@container mm-home (width < 645px) {
+  .mm-home-list { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 416px; }
+}
+@container mm-home (width < 302px) {
+  .mm-home-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container mm-home (width < 210px) {
+  .mm-home-list svg { display: none; }
+}
+/* Yield vertical space to drafts and file previews. Keep the input reachable
+   even in a short window with a multi-line draft and an open side panel. */
+[data-composer-seat]:has([data-maimi-home-tasks][data-compact]) .mm-home-art,
+[data-composer-seat]:has([data-composer-input] p:nth-child(4)) .mm-home-art {
+  display: none;
+}
+@media (height < 740px) {
+  .mm-home-art { width: min(94%, 33vh); }
+  [data-conversation-variant="main"][data-content-phase="hero"] [data-composer-seat]:has([data-megmeet-home]) {
+    --dsh-composer-text-max-height: min(32vh, 220px);
+  }
+}
+@media (height < 600px) {
+  .mm-home-art { display: none; }
+  [data-composer-seat]:has([data-maimi-home-tasks]:is([data-compact], [data-writing])) .mm-home-greeting { display: none; }
+}
+@media (forced-colors: active) {
+  .mm-home-art { display: none; }
+  .mm-home-list svg { color: ButtonText; }
+  .mm-home-list button:focus-visible { outline-color: Highlight; }
+}
+/* Keep all six choices in two rows at phone widths. */
+@container mm-home (235px <= width < 340px) {
+  .mm-home-list { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
+  .mm-home-list button { font-size: 12px; gap: 4px; }
+  .mm-home-list svg { display: none; }
+}
+@media (height >= 650px) {
+  [data-conversation-variant="main"][data-content-phase="hero"] [data-conversation-scroll]:has([data-megmeet-home]) {
+    padding-block-end: clamp(30px, 7vh, 75px);
+  }
+}

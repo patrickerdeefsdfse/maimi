@@ -34,3 +34,27 @@ test('employee search forwards only a bounded query through the company connecto
    assert.equal(body.action,'web_search');
  }finally{await bridge.close();}
 });
+
+test('search errors give local instructions without changing cancellation or repeating the query',async t=>{
+  let provider,reply,calls=0;
+  apply({web:{registerSearchProvider:p=>{provider=p;}}},{endpoint:'http://127.0.0.1:9/v1/web-search'});
+  t.mock.method(globalThis,'fetch',async()=>{calls++;return reply();});
+  for(const [send,expected] of [
+    [()=>new Response('fixture-only',{status:401}),/登录/],
+    [()=>new Response('fixture-only',{status:429}),/频繁/],
+    [()=>new Response('fixture-only',{status:503}),/搜索.*稍后/],
+    [()=>Response.json({status:'failed'}),/搜索.*重试/],
+    [()=>new Response('malformed'),/搜索.*重试/],
+    [()=>{throw Error('fixture-only');},/搜索.*重试/],
+  ]) {
+    reply=send;
+    const n=calls;
+    await assert.rejects(provider.search({query:'合成输入'}),e=>expected.test(e.message)&&!e.message.includes('fixture-only'));
+    assert.equal(calls,n+1);
+  }
+  const abort=new AbortController();
+  reply=()=>{abort.abort();throw abort.signal.reason;};
+  await assert.rejects(provider.search({query:'取消搜索'},abort.signal),{name:'AbortError'});
+  reply=()=>Response.json({status:'completed',result:{sources:[],truncated:false}});
+  assert.deepEqual(await provider.search({query:'正常搜索'}),{sources:[],truncated:false});
+});

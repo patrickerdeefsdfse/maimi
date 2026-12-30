@@ -45,6 +45,12 @@
       !insertmacro WizardMeasure $mui.InstFilesPage
       !insertmacro WizardPlace $mui.InstFilesPage.Text 0 9 100 14
       !insertmacro WizardPlace $mui.InstFilesPage.ProgressBar 0 28 100 8
+      !ifdef MAIMI_PAYLOAD_ENTRIES
+        ; Do not show NSIS instruction counts while waiting for the running
+        ; client. The independent bar starts with the archive, never a reset.
+        ShowWindow $mui.InstFilesPage.ProgressBar 0
+        SendMessage $mui.InstFilesPage.Text 0x000C 0 "STR:正在检查安装位置和已运行的客户端…"
+      !endif
       System::Store L
     FunctionEnd
   !endif

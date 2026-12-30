@@ -15,7 +15,7 @@ import {createDistributionSync} from './distributed-sync.mjs';
 import {readAheadWorkspace} from './workspace-read-ahead.mjs';
 import {beginWorkspaceStartup,startupFailure,watchHostTermination} from './workspace-startup.mjs';
 import nativeDigests from './trusted-native-digests.json' with {type:'json'};
-const DESKTOP_VERSION='0.15.37';
+const DESKTOP_VERSION='0.15.47';
 const require=createRequire(import.meta.url);
 const companyAuth=require('./company-auth/auth.cjs');
 const MARKER='maimi-native-desktop-isolated-candidate-state-v1';
@@ -61,7 +61,7 @@ async function openNativeSession({auth,models,defaultModel,runtimeRoot,stateRoot
  const session={owner,generation:1,token:auth.token,expiresAt:auth.expiresAt,models};
  let bridge,child,telemetry,distribution;
  try{
-  bridge=await createCompanyModelBridge({getAuthorization:()=>active?{...session,expiresAt:auth.expiresAt}:null,gatewayOrigin,testOnly});
+  bridge=await createCompanyModelBridge({getAuthorization:()=>active?{...session,expiresAt:auth.expiresAt}:null,gatewayOrigin,testOnly,...(testOnly?{}:{fetchImpl:companyAuth.gatewayFetch})});
   signal?.throwIfAborted();
   const env={};for(const key of ['PATH','Path','SystemRoot','TEMP','TMP','APPDATA','LOCALAPPDATA','USERPROFILE'])if(process.env[key])env[key]=process.env[key];
   // The Windows native loader supports standalone Node 24; keep Electron as the UI process.
@@ -139,21 +139,23 @@ async function openNativeSession({auth,models,defaultModel,runtimeRoot,stateRoot
   const timer=setTimeout(()=>{controls.delete(requestId);reject(Error('NATIVE_CONTROL_TIMEOUT'));},timeout);timer.unref();
   controls.set(requestId,{resolve,reject,timer,type});child.send({type,requestId,...action===undefined?{}:{action}});
  });
- const hasWps=createWpsCheck(async()=>(await control('inspect-wps')).available===true);
+ const hasWps=createWpsCheck(()=>control('inspect-wps'),4_000);
  try{
   signal?.throwIfAborted();
   const page=await ready;
   signal?.throwIfAborted();
   if(stopping)throw Error('NATIVE_HOST_EXITED');
   if(auth.expiresAt<=Date.now())throw Object.assign(Error('expired'),{name:'CompanySignInError'});
-  distribution=createDistributionSync({home,runtimeRoot,gatewayOrigin,testOnly,nativeDigests,getAuthorization:()=>active?auth:null,apply:action=>control('apply-distribution',action)});
+  distribution=createDistributionSync({home,runtimeRoot,gatewayOrigin,testOnly,nativeDigests,
+   ...(testOnly?{}:{fetchImpl:companyAuth.gatewayFetch}),
+   getAuthorization:()=>active?auth:null,apply:action=>control('apply-distribution',action)});
   distribution.start();
   onStatus('ready');
   const outcomes=activeDesktopOutcomes();
   if(!testOnly)telemetry=startDesktopTelemetry({version:outcomes?.version ?? DESKTOP_VERSION,outcomes,getAuthorization:()=>active?auth:null,request:companyAuth.jsonRequest});
   return {...page,home,stop,resolveDragResource:(address,signal)=>dragRequest(child,address,signal),hasCompanySession:()=>active&&auth.expiresAt>Date.now(),refreshDistribution:()=>distribution.refresh(),
    selfCheck:()=>desktopSelfCheck({token:active?auth.token:undefined,workspace:active&&!stopping?workspace:undefined,gateway:gatewayOrigin,
-    hasWps}),
+    ...(testOnly?{}:{request:companyAuth.gatewayFetch}),hasWps}),
    inspectQuit:async()=>{const v=await control('quit-inspection');if(typeof v.activeTasks!=='boolean'||typeof v.scheduledTasks!=='boolean')throw Error('NATIVE_CONTROL_INVALID');return {activeTasks:v.activeTasks,scheduledTasks:v.scheduledTasks};},
    updateTasks:async action=>{if(!['inspect','lock','unlock'].includes(action))throw Error('NATIVE_UPDATE_ACTION_INVALID');const v=await control('update-tasks',action);if(typeof v.active!=='boolean')throw Error('NATIVE_CONTROL_INVALID');return v.active;},cloudEntryRequired:false,companyPublishAllowed:false};
  }
@@ -171,7 +173,12 @@ async function openNativeSession({auth,models,defaultModel,runtimeRoot,stateRoot
  finally{child.stderr.off('data',startup.stderr);child.stderr.resume();}
 }
 
-function entryError(reason){return Object.assign(Error(reason),{name:'CompanySignInError'});}
+function entryError(reason, failure){
+ const error=Object.assign(Error(reason),{name:'CompanySignInError'});
+ if(Number.isInteger(failure?.status)&&failure.status>=400&&failure.status<=599)error.status=failure.status;
+ if(typeof failure?.trace==='string'&&/^[a-f0-9]{32}$/.test(failure.trace))error.trace=failure.trace;
+ return error;
+}
 
 // Keep the verified identity inside the main process while waiting for a user
 // decision. No host, workspace or model access is created from a failed list.
@@ -216,7 +223,10 @@ export async function signInAndStartCompanyNativeSession(options){
  const {openBrowser,signal}=options;
  if(typeof openBrowser!=='function')throw Error('SYSTEM_BROWSER_CALLBACK_REQUIRED');
  signal?.throwIfAborted();stateDirectory(options.stateRoot);
- const deviceLogin=createCompanyDeviceLogin({directory:ownedDirectory(options.stateRoot,'device-auth'),safeStorage:options.safeStorage,api:companyAuth});
+ // Scope capability discovery to this sign-in; never cache an account or
+ // carry an anonymous answer into a restarted desktop host.
+ const loginApi={...companyAuth};
+ const deviceLogin=createCompanyDeviceLogin({directory:ownedDirectory(options.stateRoot,'device-auth'),safeStorage:options.safeStorage,api:loginApi});
  let session;
  const expiry=companyAuth.createSessionExpiry({onExpire:()=>{options.onFailure?.(Error('COMPANY_SESSION_EXPIRED'));},renew:companyAuth.renewSession});
  const readAhead=new AbortController();
@@ -225,11 +235,13 @@ export async function signInAndStartCompanyNativeSession(options){
  try{
   let discovery;
   try {
+    const remembered=await companyAuth.prepareGateway(signal);
+    if(typeof remembered==='boolean')loginApi.capabilities=async()=>remembered;
     discovery=await discoverModels(deviceLogin,options);
   } catch (error) {
     if(error?.name==='CompanySignInError')throw error;
     throw entryError(error?.message==='COMPANY_LOGIN_CANCELLED'||signal?.aborted?'cancelled':
-     error?.message==='COMPANY_LOGIN_EXPIRED'?'expired':'unavailable');
+     error?.message==='COMPANY_LOGIN_EXPIRED'?'expired':companyAuth.loginProblem(error),error);
   }
   const {auth}=discovery;
   if(!(auth.expiresAt>Date.now()))throw entryError('expired');

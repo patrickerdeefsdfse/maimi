@@ -1,6 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createCompanyModelBridge} from '../shell/maimi/company-model-bridge.mjs';
+import {join,resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+
+const root=process.env.MAIMI_TEST_INSTALLED_APP??resolve(import.meta.dirname,'../shell');
+const {createCompanyModelBridge}=await import(pathToFileURL(join(root,'maimi/company-model-bridge.mjs')));
+const {createCompletionGuard}=await import(pathToFileURL(join(root,'maimi/company-model-response.mjs')));
 
 const frame = (delta, finish_reason = null) =>
   'data: ' + JSON.stringify({choices:[{index:0,delta,finish_reason}]}) + '\r\n\r\n';
@@ -152,6 +157,89 @@ test('reasoning is streamed before a final answer is available', {timeout:5000},
   assert.equal((await reader.read()).done,true);
 });
 
+test('confirmed stream opens before its first event, without an extra frame', {timeout:5000}, async t=>{
+  const ask=await fixture(t);
+  let upstream;
+  const result=await ask(new Response(new ReadableStream({start(controller){upstream=controller;}})));
+  assert.equal(result.status,200);
+  assert.equal(result.headers.get('content-type'),'text/event-stream');
+  const wire=frame({content:'测试'})+stop;
+  upstream.enqueue(Buffer.from(wire));
+  upstream.close();
+  assert.equal(await result.text(),wire);
+});
+
+test('opening the stream preserves authorization checks before and after the headers', {timeout:5000}, async t=>{
+  const owner={owner:'synthetic',token:'local-only',generation:1,expiresAt:Date.now()+60_000,models:[{id:'test'}]};
+  let upstream, calls=0;
+  const bridge=await createCompanyModelBridge({
+    gatewayOrigin:'http://127.0.0.1:9',testOnly:true,getAuthorization:()=>owner,
+    fetchImpl:async()=>{
+      if (++calls===1) {
+        owner.generation++;
+        return new Response(frame({content:'unavailable'})+stop);
+      }
+      return new Response(new ReadableStream({start(controller){upstream=controller;}}));
+    }
+  });
+  t.after(()=>bridge.close());
+  const post=()=>fetch(bridge.origin+'/v1/chat/completions',{
+    method:'POST',headers:{authorization:'Bearer '+bridge.capability},
+    body:JSON.stringify({model:'test',stream:true,messages:[]})
+  });
+  const denied=await post();
+  assert.equal(denied.status,401);
+  assert.equal((await denied.json()).error.code,'COMPANY_SESSION_CHANGED');
+  const started=await post();
+  assert.equal(started.status,200);
+  owner.generation++;
+  upstream.enqueue(Buffer.from(frame({content:'unavailable'})+stop));
+  upstream.close();
+  await assert.rejects(started.body.getReader().read());
+  assert.equal(calls,2);
+});
+
+test('a pending or failed upstream cleanup cannot mask or delay a rate limit', {timeout:5000}, async t=>{
+  const ask=await fixture(t);
+  const blocked=Promise.withResolvers();
+  try {
+    for (const cleanup of [()=>blocked.promise,async()=>{throw Error('cleanup failed');}]) {
+      let cancelled=false;
+      const response=await ask(new Response(new ReadableStream({cancel(){
+        cancelled=true;
+        return cleanup();
+      }}),{status:429,headers:{'retry-after':'3'}}));
+      assert.ok(cancelled);
+      assert.equal(response.status,429);
+      assert.equal(response.headers.get('retry-after'),'3');
+      assert.equal((await response.json()).error.code,'RATE_LIMIT');
+    }
+  } finally {blocked.resolve();}
+});
+
+test('fragmented SSE preserves split separators, per-stream state and inspection limits',()=>{
+  const left=createCompletionGuard(true), right=createCompletionGuard(true);
+  const leftText='示例🌱'.repeat(1024);
+  const wire=Buffer.from('data: {"choices":'+'\r\n'+'data: [{"delta":{"content":"'+leftText+'"}}]}\r\n\r\n');
+  const output=[];
+  for (let i=0;i<wire.length-4;i+=23) {
+    const piece=wire.subarray(i,Math.min(wire.length-4,i+23));
+    assert.equal(left(piece),'');
+  }
+  assert.equal(right(Buffer.from(frame({reasoning_content:'过程'}))),frame({reasoning_content:'过程'}));
+  for (const b of wire.subarray(-4)) output.push(left(Uint8Array.of(b)));
+  assert.equal(output.join(''),wire.toString());
+  assert.equal(right(Buffer.from(stop)),null);
+  assert.equal(left(Buffer.from(stop)),stop);
+  assert.equal(left(),'');
+  const large=createCompletionGuard(true);
+  const part=Buffer.alloc(1024,97);
+  for (let i=0;i<1024;i++) assert.equal(large(part),'');
+  assert.equal(large(Buffer.from('x')),'a'.repeat(1024*1024)+'x');
+  assert.equal(large(Buffer.from(stop)),stop);
+  assert.equal(large(),'');
+});
+
 test('JSON completions require visible content or a supported alternative', async t => {
   const ask = await fixture(t);
   for (const message of [
@@ -194,4 +282,70 @@ test('payload and rate failures include local advice without forwarding upstream
   const response = await ask(new Response('',{status:429,headers:{'retry-after':date}}));
   const delay = Number(response.headers.get('retry-after'));
   assert.ok(delay > 0 && delay <= 60);
+});
+
+test('transport failure after the first answer uses one interruption event and never retries',async t=>{
+  const ask=await fixture(t);
+  const first=frame({content:'第一段'});
+  let upstream;
+  const result=await ask(new Response(new ReadableStream({start(c){upstream=c;}})));
+  const reader=result.body.getReader();
+  upstream.enqueue(Buffer.from(first+'data: {"choices":'));
+  assert.equal(Buffer.from((await reader.read()).value).toString(),first);
+  upstream.error(Error('fixture-only debug detail'));
+  let text='';
+  for(;;){
+    const row=await reader.read();
+    if(row.done)break;
+    text+=Buffer.from(row.value).toString();
+  }
+  assert.match(text,/回复中断/);
+  assert.match(text,/核对.*重试/);
+  assert.doesNotMatch(text,/fixture-only|choices|DONE/);
+  assert.equal(text.match(/"RESPONSE_INTERRUPTED"/g)?.length,1);
+  assert.equal(await (await ask(new Response(first+stop))).text(),first+stop);
+});
+
+test('early EOF, partial event and gateway termination yield actionable errors without replay',async t=>{
+  const ask=await fixture(t);
+  const start=frame({content:'第一段'});
+  const failure='data: {"error":{"message":"personal_model_stream_ended"}}\n\n';
+  for(const wire of [start,start+'data: [DONE]\n\n',start+failure,start+'data: {"choi'+failure,
+    'data: {"choices":[{"delta":{"content":"片段',frame({tool_calls:[{id:'a',index:0,function:{name:'update',arguments:'{'}}]})]){
+    const raw=await (await ask(splitBytes(wire))).text();
+    assert.equal(raw.match(/"RESPONSE_INTERRUPTED"/g)?.length,1);
+    assert.match(raw,/回复中断/);
+    assert.doesNotMatch(raw,/personal_model_stream_ended|片段|\[DONE\]/);
+  }
+  for(const wire of [start+frame({},'stop'),start+stop,start+frame({},'stop')+'data: {"choices":[]}\n\n']){
+    assert.equal(await (await ask(splitBytes(wire))).text(),wire);
+  }
+});
+
+test('model and image guidance follows a fixed code list, including on a streaming request',async t=>{
+  const ask=await fixture(t);
+  for(const [status,detail,expected] of [
+    [400,'personal_model_not_allowed',/模型.*权限|模型.*不可用/],
+    [422,'personal_model_image_rejected',/拒绝.*图片/],
+    [422,'personal_model_image_not_supported',/不支持.*图片/],
+    [422,'personal_model_vision_unverified',/暂时无法确认.*图片/],
+    [422,'fixture-only debug detail',/附件/],
+    [422,'personal_model_not_allowed',/附件/],
+    [400,'personal_model_image_rejected',/输入/],
+  ]){
+    const result=await ask(Response.json({detail,extra:'fixture-only diagnosis'},{status}));
+    assert.equal(result.status,status);
+    const body=await result.json();
+    assert.match(body.error.message,expected);
+    assert.doesNotMatch(body.error.message,/fixture-only|personal_model/);
+  }
+});
+
+test('missing or stalled error details do not block the conversation', {timeout:2500}, async t=>{
+  const ask=await fixture(t);
+  for(const body of [new ReadableStream({start(c){c.enqueue(Buffer.alloc(2049,97))}}),new ReadableStream({})]){
+    const response=await ask(new Response(body,{status:422,headers:{'content-type':'application/json'}}));
+    assert.equal(response.status,422);
+    assert.match((await response.json()).error.message,/附件/);
+  }
 });

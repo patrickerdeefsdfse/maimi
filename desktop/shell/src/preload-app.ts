@@ -124,7 +124,7 @@ if (location.protocol === `${SCHEME}:` && location.hostname === 'app') {
 
 if (process.isMainFrame && location.protocol==='dsh-app:' && location.host==='shell' && location.pathname==='/company-login.html') {
   contextBridge.exposeInMainWorld('maimiEntry',{
-    action:(action:'retry'|'update'|'authorize'|'cancel'|'state'|'retry-models'|'switch-account',displayedCode?:string|number)=>ipcRenderer.invoke('maimi:entry-action',action,displayedCode),
+    action:(action:'retry'|'diagnose'|'update'|'authorize'|'cancel'|'state'|'retry-models'|'switch-account',displayedCode?:string|number)=>ipcRenderer.invoke('maimi:entry-action',action,displayedCode),
     onChange:(refresh:()=>void)=>{ipcRenderer.on('maimi:entry-changed',()=>refresh())},
   })
 }

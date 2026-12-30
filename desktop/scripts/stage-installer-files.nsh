@@ -38,12 +38,130 @@
   WriteRegStr HKCU "${INSTALL_REGISTRY_KEY}" MaimiPendingRoot "$maimiRoot"
   WriteRegStr HKCU "${INSTALL_REGISTRY_KEY}" MaimiPendingLocation "$INSTDIR"
   IfErrors MaimiStageDiscard
+  ; Report only bytes actually written by the pinned extractor. No estimate
+  ; may move the install forward. CRC checks and a zero exit status are mandatory.
+  Var /GLOBAL maimiLiveText
+  Var /GLOBAL maimiLiveBar
+  Var /GLOBAL maimiLiveCount
+  Var /GLOBAL maimiLivePhase
+  Var /GLOBAL maimiLiveRetiring
+  StrCpy $maimiLiveRetiring 0
+  StrCpy $maimiLiveText 0
+  StrCpy $maimiLiveBar 0
+  !ifdef MAIMI_PAYLOAD_KIB
+    IfSilent MaimiSilentExtract
+    StrCpy $maimiLiveText $mui.InstFilesPage.Text
+    SetDetailsPrint listonly
+    StrCmp $maimiLiveText 0 MaimiSilentExtract
+    ; NSIS 3 runs as x86, even though the application and 7za are x64.
+    ; No inherited handles, shell, prompt, or elevation. Keep 7-Zip's
+    ; original command and extract to the original same-volume stage.
+    System::Store S
+    System::Alloc 68
+    Pop $0
+    System::Alloc 16
+    Pop $1
+    StrCmp $0 0 MaimiNoMonitor
+    StrCmp $1 0 MaimiNoMonitor
+    System::Call '*$0(i 68,i 0,i 0,i 0,i 0,i 0,i 0,i 0,i 0,i 0,i 0,i 0,i 0,i 0,i 0,i 0,i 0)'
+    StrCpy $2 '"$PLUGINSDIR\maimi-7za.exe" x "${FILE}" "-o$maimiStage" -y -bd -bso0 -bsp0 -bse1'
+    System::Call 'kernel32::CreateProcessW(w "$PLUGINSDIR\maimi-7za.exe", w r2, p 0, p 0, i 0, i 0x08000000, p 0, w "$PLUGINSDIR", p r0, p r1) i.r3'
+    StrCmp $3 1 0 MaimiNoMonitor
+    System::Call '*$1(p.r2, p.r3)'
+    System::Call 'kernel32::CloseHandle(p r3)'
+    System::Call 'kernel32::GetTickCount() i.r3'
+    ; The stock NSIS bar counts script instructions and goes backwards
+    ; inside loops. Put an independent native control in its exact bounds.
+    System::Call 'user32::GetWindowRect(p $mui.InstFilesPage.ProgressBar, p r0) i.r4'
+    StrCmp $4 1 0 MaimiLiveClock
+    System::Call 'user32::MapWindowPoints(p 0,p $mui.InstFilesPage,p r0,i 2)'
+    System::Call '*$0(i.r4,i.r5,i.r6,i.r7)'
+    IntOp $6 $6 - $4
+    IntOp $7 $7 - $5
+    System::Call 'user32::CreateWindowExW(i 0,w "msctls_progress32",p 0,i 0x50000001,i r4,i r5,i r6,i r7,p $mui.InstFilesPage,p 11889,p 0,p 0) p.r8'
+    StrCmp $8 0 MaimiLiveClock
+    StrCpy $maimiLiveBar $8
+    ShowWindow $mui.InstFilesPage.ProgressBar 0
+    !ifdef MAIMI_PAYLOAD_ENTRIES
+      ; The bar is per phase, not an estimate of time remaining. Keep room
+      ; for the swap, previous installation and registration/shortcuts.
+      SendMessage $maimiLiveBar 0x406 0 10000
+    !else
+      SendMessage $maimiLiveBar 0x406 0 ${MAIMI_PAYLOAD_KIB}
+    !endif
+    MaimiLiveClock:
+    StrCpy $7 0
+    SendMessage $maimiLiveText 0x000C 0 "STR:正在展开并校验组件…"
+    MaimiMonitorWait:
+      System::Call 'kernel32::WaitForSingleObject(p r2, i 400) i.r4'
+      StrCmp $4 0 MaimiMonitorDone
+      StrCmp $4 258 0 MaimiMonitorLost
+      System::Call 'kernel32::GetTickCount() i.r4'
+      IntOp $4 $4 - $3
+      IntOp $4 $4 / 1000
+      System::Call 'kernel32::GetProcessIoCounters(p r2, p r0) i.r5'
+      StrCmp $5 1 0 MaimiMonitorText
+      System::Call '*$0(l,l,l,l,l.r5,l)'
+      System::Int64Op $5 / 1024
+      Pop $6
+      IntOp $7 $6 / 1024
+      !ifdef MAIMI_PAYLOAD_ENTRIES
+        ; Process I/O may also include extractor bookkeeping.
+        System::Call 'kernel32::MulDiv(i r6, i 7000, i ${MAIMI_PAYLOAD_KIB}) i.r6'
+        IntCmp $6 7000 +2 +2 0
+          StrCpy $6 7000
+      !endif
+      StrCmp $maimiLiveBar 0 +2
+        SendMessage $maimiLiveBar 0x402 $6 0
+    MaimiMonitorText:
+      SendMessage $maimiLiveText 0x000C 0 "STR:正在展开并校验组件  ·  已写入 $7 MiB  ·  $4 秒"
+      Goto MaimiMonitorWait
+    MaimiMonitorDone:
+      System::Call 'kernel32::GetExitCodeProcess(p r2, *i.r4) i.r5'
+      System::Call 'kernel32::CloseHandle(p r2)'
+      StrCmp $5 1 +2
+        StrCpy $4 "error"
+      StrCpy $maimiLivePhase $4
+      System::Free $0
+      System::Free $1
+      System::Store L
+      StrCpy $R2 $maimiLivePhase
+      StrCpy $R4 ""
+      Goto MaimiCheckExtraction
+    MaimiMonitorLost:
+      ; Unknown completion must not trigger a second process or remove a
+      ; directory still being written. Keep the existing recovery journal.
+      System::Call 'kernel32::CloseHandle(p r2)'
+      System::Free $0
+      System::Free $1
+      System::Store L
+      StrCpy $maimiIssue "暂时无法确认组件写入结果。请稍后重新安装，原安装目录已保留。"
+      Call MaimiNotifyFailure
+    MaimiNoMonitor:
+      System::Free $0
+      System::Free $1
+      System::Store L
+    MaimiSilentExtract:
+  !endif
   nsExec::ExecToStack '"$PLUGINSDIR\maimi-7za.exe" x "${FILE}" "-o$maimiStage" -y -bd -bso0 -bsp0 -bse1'
   Pop $R2
   Pop $R4
+  !ifdef MAIMI_PAYLOAD_KIB
+    MaimiCheckExtraction:
+  !endif
   StrCpy $R4 $R4 220
   StrCpy $maimiIssue "安装包未能展开。请检查目标盘空间，或重新下载（解压程序返回 $R2）。$\r$\n$R4"
   StrCmp $R2 "0" 0 MaimiStageDiscard
+  !ifdef MAIMI_PAYLOAD_KIB
+    StrCmp $maimiLiveBar 0 +2
+    !ifdef MAIMI_PAYLOAD_ENTRIES
+      SendMessage $maimiLiveBar 0x402 7000 0
+    !else
+      SendMessage $maimiLiveBar 0x402 ${MAIMI_PAYLOAD_KIB} 0
+    !endif
+  !endif
+  StrCmp $maimiLiveText 0 +2
+    SendMessage $maimiLiveText 0x000C 0 "STR:正在检查主程序和办公组件…"
   StrCpy $maimiIssue "安装组件未能完整写入，原版本已保留。请确认所选磁盘有足够的空间。"
   ClearErrors
   SetOutPath "$maimiStage\resources\licenses\7zip"

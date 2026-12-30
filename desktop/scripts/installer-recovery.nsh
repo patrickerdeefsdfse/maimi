@@ -1,5 +1,7 @@
 !macro MaimiInstallHelpers
   Function MaimiNotifyFailure
+    ; Release the temporary working directory before NSIS removes its plugins.
+    SetOutPath "$TEMP"
     ; Preserve unattended /S for IT. Interactive updates also use /S, but
     ; their parent application has already exited, even on older releases.
     ${If} ${Silent}
@@ -68,6 +70,8 @@
     Push $INSTDIR
     StrCpy $maimiBackup "$1\new"
     StrCpy $INSTDIR $maimiStage
+    StrCpy $maimiLivePhase "正在核对上次未完成的安装"
+    StrCpy $maimiLiveCount 0
     Push ""
     Call MaimiRetireTree
     Pop $INSTDIR
@@ -101,6 +105,24 @@
       StrCmp $2 "" close
       StrCmp $2 "." advance
       StrCmp $2 ".." advance
+      StrCmp $maimiLiveText 0 MaimiRetireNoUpdate
+      IntOp $maimiLiveCount $maimiLiveCount + 1
+      IntOp $3 $maimiLiveCount & 127
+      StrCmp $3 0 0 MaimiRetireNoUpdate
+        SendMessage $maimiLiveText 0x000C 0 "STR:$maimiLivePhase  ·  已检查 $maimiLiveCount 项"
+        !ifdef MAIMI_PAYLOAD_ENTRIES
+          ; Do not count a previous interrupted stage twice. The old tree
+          ; can contain more files than the new one, so cap this phase.
+          StrCmp $maimiLiveBar 0 MaimiRetireNoUpdate
+          StrCmp $maimiLiveRetiring 1 0 MaimiRetireNoUpdate
+          StrCpy $3 $maimiLiveCount
+          IntCmp $3 ${MAIMI_PAYLOAD_ENTRIES} +2 +2 0
+            StrCpy $3 ${MAIMI_PAYLOAD_ENTRIES}
+          System::Call 'kernel32::MulDiv(i r3, i 2300, i ${MAIMI_PAYLOAD_ENTRIES}) i.r3'
+          IntOp $3 $3 + 7500
+          SendMessage $maimiLiveBar 0x402 $3 0
+        !endif
+      MaimiRetireNoUpdate:
       System::Call 'kernel32::GetFileAttributesW(w "$5\$2") i .r3'
       System::Call 'kernel32::GetFileAttributesW(w "\\?\$INSTDIR$0\$2") i .r4'
       IntOp $3 $3 & 0x410

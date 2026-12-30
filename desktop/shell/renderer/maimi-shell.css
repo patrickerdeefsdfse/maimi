@@ -1,0 +1,184 @@
+/* Preserve the original green wordmark in both palettes. Use DSH's theme and
+   size settings so native dialogs, menus and workspace tools stay in sync. */
+@media (forced-colors:none){
+ html body:not([data-ds-dark-theme]){
+  --dsw-alias-bg-base:#fff;--dsh-boot-bg:#fff;
+  --dsw-alias-bg-layer-1:#fff;--dsw-alias-bg-layer-2:#f7f8f9;
+  --dsw-alias-bg-layer-3:#f3f5f6;--dsw-alias-bg-layer-4:#ebedef;
+  --dsw-alias-bg-module-platform:#f4f6f7;
+  --dsw-specific-sidebar-fill:#f6f7f8;
+  --dsw-specific-sidebar-nav-item-active:#e2efeb;
+  --dsw-specific-input-major:#fff;--dsw-specific-bubble:#e6f4ee;
+  --dsw-menu-surface-fill:rgb(255 255 255 / 98%);
+  --dsw-specific-menu:var(--dsw-menu-surface-fill);
+  --dsw-alias-hovercard-bg:#fff;--dsw-alias-button-elevated-fill:#fff;
+  --dsw-alias-markdown-code-block:#f7f8fa;
+  --dsw-alias-markdown-code-block-banner:#eff1f3;
+  --dsw-alias-button-tool-bar-fill:#f4f5f6;--welcome-tint:#fff;
+  --mm-ink:#262e30;--mm-muted:#566065;--mm-accent:#007e68;
+  --mm-on-accent:#fff;--mm-accent-hover:#006655;--mm-accent-active:#005548;
+  --mm-hover:#e4e9ea;--mm-line:#dfe4e6;
+ }
+ html body[data-ds-dark-theme]{
+  --dsw-alias-bg-base:#1a1d20;--dsh-boot-bg:#1a1d20;
+  --dsw-alias-bg-layer-1:#222629;--dsw-alias-bg-layer-2:#25292d;
+  --dsw-alias-bg-layer-3:#2e3236;--dsw-alias-bg-layer-4:#363a3f;
+  --dsw-alias-bg-module-platform:#1d2124;
+  --dsw-specific-sidebar-fill:#141719;--dsw-specific-sidebar-nav-item-active:#213e37;
+  --dsw-specific-input-major:#23272b;--dsw-specific-bubble:#223c36;
+  --dsw-menu-surface-fill:#24282b;--dsw-specific-menu:var(--dsw-menu-surface-fill);
+  --dsw-alias-hovercard-bg:#24282b;--dsw-alias-button-elevated-fill:#2a2e31;
+  --dsw-alias-markdown-code-block:#23262a;--dsw-alias-markdown-code-block-banner:#2c3034;
+  --dsw-alias-button-tool-bar-fill:#292e31;--welcome-tint:#1a1d20;
+  --mm-ink:#f1f4f5;--mm-muted:#bcc5c8;--mm-accent:#49daba;
+  --mm-on-accent:#102723;--mm-accent-hover:#65e6cb;--mm-accent-active:#37c6a6;
+  --mm-hover:#2a3033;--mm-line:#33393e;
+ }
+ html body [data-composer-card] button[class*="_primary"][aria-busy]:not(:has(rect)){
+  background-color:var(--mm-accent)!important;color:var(--mm-on-accent)!important;
+ }
+ html body [data-composer-card] button[class*="_primary"][aria-busy]:not(:has(rect)):hover:enabled{
+  background-color:var(--mm-accent-hover)!important;
+ }
+ html body [data-composer-card] button[class*="_primary"][aria-busy]:not(:has(rect)):active:enabled{
+  background-color:var(--mm-accent-active)!important;
+ }
+ html body [data-composer-card] button[class*="_primary"][aria-busy]:not(:has(rect)):disabled{opacity:.46}
+ html body [data-composer-card] [data-composer-placeholder]{
+  color:var(--mm-muted);opacity:1;
+ }
+ html body [data-composer-card] button[class*="_trigger"][aria-label^="文件权限"]{
+  color:var(--mm-muted);
+ }
+}
+[class$="_footArea"]:has([data-maimi-appearance="wide"]){
+ display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px;
+}
+[class$="_footArea"]:has([data-maimi-appearance="wide"]) > [class$="_settingsArea"]{
+ grid-column:1;grid-row:1;
+}
+[class$="_footArea"]:has([data-maimi-appearance="wide"]) > [class$="_footerActions"]{
+ grid-column:2;grid-row:1;width:auto;
+}
+[data-maimi-appearance]{display:flex;align-items:center;gap:3px;-webkit-app-region:no-drag}
+[data-maimi-tool]{
+ display:grid;place-items:center;flex:none;border:0;background:transparent;
+ width:30px;height:30px;padding:0;border-radius:9px;cursor:pointer;
+ color:var(--mm-muted,ButtonText);
+}
+[data-maimi-tool]:hover{color:var(--mm-accent,ButtonText);background:var(--mm-hover,ButtonFace)}
+[data-maimi-tool]:focus-visible,.mm-seasons button:focus-visible{outline:2px solid var(--mm-accent,Highlight);outline-offset:1px}
+[data-composer-overlay] .mm-festival{display:none}
+/* Keep the existing session search entry, shortcut and keyboard handling. */
+html:lang(zh) [class$="_searchSlot"]:has(button[class$="_searchButton"][aria-expanded="false"]){
+ max-width:66px;
+}
+html:lang(zh) [class$="_searchSlot"] button[class$="_searchButton"][aria-expanded="false"]{
+ width:100%;gap:5px;color:var(--mm-muted,ButtonText);border:1px solid var(--mm-line,ButtonText);border-radius:8px;
+}
+html:lang(zh) [class$="_searchSlot"] button[class$="_searchButton"][aria-expanded="false"]::after{
+ content:"搜索";font-size:12px;white-space:nowrap;
+}
+[data-conversation-variant="main"][data-content-phase="hero"]:has([data-maimi-home-tasks]:not([data-writing],[data-compact])) [data-composer-overlay] .mm-festival{display:block}
+@media (forced-colors:active),(max-height:550px){
+ [data-composer-overlay] .mm-festival{display:none!important}
+}
+
+/* Feedback is tied to one main composer. The native upload rail continues
+   to own keyboard navigation, removal, retry and the submit gate. */
+[data-maimi-status]{display:none}
+[data-conversation-variant="main"] [data-maimi-status]:not(:empty){
+ display:flex;align-items:center;gap:7px;box-sizing:border-box;
+ margin-inline:var(--dsh-composer-side-clearance,16px);padding:3px 8px;
+ min-width:0;font-size:12px;line-height:1.5;color:var(--mm-muted,CanvasText);
+ overflow-wrap:anywhere;
+}
+[data-maimi-status]:not(:empty)::before{
+ content:"";flex:none;inline-size:7px;block-size:7px;
+ border-radius:50%;background:var(--mm-accent,Highlight);
+}
+[data-maimi-status="error"]:not(:empty){
+ color:var(--mm-error,CanvasText);background:var(--mm-error-bg,Canvas);border-radius:8px;
+}
+[data-maimi-status="error"]::before{background:currentColor}
+[data-composer-card] [class$="_rail"][role="group"]{
+ container-type:inline-size;
+ & [class*="_card"][title]{width:min(270px,100cqw)}
+ & [class$="_name"]{padding-right:22px}
+ & button[class*="_remove"]{opacity:1;width:22px;height:22px}
+ & [class$="_progressTrack"]{height:3px}
+ & [class$="_progressBar"]{background:var(--mm-accent,Highlight)}
+ & [class$="_meta"]{color:var(--mm-muted,CanvasText)}
+ & [class*="_metaFailed"]{color:var(--mm-error,CanvasText)}
+ & button:focus-visible{outline:2px solid var(--mm-accent,Highlight);outline-offset:-2px}
+}
+@media (prefers-reduced-motion:reduce){
+ [data-composer-card] [class$="_rail"] :is([class$="_spinner"],[class$="_progressBar"]){animation:none}
+}
+@container (width < 430px){
+ [data-composer-card] :is([class$="_tools"],[class$="_modes"],[class$="_trailing"],[class$="_standardControls"]){
+  gap:5px;max-width:100%;
+ }
+}
+@media (forced-colors:none){
+ body{--mm-error:#aa2928;--mm-error-bg:#fff0ed}
+ body[data-ds-dark-theme]{--mm-error:#ffa59c;--mm-error-bg:#422727}
+}
+
+/* RC.5 virtualizes fixed-height rows. Keep the row geometry, keyboard
+   navigation and original data. Reserve space for the result even when
+   a detail pane or a side panel leaves only a fraction of the window. */
+[data-trajectory-scroll] tr[data-trajectory-row-key]{
+ & [class$="_resultPreview"]{
+  grid-template-columns:minmax(0,clamp(90px,36%,420px)) minmax(0,1fr);
+  gap:6px;
+ }
+ & [class$="_toolCallNameTypeface"]{font-weight:600}
+ & [class$="_toolCallPayload"], & [class$="_inlineResult"]{color:var(--mm-muted,CanvasText)}
+ & [class$="_contentText"], & [class$="_resultPreview"]{line-height:18px}
+ &[data-kind="context"]:not([data-error]) [class$="_contentText"]{color:var(--mm-muted,CanvasText)}
+ &[data-kind="message"] [class$="_contentText"]{font-size:13px}
+ &[data-kind="message"] [data-role-kind]{background:var(--mm-hover,ButtonFace);color:var(--mm-ink,ButtonText)}
+ &[data-error="true"] [data-role-kind]{background:var(--mm-error-bg,Canvas);color:var(--mm-error,CanvasText)}
+ &[data-error="true"] [class*="_inlineResult"],
+ &[data-error="true"] [class$="_contentText"]{color:var(--mm-error,CanvasText)}
+ &[data-error="true"] :is([class$="_resultPreview"] > [class*="_inlineResult"],[class$="_contentText"])::before,
+ &[data-running="true"]:not([data-error]) [class$="_contentText"]::before{
+  content:"失败";display:inline-block;flex:none;padding:0 5px;margin-right:6px;
+  border-radius:4px;background:var(--mm-error-bg,Canvas);color:var(--mm-error,CanvasText);
+  font:600 11px/18px system-ui,sans-serif;vertical-align:middle;
+ }
+ &[data-running="true"]:not([data-error]) [class$="_contentText"]::before{
+  content:"进行中";background:var(--mm-hover,ButtonFace);color:var(--mm-accent,ButtonText);
+ }
+ &[data-error="true"] [class$="_arrow"]{display:none}
+ &:focus-visible{outline:2px solid var(--mm-accent,Highlight);outline-offset:-2px}
+}
+@container (290px <= width <= 620px){
+ :lang(zh)[data-trajectory-scroll] [class$="_eventColumn"]{width:76px;transition:none}
+ :lang(zh)[data-trajectory-scroll] [class$="_kindSlot"]{width:43px;min-width:43px;transition:none}
+ :lang(zh)[data-trajectory-scroll] [data-role-kind]{width:100%;justify-content:center}
+ :lang(zh)[data-trajectory-scroll] [class$="_kindTagLabel"]{max-width:100%;opacity:1}
+ :lang(zh)[data-trajectory-scroll] [class$="_kindTagIcon"]{width:0;opacity:0}
+}
+@container (width < 440px){
+ [data-trajectory-scroll] tr[data-trajectory-row-key] [class$="_resultPreview"]{
+  grid-template-columns:minmax(0,max(77px,31%)) minmax(0,1fr);gap:4px;
+ }
+}
+/* Use the split region's size even when the desktop window itself is wide. */
+@container (width < 610px){
+ [data-trajectory-scroll] + aside:has(#trajectory-detail-panel){
+  position:absolute;inset:0 0 0 auto;z-index:5;
+  width:min(96%,440px)!important;max-width:96%;box-shadow:-8px 0 22px #0002;
+ }
+}
+[data-trajectory-scroll] + aside{
+ & :is([class*="_resultBlockText"],[class*="_payload"],[class*="_toolUpdatePayload"],[class*="_sourceBlockContent"]){
+  max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;
+ }
+ & [class*="_errorPayload"]{color:var(--mm-error,CanvasText)}
+ & [class$="_attachmentName"]{white-space:normal;overflow-wrap:anywhere}
+ & [class$="_detailTabActive"]{color:var(--mm-accent,Highlight)}
+ & [class$="_detailTabActive"]::after{background-color:currentColor}
+}

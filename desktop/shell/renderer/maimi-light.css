@@ -5,36 +5,17 @@
 details[data-maimi-projection="code"] { color: var(--dsw-alias-label-tertiary); font: var(--dsw-font-markdown-code-block-small); overflow-wrap: anywhere; max-width: 14em; }
 details[data-maimi-projection="code"] summary { cursor: pointer; font: 12px/1.5 system-ui; white-space: nowrap; }
 @media (forced-colors: none) {
-  html body:not([data-ds-dark-theme]) button[class$="_primary"][aria-busy]:not(:has(rect)) {
-    background-color: #007e68 !important;
-    color: #fff !important;
-  }
-  html body:not([data-ds-dark-theme]) button[class$="_primary"][aria-busy]:not(:has(rect)):hover:enabled {
-    background-color: #006655 !important;
-  }
-  html body:not([data-ds-dark-theme]) button[class$="_primary"][aria-busy]:disabled {
-    opacity: .48;
-  }
   html body:not([data-ds-dark-theme]) {
-    --dsw-alias-bg-base: #eef6ed;
-    --dsh-boot-bg: #eef6ed;
-    --dsw-alias-bg-layer-1: #f9fdf9;
-    --dsw-alias-bg-layer-2: #f2f9f2;
-    --dsw-alias-bg-layer-3: #eaf4ea;
-    --dsw-alias-bg-layer-4: #deeee1;
-    --dsw-alias-bg-module-platform: #e7f3e9;
-    --dsw-specific-sidebar-fill: #e2f0e6;
-    --dsw-specific-sidebar-nav-item-active: #cce6d7;
-    --dsw-specific-input-major: #fcfefc;
-    --dsw-specific-bubble: #daeee2;
-    --dsw-menu-surface-fill: rgb(249 253 249 / 98%);
-    --dsw-specific-menu: var(--dsw-menu-surface-fill);
-    --dsw-alias-hovercard-bg: #f9fdf9;
-    --dsw-alias-button-elevated-fill: #f7fcf8;
-    --dsw-alias-markdown-code-block: #e9f2e9;
-    --dsw-alias-markdown-code-block-banner: #dfece2;
-    --dsw-alias-button-tool-bar-fill: #e6f2e8;
-    --welcome-tint: #eef6ed;
+    --dsw-alias-bg-base: #fff;
+    --dsh-boot-bg: #fff;
+    --dsw-alias-bg-layer-1: #fff;
+    --dsw-alias-bg-layer-2: #f7f8f9;
+    --dsw-alias-bg-layer-3: #f3f5f6;
+    --dsw-alias-bg-layer-4: #ebedef;
+    --dsw-alias-bg-module-platform: #f4f6f7;
+    --dsw-specific-sidebar-fill: #f6f7f8;
+    --dsw-specific-input-major: #fff;
+    --welcome-tint: #fff;
   }
 }
 /* Match the approved company artwork and dimensions. Only the stock

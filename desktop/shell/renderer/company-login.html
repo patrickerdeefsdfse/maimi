@@ -8,19 +8,46 @@
   <link rel="stylesheet" href="company-login.css">
 </head>
 <body>
-  <header><img class="wordmark" src="megmeet-wordmark.svg" width="144" height="14" alt="MEGMEET"></header>
+  <header>
+    <img class="wordmark" src="megmeet-wordmark.svg" width="144" height="14" alt="MEGMEET">
+  </header>
   <main>
     <section aria-labelledby="title" class="panel">
-      <div class="mark" aria-hidden="true"><img src="chat-hero.png" width="84" height="84" alt=""></div>
+      <div class="mark" aria-hidden="true">
+        <svg viewBox="0 0 540 168" fill="none" focusable="false">
+          <g stroke="currentColor" stroke-width="1.1">
+            <ellipse cx="270" cy="89" rx="215" ry="41" transform="rotate(-10 270 89)" stroke-dasharray="160 16 3 10 260 12" opacity=".38"/>
+            <ellipse cx="270" cy="89" rx="181" ry="54" transform="rotate(-10 270 89)" stroke-dasharray="2 6" opacity=".4"/>
+            <path d="M35 111h65m-36-5v10M417 93h95m-41-6v12M120 48h40m-25-11v22M345 138h48m-17-6v12" opacity=".36"/>
+            <circle cx="443" cy="35" r="8" opacity=".72"/>
+            <path d="M428 41l30-12" opacity=".8"/>
+            <path class="flare" pathLength="1" d="M60 125Q129 161 325 121T480 54"/>
+          </g>
+          <g class="stars">
+            <path d="M165 20q0 8 8 8-8 0-8 8 0-8-8-8 8 0 8-8M400 108q0 6 6 6-6 0-6 6 0-6-6-6 6 0 6-6"/>
+            <circle cx="82" cy="81" r="2"/><circle cx="172" cy="146" r="2"/><circle cx="479" cy="59" r="2"/>
+          </g>
+        </svg>
+        <img src="chat-hero.png" width="84" height="84" alt="" decoding="async">
+      </div>
       <h1 id="title">正在连接公司登录</h1>
       <p id="detail" role="status">正在准备企业身份验证，请稍候。</p>
-      <progress aria-labelledby="title" id="progress" hidden></progress>
+      <div class="status">
+        <progress aria-labelledby="title" id="progress" hidden></progress>
+        <ol id="stages" aria-label="启动进度" hidden>
+          <li id="identity">企业登录</li>
+          <li id="catalog">获取模型</li>
+          <li id="workspace">启动工作区</li>
+        </ol>
+      </div>
       <div class="code" id="code-area" hidden><span>本次验证码</span><strong id="code"></strong></div>
-      <button id="retry" class="primary" hidden>重新登录</button>
-      <button id="switch-account" class="secondary" hidden>切换账号</button>
+      <div class="actions">
+        <button id="retry" class="primary" hidden>重新登录</button>
+        <button id="switch-account" class="secondary" hidden>切换账号</button>
+      </div>
     </section>
   </main>
-  <footer><button id="update" class="text-button">检查更新</button></footer>
+  <footer><span>麦米办公助手 <span id="duration" hidden aria-live="off"></span></span><button id="diagnose" class="text-button" type="button">环境自检</button><button id="update" class="text-button">检查更新</button></footer>
   <dialog id="confirmation" aria-labelledby="confirm-title" aria-describedby="confirm-detail">
     <h2 id="confirm-title">打开公司登录页？</h2>
     <p id="confirm-detail">请在系统浏览器完成 IAM 登录，确认网页显示的验证码与这里一致。</p>

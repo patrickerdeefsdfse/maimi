@@ -1,10 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {ordinaryTool,pythonIn} from './ordinary-reader.mjs';
 
 export const name='maimi-wps-read';
-export const inject=['skills'];
+export const inject=['skills','tools'];
 const source=fileURLToPath(new URL('./',import.meta.url));
 const files=['SKILL.md','read-wps.mjs','read-wps.ps1'];
 function directoryWithoutLinks(directory){
@@ -31,7 +32,7 @@ export function installResources(root){
   }
   return directory;
 }
-export function apply(ctx,{root,node,platform=process.platform}){
+export function apply(ctx,{root,node,platform=process.platform,runtimeRoot,primaryRuntime}){
   if(platform!=='win32')return;
   if(!path.isAbsolute(node)||!fs.statSync(node).isFile())throw Error('WPS_NODE_REQUIRED');
   const directory=installResources(root);
@@ -41,4 +42,11 @@ export function apply(ctx,{root,node,platform=process.platform}){
   ctx.skills.register({name:'wps-read',description:match[1],source:'bundled',provider:'maimi-wps',
     invocation:{modelInvocable:true,userInvocable:true},resourceBase:{kind:'directory',path:directory},
     content:raw.slice(match[0].length)+'\n\n## 本机调用位置\n\n'+JSON.stringify({node,reader:path.join(directory,'read-wps.mjs')})});
+  if(runtimeRoot && primaryRuntime){
+    const api=path.join(runtimeRoot,'node_modules','@deepseek-ai','dsh-tools','lib','index.js');
+    return import(pathToFileURL(api)).then(({defineTool})=>{
+      const tool=ordinaryTool(pythonIn(primaryRuntime),defineTool);
+      ctx.effect(()=>ctx.tools.register(tool),'麦米普通文档只读提取');
+    });
+  }
 }

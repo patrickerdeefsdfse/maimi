@@ -27,7 +27,7 @@ interface CompanyAdapter {
   onAuthenticated?:(()=>void)|undefined
   onStatus?:((stage:string)=>void)|undefined
   onCatalogProblem:(problem:CompanyCatalogProblem,expiresAt:number)=>Promise<CompanyCatalogAction>
-  openBrowser:(url:string,details?:{verificationCode?:string})=>Promise<void>
+  openBrowser:(url:string,details?:{verificationCode?:string})=>Promise<void | ((wake:()=>void)=>()=>void)>
  }):Promise<CompanySession>
 }
 
@@ -35,6 +35,16 @@ interface CompanyAdapter {
 export const COMPANY_CANDIDATE=true
 
 export class CompanyNativeDesktopHost {
+ // Import the adapter once while the shell reads settings and opens the login
+ // page. Only start() may restore a session, open a profile or launch a host.
+ private static adapter:Promise<CompanyAdapter>|undefined
+ private static loadAdapter():Promise<CompanyAdapter>{
+  const entry=pathToFileURL(join(app.getAppPath(),'maimi','company-desktop-session.mjs')).href
+  return this.adapter??=import(entry) as Promise<CompanyAdapter>
+ }
+ static preload():void {
+  void this.loadAdapter().catch(()=>{this.adapter=undefined})
+ }
  private operation:Promise<CompanySession>|undefined
  private active:CompanySession|undefined
  private readonly abort=new AbortController()
@@ -47,8 +57,7 @@ export class CompanyNativeDesktopHost {
   private readonly onStatus?:(stage:string)=>void,
  ){}
  async start():Promise<DesktopHostReady & {readonly desktopCookie:string}>{
-  const entry=pathToFileURL(join(app.getAppPath(),'maimi','company-desktop-session.mjs')).href
-  const adapter=await import(entry) as CompanyAdapter
+  const adapter=await CompanyNativeDesktopHost.loadAdapter()
   this.operation??=adapter.signInAndStartCompanyNativeSession({
    runtimeRoot:this.runtimeRoot,stateRoot:join(app.getPath('userData'),'native-company-state'),safeStorage,...(this.primaryRuntime===undefined?{}:{primaryRuntime:this.primaryRuntime}),...(this.packageManager===undefined?{}:{packageManager:this.packageManager}),signal:this.abort.signal,onFailure:this.onFailure,onProfileReady:this.onProfileReady,onAuthenticated:this.onAuthenticated,
    onStatus:this.onStatus,
@@ -59,6 +68,12 @@ export class CompanyNativeDesktopHost {
     if(parsed.origin!=='https://desktop-gateway.example.invalid'||parsed.username||parsed.password||parsed.pathname!=='/v1/desktop/auth/authorize'||!/^[A-F0-9]{4}-[A-F0-9]{4}$/.test(code))throw Error('COMPANY_AUTH_URL_INVALID')
     if(!await this.confirmBrowser(code,this.abort.signal)){this.abort.abort();throw Error('COMPANY_LOGIN_CANCELLED')}
     this.abort.signal.throwIfAborted();await shell.openExternal(parsed.href)
+    // A return from the system browser can wake a pending exchange once.
+    // The gateway alone decides whether sign-in has succeeded.
+    return (wake:()=>void)=>{
+     app.once('browser-window-focus',wake)
+     return ()=>{app.off('browser-window-focus',wake)}
+    }
    },
   })
   this.active=await this.operation

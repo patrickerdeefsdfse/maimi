@@ -14,6 +14,7 @@ import { selectUpdateChannel } from './updates/electron-updater/channel.ts'
 import { discardDesktopUpdate } from './updates/electron-updater/discard.ts'
 import { companyUpdateFeed, isCompanyInstaller, isCompanyUpdateRequest } from './updates/company-feed.ts'
 import { getNetSession } from 'electron-updater/out/electronHttpExecutor.js'
+import { TransferProgress } from './update-progress.ts'
 
 const { autoUpdater } = electronUpdater
 
@@ -32,11 +33,12 @@ export class DesktopUpdateCoordinator {
   private downloadOperation: Promise<DesktopUpdateState> | undefined
   private installOperation: Promise<DesktopUpdateState> | undefined
   private installerDigest: string | undefined
+  private progress = new TransferProgress()
 
   private readonly onProgress = (progress: ProgressInfo): void => {
     if (this.downloadGeneration !== this.generation || this.downloadOperation === undefined || this.downloaded) return
-    const percent = Math.min(100, Math.max(0, progress.percent))
-    this.setState({ phase: percent >= 100 ? 'verifying' : 'downloading', ...this.target(), percent })
+    const step = this.progress.next(progress)
+    if (step) this.setState({ phase: step.percent === 100 ? 'verifying' : 'downloading', ...this.target(), ...step })
   }
 
   private readonly onDownloaded = (info: UpdateInfo): void => {
@@ -188,6 +190,7 @@ export class DesktopUpdateCoordinator {
       this.assertLive()
       if (this.candidate === undefined) throw new Error('desktop update: no checked update is available')
       if (version !== this.candidate) throw new Error('desktop update: download confirmation is stale')
+      this.progress = new TransferProgress()
       this.setState({ phase: 'downloading', version, percent: 0 })
       try {
         await this.updater.downloadUpdate(this.cancellation)

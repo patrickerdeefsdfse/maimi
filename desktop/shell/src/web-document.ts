@@ -13,6 +13,7 @@ const BOOT_SOURCE = 'globalThis.__DSH_BOOT_READY__ = Promise.withResolvers()'
 const BOOT = '<script>' + BOOT_SOURCE + '</script>'
 const BOOT_HASH = createHash('sha256').update(BOOT_SOURCE).digest('base64')
 const MAIMI_PALETTE = '<link rel="stylesheet" href="/maimi-light.css">'
+const MAIMI_WORKSPACE = '<link rel="stylesheet" href="/maimi-shell.css"><link rel="stylesheet" href="/maimi-home.css">'
 
 function applicationPolicy(hostUrl: string | undefined, injections: readonly unknown[]): string {
   const host = hostUrl ? new URL(hostUrl) : undefined
@@ -73,7 +74,7 @@ export async function serveWebDocument(request: Request, root: string, hostUrl?:
       .replace('<title>DeepSeek Harness</title>', '<title>麦格米特 MEGMEET</title>')
       .replace(/<link rel="(?:icon|apple-touch-icon|manifest)"[^>]*>/gu, '')
       .replace('<meta name="apple-mobile-web-app-title" content="DSH" />', '')
-      .replace('</head>', '<link rel="icon" href="/maimi-icon.png">' + MAIMI_PALETTE + '</head>')
+      .replace('</head>', '<link rel="icon" href="/maimi-icon.png">' + MAIMI_PALETTE + MAIMI_WORKSPACE + '</head>')
   } else if (url.hostname === 'shell' && ['/update-dialog.html', '/mandatory-update.html'].includes(pathname)) {
     html = body.toString().replace('</head>', MAIMI_PALETTE + '</head>')
   }

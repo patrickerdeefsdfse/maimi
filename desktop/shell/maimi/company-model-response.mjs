@@ -3,6 +3,12 @@
 // otherwise mark a turn as completed without giving the employee an answer.
 const visible = text => typeof text === 'string' && /[^\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u.test(text);
 const empty = JSON.stringify({error:{code:'EMPTY_RESPONSE',message:'没有收到回答正文，请重试。'}});
+const interrupted = 'data: ' + JSON.stringify({error:{code:'RESPONSE_INTERRUPTED',
+  message:'回复中断，内容可能不完整。如涉及文件或任务，请先核对结果再重试。'}}) + '\n\n';
+export function interruptedResponse(res) {
+  // A partial upstream frame is buffered locally and must never reach the SDK.
+  res.end('\n\n' + interrupted);
+}
 const jsonHeaders = {'content-type':'application/json','cache-control':'no-store'};
 // Bound metadata retained across frames independently of sparse provider indices.
 const maxChoices = 256, maxCallsPerChoice = 1024;
@@ -92,14 +98,21 @@ function inspectChoice(choice, state, stream) {
 
 // Inspect every complete event. A text fragment may be followed by array
 // content later. Only rewrite affected data lines; leave SSE metadata intact.
-export function createCompletionGuard(stream) {
+export function createCompletionGuard(stream, {requireFinish=false}={}) {
   const decoder = new TextDecoder();
   const limit = stream ? 1024 * 1024 : 16 * 1024 * 1024;
   const states = new Map();
-  let pending = '', forward = false, output = false;
+  const separator = /\r\n\r\n|\n\n|\r\r/g;
+  let pending = '', suffix = '', forward = false, output = false;
+  let failure = false, finished = false;
   function inspect(data) {
     const value = parse(data);
+    if (stream && requireFinish && (value === undefined || value?.error?.message === 'personal_model_stream_ended')) {
+      failure = true;
+      return '';
+    }
     if (value?.error || value === undefined) {
+      finished = true;
       output = true; // Preserve provider and parser errors.
       return data;
     }
@@ -114,17 +127,35 @@ export function createCompletionGuard(stream) {
       const state = states.get(index);
       const normalized = inspectChoice(choice,state,stream);
       if (normalized === null) return null;
+      if (choice?.finish_reason) finished = true;
       if (normalized) changed = true;
       if (state.output) output = true;
     }
     if (!stream && !output) return null;
     return changed ? JSON.stringify(value) : data;
   }
+  // The installed OpenAI adapter rejects EOF without a finish reason. Tell
+  // employees to check existing effects instead of reporting a socket error.
+  const incomplete = () => requireFinish && states.size && output && !finished;
   return part => {
+    if (failure) return '';
+    const chunk = decoder.decode(part,{stream:part !== undefined});
+    if (forward) return chunk;
+    // No complete event is left in pending. Test only new text and the
+    // possible split delimiter, without flattening a large partial frame
+    // on every read. EOF and the inspection budget still use the full path.
+    if (stream && part !== undefined && pending && pending.length + chunk.length <= limit) {
+      const boundary = suffix + chunk;
+      separator.lastIndex = 0;
+      if (!separator.test(boundary)) {
+        pending += chunk;
+        suffix = boundary.slice(-3);
+        return '';
+      }
+    }
     const resume = Math.max(0,pending.length - 3);
-    let text = pending + decoder.decode(part,{stream:part !== undefined});
+    let text = pending + chunk;
     pending = '';
-    if (forward) return text;
     if (!stream) {
       if (part === undefined) {
         return text.trim() ? inspect(text) : null;
@@ -139,7 +170,6 @@ export function createCompletionGuard(stream) {
     if (part === undefined && text && !/(?:\r\n\r\n|\n\n|\r\r)$/.test(text)) {
       text += text.endsWith('\r\n') ? '\r\n' : text.endsWith('\r') ? '\r' : text.endsWith('\n') ? '\n' : '\n\n';
     }
-    const separator = /\r\n\r\n|\n\n|\r\r/g;
     separator.lastIndex = resume;
     let start = 0, match, result = '';
     while ((match = separator.exec(text))) {
@@ -149,7 +179,9 @@ export function createCompletionGuard(stream) {
       const data = lines.filter(line => line.startsWith('data:'))
         .map(line => line.slice(5).replace(/^ /,'')).join('\n').trim();
       if (data === '[DONE]' && !output) return null;
+      if (data === '[DONE]' && incomplete()) failure = true;
       const normalized = !data || data === '[DONE]' ? data : inspect(data);
+      if (failure) return result + interrupted;
       if (normalized === null) return null;
       if (normalized === data) result += event;
       else {
@@ -158,9 +190,10 @@ export function createCompletionGuard(stream) {
       }
       result += match[0];
     }
-    if (part === undefined) return output ? result : null;
+    if (part === undefined) return incomplete() ? result + interrupted : output ? result : null;
     if (text.length - start > limit) { forward = true; return result + text.slice(start); }
     pending = text.slice(start);
+    suffix = pending.slice(-3);
     return result;
   };
 }
@@ -174,7 +207,45 @@ function waitSeconds(headers) {
   return seconds > 0 && seconds <= 86400 ? seconds : undefined;
 }
 
-export function modelFailure(res, status, headers) {
+// Treat only small, recognized JSON error identifiers as structured hints.
+// Never echo remote strings or wait for a slow teardown to show the status.
+export async function modelAdvice(response) {
+  if (![400,422].includes(response.status) || !response.body ||
+      !/^application\/json\b/i.test(response.headers.get('content-type') || '') ||
+      Number(response.headers.get('content-length')) > 2048) return;
+  const reader=response.body.getReader();
+  let timer;
+  try {
+    const read = async () => {
+      const chunks=[];
+      let size=0;
+      for (;;) {
+        const {value,done}=await reader.read();
+        if (done) break;
+        if ((size+=value.length)>2048) return;
+        if (value.length) chunks.push(value);
+      }
+      const detail=JSON.parse(Buffer.concat(chunks,size).toString())?.detail;
+      if (response.status === 400) {
+        if (detail === 'personal_model_not_allowed') return '所选模型当前不可用，请刷新模型列表或更换模型。';
+        return;
+      }
+      switch (detail) {
+        case 'personal_model_image_not_supported': return '当前模型不支持读取图片，请更换支持图片的模型或改用文字提问。';
+        case 'personal_model_vision_unverified': return '暂时无法确认模型能否读取图片，请稍后重试或改用文字提问。';
+        case 'personal_model_image_rejected': return '模型拒绝了这张图片，请更换图片或改用文字提问。';
+      }
+    };
+    return await Promise.race([read(),new Promise(resolve=>{timer=setTimeout(resolve,350);})]);
+  } catch {
+    return;
+  } finally {
+    clearTimeout(timer);
+    void reader.cancel().catch(()=>{});
+  }
+}
+
+export function modelFailure(res, status, headers, advice) {
   let error = {code:'COMPANY_MODEL_REQUEST_FAILED'};
   const outgoing = {...jsonHeaders};
   if (status === 413) {
@@ -187,7 +258,7 @@ export function modelFailure(res, status, headers) {
     if (seconds) outgoing['retry-after'] = String(seconds);
     error = {code:'RATE_LIMIT',message:seconds ? '请求过于频繁，请等 ' + seconds + ' 秒后重试。' : '请求过于频繁，请稍后重试。'};
   } else if (status >= 400 && status < 500) {
-    error.message = ({
+    error.message = advice ?? ({
       400:'请求格式有误，请检查输入和附件后重试。',
       401:'公司登录状态已失效，请重新登录。',
       403:'当前账号没有使用此模型的权限，请更换模型或联系公司 IT。',

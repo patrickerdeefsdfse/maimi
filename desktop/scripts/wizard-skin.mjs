@@ -1,6 +1,7 @@
 // Apply the brand assets to the existing assisted installer, preserving its staged install and update operations.
 import fs from 'node:fs';
 import path from 'node:path';
+import {execFileSync} from 'node:child_process';
 
 function replaceOnce(text,before,after) {
   if (text.split(before).length !== 2) throw Error('Unexpected installer template: ' + before.slice(0,80));
@@ -19,6 +20,19 @@ export function prepareWizardSkin(builderRequire, setup, baseInclude, assets = p
   fs.copyFileSync(path.join(path.dirname(baseInclude),'restart-banner.nsh'),path.join(dest,'restart-banner.nsh'));
   fs.copyFileSync(path.join(import.meta.dirname,'wizard-layout.nsh'),path.join(dest,'wizard-layout.nsh'));
   let include = read(baseInclude);
+  // The build already pins the extractor and archive. List that archive
+  // once at build time to give the live progress bar its actual denominator.
+  const staged = path.join(setup, 'staged-payload', 'maimi-payload-x64.nsis.7z');
+  if (fs.existsSync(staged)) {
+    const list = execFileSync(path.join(templates,'7zip','x64','7za.exe'),
+      ['l','-slt','-ba',staged], {windowsHide:true,encoding:'utf8',maxBuffer:64*1024*1024});
+    let size = 0, entries = 0;
+    for (const m of list.matchAll(/^Size = (\d+)\r?$/gm)) { size += Number(m[1]); entries++; }
+    const kib = Math.ceil(size/1024);
+    if(!Number.isSafeInteger(kib) || kib<1 || kib>0x7fffffff) throw Error('Invalid staged byte count');
+    // Use the same archive listing to budget the old-copy comparison phase.
+    include = '!define MAIMI_PAYLOAD_KIB '+kib+'\n!define MAIMI_PAYLOAD_ENTRIES '+entries+'\n'+include;
+  }
   include=replaceOnce(include,'BrandingText "麦米办公助手"','BrandingText " "');
   include=replaceOnce(include,'!define MUI_BGCOLOR "F3F7F9"','!define MUI_BGCOLOR "EEF6ED"');
   include=replaceOnce(include,'!define MUI_TEXTCOLOR "193A50"','!define MUI_TEXTCOLOR "173A32"');
@@ -46,7 +60,7 @@ export function prepareWizardSkin(builderRequire, setup, baseInclude, assets = p
   fs.writeFileSync(assisted,pages);
   const section=path.join(templates,'installSection.nsh');
   let script=read(section);
-  for(const [anchor,message] of [['!insertmacro extractEmbeddedAppPackage','正在展开并校验安装包…'],['!insertmacro installApplicationFiles','正在切换已校验的客户端文件…']]){
+  for(const [anchor,message] of [['!insertmacro extractEmbeddedAppPackage','正在准备安装包和解压工具…'],['!insertmacro installApplicationFiles','组件校验通过，正在准备切换版本…']]){
     script=replaceOnce(script,anchor,'${IfNot} ${Silent}\n  ShowWindow $mui.InstFilesPage.Text 5\n  SendMessage $mui.InstFilesPage.Text ${WM_SETTEXT} 0 "STR:'+message+'"\n${EndIf}\n'+anchor);
   }
   fs.writeFileSync(section,script);

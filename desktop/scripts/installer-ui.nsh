@@ -410,12 +410,29 @@ BrandingText "麦米办公助手"
       System::Call 'kernel32::CreateFileW(w "$INSTDIR\Maimi.exe", i 0x40000000, i 0, p 0, i 3, i 0x80, p 0) p .R1 ?e'
       Pop $R2
       StrCmp $R1 -1 0 MaimiReleaseProbe
+      ; Only an explicit read-only flag makes waiting for another process pointless.
+      ${If} $R2 == 5
+        System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\Maimi.exe") i .R1'
+        ${If} $R1 != -1
+          IntOp $R1 $R1 & 1
+          ${If} $R1 != 0
+            StrCpy $maimiIssue "现有麦米程序为只读，无法覆盖安装（Windows 错误 5）。原文件已保留，请联系公司 IT 检查文件属性或管理策略。"
+            Goto MaimiPromptRetry
+          ${EndIf}
+        ${EndIf}
+      ${EndIf}
       IntOp $R0 $R0 + 1
       ${If} $R0 < 20
+        !ifdef MAIMI_PAYLOAD_ENTRIES
+          ${IfNot} ${Silent}
+            SendMessage $mui.InstFilesPage.Text 0x000C 0 "STR:等待麦米退出  ·  请保存工作并完全退出麦米（$R0/20）"
+          ${EndIf}
+        !endif
         Sleep 500
         Goto MaimiWaitForExit
       ${EndIf}
       StrCpy $maimiIssue "麦米仍在使用中或无法写入（Windows 错误 $R2）。请保存工作，完全退出麦米后重试。"
+    MaimiPromptRetry:
       IfSilent MaimiWaitFailed
       MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$maimiIssue" IDRETRY MaimiStartExitWait
       SetErrorLevel 2
@@ -451,6 +468,11 @@ BrandingText "麦米办公助手"
   ; Both the finish page and the updater use ExecShellAsUser. Launch the
   ; verified executable even when a Start Menu link exists but cannot open.
   StrCpy $launchLink "$appExe"
+  !ifdef MAIMI_PAYLOAD_ENTRIES
+    ; Shortcuts have been processed. Only now show completion.
+    StrCmp $maimiLiveBar 0 +2
+      SendMessage $maimiLiveBar 0x402 10000 0
+  !endif
   ${If} $RestartStatusJob != ""
   ${AndIf} $RestartStatusJob != 0
     System::Call 'kernel32::CloseHandle(p $RestartStatusJob)'

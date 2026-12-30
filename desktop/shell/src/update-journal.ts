@@ -22,6 +22,7 @@ export function desktopUpdateJournalState(state: DesktopUpdateState): object {
     phase: state.phase,
     ...(state.version !== undefined ? { targetVersion: state.version } : {}),
     ...(state.phase === 'downloading' && state.percent !== undefined ? { percent: Math.floor(state.percent) } : {}),
+    ...(state.phase === 'downloading' && Number.isSafeInteger(state.segment) && (state.segment ?? 0) > 1 ? { segment: state.segment } : {}),
     ...(state.phase === 'error' ? {
       failedOperation: state.failedOperation,
       errorCode: ERROR_CODES.find(code => state.message?.includes(code)) ?? 'UNCLASSIFIED',
@@ -31,6 +32,7 @@ export function desktopUpdateJournalState(state: DesktopUpdateState): object {
 
 /** Process-owned JSONL evidence; each append is flushed before the caller continues. */
 export class DesktopUpdateJournal {
+  private readonly version: string
   readonly path: string
   private sequence = 0
   private previousState: string | undefined
@@ -39,7 +41,8 @@ export class DesktopUpdateJournal {
    * @param directory Absolute evidence directory, retained across installs; creation errors stop qualification.
    * @param version Installed application version, not a version supplied by the feed.
    */
-  constructor(directory: string, private readonly version: string) {
+  constructor(directory: string, version: string) {
+    this.version = version
     if (!isAbsolute(directory)) throw new Error('desktop update journal: directory must be absolute')
     mkdirSync(directory, { recursive: true })
     this.path = join(directory, `${Date.now()}-${randomUUID()}.jsonl`)

@@ -32,6 +32,9 @@ function render(view) {
   if (ready) { primary = view.deferred ? messages.mandatoryContinue : messages.updateRetry; action = 'install' }
   if (view.deferred) { title = messages.mandatoryReady; detail = messages.mandatoryDeferred }
   if (update.phase === 'downloading') status = format(messages.updateDownloading, { percent: String(Math.floor(update.percent ?? 0)) })
+  if (update.phase === 'downloading' && update.segment > 1) {
+    status = (/^zh/i.test(document.documentElement.lang || navigator.language) ? '第 ' + update.segment + ' 段 · ' : '↻ ' + update.segment + ' · ') + status
+  }
   if (update.phase === 'verifying') status = messages.updateVerifying
   if (update.phase === 'installing') status = messages.mandatoryInspecting
   if (update.phase === 'checking' || (policy.checking && ['idle', 'error'].includes(update.phase))) status = messages.updateChecking

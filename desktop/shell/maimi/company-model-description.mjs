@@ -12,8 +12,14 @@ export function companyModelDescription(model) {
   for (const key of ['contextWindow', 'maxTokens']) {
     if (Number.isSafeInteger(model[key]) && model[key] > 0) info[key] = model[key];
   }
-  if (Array.isArray(model.inputModalities) && model.inputModalities.includes('text')) {
-    info.inputModalities = ['text','image'].filter(value => model.inputModalities.includes(value));
+  // A legacy catalogue can omit modalities. A present but malformed or
+  // conflicting declaration must never promote a text model to image input.
+  const keys = ['inputModalities', 'input_modalities'].filter(key => Object.hasOwn(model, key));
+  if (keys.length) {
+    info.inputModalities = keys.every(key => {
+      const value = model[key];
+      return Array.isArray(value) && value.length === 2 && value.includes('text') && value.includes('image');
+    }) ? ['text', 'image'] : ['text'];
   }
   if (typeof model.reasoning === 'boolean') info.reasoning = model.reasoning;
   if (['openai','deepseek','openrouter','together','baseten','zai','qwen','chat-template',
@@ -25,6 +31,10 @@ export function companyModelDescription(model) {
 
 export function nativeModelDescription(model) {
   const {inputModalities, thinkingFormat, ...rest} = companyModelDescription(model);
-  return {...rest, ...(inputModalities && {input: inputModalities}),
+  // Match web_models for *input admission* on the authorized company route.
+  // DSH otherwise silently uses a text-only default for an unknown model.
+  // Keep the raw catalogue unchanged. The selected upstream can still reject
+  // the image; never silently strip it, probe unrelated models, or reroute.
+  return {...rest, input: inputModalities ?? ['text', 'image'],
     ...(thinkingFormat && {compat:{thinkingFormat}})};
 }

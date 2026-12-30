@@ -6,6 +6,7 @@ import path from 'node:path';
 import {once} from 'node:events';
 import {test} from 'node:test';
 import {protectDesktopIdleSockets,startNativeCompanyHost} from '../shell/maimi/native-company-host.mjs';
+import {TARGET} from '../shell/maimi/native-build.mjs';
 import {prepareDesktopProfile} from '../shell/maimi/profile-state.mjs';
 
 test('only the listening loopback host gets extra idle grace, preserving deadlines',async()=>{
@@ -42,6 +43,42 @@ test('a cancelled launch never enters profile preparation',async()=>{
     progress:phase=>stages.push(phase),signal:AbortSignal.abort()
   }),{name:'AbortError'});
   assert.deepEqual(stages,[]);
+});
+
+test('company profiles disable upstream account notifications together with their account UI provider',async()=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'maimi-profile-account-'));
+  const home=process.env.DSH_HOME;
+  try {
+    const runtimeRoot=path.join(root,'runtime'), profileRoot=path.join(root,'profile');
+    process.env.DSH_HOME=path.join(root,'home');
+    for(const name of ['dsh','dsh-app-boot','dsh-base','dsh-web-app']){
+      const directory=path.join(runtimeRoot,'node_modules','@deepseek-ai',name);
+      fs.mkdirSync(directory,{recursive:true});
+      fs.writeFileSync(path.join(directory,'package.json'),JSON.stringify({version:TARGET.version}));
+    }
+    // Stop after defaults are materialized, before loading any runtime or starting the host.
+    const prepared=new Error('synthetic profile prepared');
+    const options={runtimeRoot,profileRoot,modelBase:'http://127.0.0.1:1234/v1',modelId:'synthetic',managedPlugins:false};
+    const overlay=path.join(profileRoot,'.maimi-managed','defaults','company.patch.yml');
+    const notifications='ui-account-notifications';
+    for(const phase of ['fresh','upgrade']){
+      if(phase==='upgrade'){
+        const previous=JSON.parse(fs.readFileSync(overlay,'utf8')).filter(row=>row.id!==notifications);
+        fs.writeFileSync(overlay,JSON.stringify(previous));
+      }
+      await assert.rejects(startNativeCompanyHost(options,{
+        progress:stage=>{if(stage==='modules')throw prepared;}
+      }),error=>error===prepared);
+      const patch=JSON.parse(fs.readFileSync(overlay,'utf8'));
+      for(const id of ['ui-settings-account',notifications]){
+        assert.deepEqual(patch.filter(row=>row.id===id).map(row=>row.disabled),[true],phase+' '+id);
+      }
+    }
+  } finally {
+    if(home===undefined)delete process.env.DSH_HOME;
+    else process.env.DSH_HOME=home;
+    fs.rmSync(root,{recursive:true,force:true});
+  }
 });
 
 test('managed files retain timestamps unless content changed',()=>{

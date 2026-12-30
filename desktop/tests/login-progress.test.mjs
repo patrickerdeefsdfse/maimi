@@ -6,12 +6,12 @@ import {runInNewContext} from 'node:vm';
 
 const source = readFileSync(new URL('../shell/renderer/company-login.js', import.meta.url), 'utf8');
 
-function fixture(phase = 'waiting') {
+function fixture(phase = 'waiting', timers = {}, performance) {
   const elements = new Map();
   function element(id) {
     if (!elements.has(id)) {
       elements.set(id, {
-        hidden: ['retry', 'switch-account', 'progress', 'code-area'].includes(id),
+        hidden: ['retry', 'switch-account', 'progress', 'code-area', 'duration'].includes(id),
         textContent: '', open: false,
         showModal() { this.open = true; },
         close() { this.open = false; },
@@ -30,7 +30,7 @@ function fixture(phase = 'waiting') {
     },
   };
   runInNewContext(source, {
-    window: {maimiEntry: entry}, document: {getElementById: element}, URL,
+    window: {maimiEntry: entry, ...timers}, performance, document: {getElementById: element}, URL,
     location: {href: 'dsh-app://shell/company-login.html?state=' + phase},
   });
   return {element, notify, stateRequests, actions};
@@ -142,3 +142,59 @@ for (const phase of ['expired', 'cancelled', 'unavailable']) {
     assert.ok(element('progress').hidden);
   });
 }
+
+test('progress refresh clears stale codes, retries the status read only, and resumes normally', async () => {
+  const {element, notify, stateRequests, actions} = fixture();
+  stateRequests.shift()({code:'ABCD-2345', needsConfirmation:true});
+  await tick();
+  notify();
+  stateRequests.shift()(Promise.reject(Error('state read failed')));
+  await tick();
+  assert.ok(!element('confirmation').open && element('code-area').hidden);
+  assert.equal(element('confirm-code').textContent, '');
+  assert.equal(element('retry').textContent, '刷新进度');
+  const inflight = element('retry').click();
+  const repeated = element('retry').click();
+  assert.equal(stateRequests.length, 1);
+  stateRequests.shift()({preparation:'workspace',workspaceStage:'workspace-plugins'});
+  await Promise.all([inflight, repeated]);
+  assert.equal(element('title').textContent, '正在启动工作区');
+  assert.deepEqual(actions, []);
+});
+
+test('a late status failure cannot clear the current login prompt', async () => {
+  const {element, notify, stateRequests} = fixture();
+  notify();
+  stateRequests[1]({code:'ABCD-1234', needsConfirmation:true});
+  await tick();
+  stateRequests[0](Promise.reject(Error('old status')));
+  await tick();
+  assert.equal(element('confirm-code').textContent, 'ABCD-1234');
+  assert.equal(element('retry').hidden, true);
+});
+
+test('long workspace waits show elapsed seconds without guessed progress or new requests', async () => {
+  let ms = 0, timer, stopped = 0;
+  const {element, stateRequests, notify, actions} = fixture('waiting', {
+    setInterval(fn) { timer = fn; return 17; },
+    clearInterval(id) { assert.equal(id, 17); stopped++; },
+  }, {now: () => ms});
+  stateRequests.shift()({preparation:'models'});
+  await tick();
+  ms = 4000;
+  timer();
+  assert.ok(element('duration').hidden);
+  notify();
+  stateRequests.shift()({preparation:'workspace',workspaceStage:'workspace-plugins'});
+  await tick();
+  ms = 9000;
+  timer();
+  assert.equal(element('duration').textContent, '已等待 9 秒');
+  assert.equal(stateRequests.length, 0);
+  notify();
+  stateRequests.shift()({preparation:'models',catalog:{id:2,problem:'empty'}});
+  await tick();
+  assert.ok(element('duration').hidden);
+  assert.equal(stopped, 1);
+  assert.deepEqual(actions, []);
+});

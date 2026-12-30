@@ -3,6 +3,8 @@
   ; away also preserves unknown files without merging them into a new build.
   SetOutPath "$PLUGINSDIR"
   Call MaimiRetireInterruptedStage
+  StrCmp $maimiLiveText 0 +2
+    SendMessage $maimiLiveText 0x000C 0 "STR:正在切换已校验的客户端文件…"
   MaimiStartCommit:
     StrCpy $maimiAttempt 0
   MaimiTryCommit:
@@ -64,6 +66,15 @@
     Delete "$INSTDIR\.maimi-swap.ini"
     ; Retire only application entries also present in our verified payload.
     ; An unrecognised file or locked item remains in the previous folder.
+    StrCpy $maimiLivePhase "正在核对旧版文件"
+    !ifdef MAIMI_PAYLOAD_ENTRIES
+      StrCpy $maimiLiveRetiring 1
+      StrCmp $maimiLiveBar 0 +2
+        SendMessage $maimiLiveBar 0x402 7500 0
+    !endif
+    StrCpy $maimiLiveCount 0
+    StrCmp $maimiLiveText 0 +2
+      SendMessage $maimiLiveText 0x000C 0 "STR:正在核对旧版文件…"
     Push ""
     Call MaimiRetireTree
     ClearErrors
@@ -85,5 +96,11 @@
     IfSilent MaimiRetireComplete
     MessageBox MB_OK|MB_ICONEXCLAMATION "升级已完成。未能登记备份，请记下文件位置并联系公司 IT。$\r$\n$maimiBackup"
   MaimiRetireComplete:
+    !ifdef MAIMI_PAYLOAD_ENTRIES
+      StrCmp $maimiLiveBar 0 +2
+        SendMessage $maimiLiveBar 0x402 9900 0
+    !endif
+    StrCmp $maimiLiveText 0 +2
+      SendMessage $maimiLiveText 0x000C 0 "STR:正在创建开始菜单和桌面快捷方式…"
     SetOutPath "$INSTDIR"
     ClearErrors
