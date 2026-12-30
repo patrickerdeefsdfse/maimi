@@ -11,6 +11,9 @@ export default class CompanyWorkspaceController extends WorkspaceController {
     if(request?.title!=='云端工作区') return Promise.reject(denied());
     return super.rename(request);
   }
+  // New 0.4 calls are unavailable on a company-owned fixed workspace.
+  checkResources(request) { return Promise.reject(denied()); }
+  updateEnvironment(request) { return Promise.reject(denied()); }
   archiveAllSessions() { return Promise.reject(denied()); }
   delete() { return Promise.reject(denied()); }
   async initializeDefault() { return undefined; }

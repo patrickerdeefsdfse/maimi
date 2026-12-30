@@ -1,0 +1,400 @@
+/* Preserve the original green wordmark in both palettes. Use DSH's theme and
+   size settings so native dialogs, menus and workspace tools stay in sync. */
+@media (forced-colors:none){
+ html[data-maimi-web] body:not([data-ds-dark-theme]){
+  --dsw-alias-bg-base:#fff;--dsh-boot-bg:#fff;
+  --dsw-alias-bg-layer-1:#fff;--dsw-alias-bg-layer-2:#f7f8f9;
+  --dsw-alias-bg-layer-3:#f3f5f6;--dsw-alias-bg-layer-4:#ebedef;
+  --dsw-alias-bg-module-platform:#f4f6f7;
+  --dsw-specific-sidebar-fill:#f6f7f8;
+  --dsw-specific-sidebar-nav-item-active:#e2efeb;
+  --dsw-specific-input-major:#fff;--dsw-specific-bubble:#e6f4ee;
+  --dsw-menu-surface-fill:rgb(255 255 255 / 98%);
+  --dsw-specific-menu:var(--dsw-menu-surface-fill);
+  --dsw-alias-hovercard-bg:#fff;--dsw-alias-button-elevated-fill:#fff;
+  --dsw-alias-markdown-code-block:#f7f8fa;
+  --dsw-alias-markdown-code-block-banner:#eff1f3;
+  --dsw-alias-button-tool-bar-fill:#f4f5f6;--welcome-tint:#fff;
+  --dsw-alias-brand-primary:#007e68;--mm-ink:#262e30;--mm-muted:#566065;--mm-accent:#007e68;
+  --mm-on-accent:#fff;--mm-accent-hover:#006655;--mm-accent-active:#005548;
+  --mm-hover:#e4e9ea;--mm-line:#dfe4e6;
+ }
+ html[data-maimi-web] body[data-ds-dark-theme]{
+  --dsw-alias-bg-base:#1a1d20;--dsh-boot-bg:#1a1d20;
+  --dsw-alias-bg-layer-1:#222629;--dsw-alias-bg-layer-2:#25292d;
+  --dsw-alias-bg-layer-3:#2e3236;--dsw-alias-bg-layer-4:#363a3f;
+  --dsw-alias-bg-module-platform:#1d2124;
+  --dsw-specific-sidebar-fill:#141719;--dsw-specific-sidebar-nav-item-active:#213e37;
+  --dsw-specific-input-major:#23272b;--dsw-specific-bubble:#223c36;
+  --dsw-menu-surface-fill:#24282b;--dsw-specific-menu:var(--dsw-menu-surface-fill);
+  --dsw-alias-hovercard-bg:#24282b;--dsw-alias-button-elevated-fill:#2a2e31;
+  --dsw-alias-markdown-code-block:#23262a;--dsw-alias-markdown-code-block-banner:#2c3034;
+  --dsw-alias-button-tool-bar-fill:#292e31;--welcome-tint:#1a1d20;
+  --dsw-alias-brand-primary:#49daba;--mm-ink:#f1f4f5;--mm-muted:#bcc5c8;--mm-accent:#49daba;
+  --mm-on-accent:#102723;--mm-accent-hover:#65e6cb;--mm-accent-active:#37c6a6;
+  --mm-hover:#2a3033;--mm-line:#33393e;
+ }
+ html[data-maimi-web] body [data-composer-card] button[class*="_primary"][aria-busy]:not(:has(rect)){
+  background-color:var(--mm-accent)!important;color:var(--mm-on-accent)!important;
+ }
+ html[data-maimi-web] body [data-composer-card] button[class*="_primary"][aria-busy]:not(:has(rect)):hover:enabled{
+  background-color:var(--mm-accent-hover)!important;
+ }
+ html[data-maimi-web] body [data-composer-card] button[class*="_primary"][aria-busy]:not(:has(rect)):active:enabled{
+  background-color:var(--mm-accent-active)!important;
+ }
+ html[data-maimi-web] body [data-composer-card] button[class*="_primary"][aria-busy]:not(:has(rect)):disabled{opacity:.46}
+ html[data-maimi-web] body [data-composer-card] [data-composer-placeholder]{
+  color:var(--mm-muted);opacity:1;
+ }
+ html[data-maimi-web] body [data-composer-card] button[class*="_trigger"][aria-label^="文件权限"]{
+  color:var(--mm-muted);
+ }
+}
+/* Retain the cloud menu, download dialog and capability-gated admin link.
+   Both wide and rail retain a direct path to connection recovery and logout. */
+[class*="_footerActions"]:has([data-maimi-appearance]){
+ display:flex;align-items:flex-end;min-width:0;gap:4px;
+}
+[class*="_footerActions"]:has([data-maimi-appearance="rail"]){
+ flex-direction:column;align-items:center;overflow-y:auto;max-height:44vh;
+}
+[data-megmeet-web-account]{flex:1;min-width:0}
+[data-maimi-appearance="wide"]{margin-bottom:5px;flex:none}
+[data-maimi-appearance="rail"]{justify-content:center}
+[data-maimi-appearance]{display:flex;align-items:center;gap:3px;-webkit-app-region:no-drag}
+[data-maimi-tool]{
+ display:grid;place-items:center;flex:none;border:0;background:transparent;
+ width:30px;height:30px;padding:0;border-radius:9px;cursor:pointer;
+ color:var(--mm-muted,ButtonText);
+}
+[data-maimi-tool]:hover{color:var(--mm-accent,ButtonText);background:var(--mm-hover,ButtonFace)}
+[data-maimi-tool]:focus-visible,.mm-seasons button:focus-visible{outline:2px solid var(--mm-accent,Highlight);outline-offset:1px}
+[data-composer-overlay] .mm-festival{display:none}
+/* Keep the existing session search entry, shortcut and keyboard handling. */
+html:lang(zh) [class*="_searchSlot"]:has(button[class*="_searchButton"][aria-expanded="false"]){
+ max-width:66px;
+}
+html:lang(zh) [class*="_searchSlot"] button[class*="_searchButton"][aria-expanded="false"]{
+ width:100%;gap:5px;color:var(--mm-muted,ButtonText);border:1px solid var(--mm-line,ButtonText);border-radius:8px;
+}
+html:lang(zh) [class*="_searchSlot"] button[class*="_searchButton"][aria-expanded="false"]::after{
+ content:"搜索";font-size:12px;white-space:nowrap;
+}
+[data-conversation-variant="main"][data-content-phase="hero"]:has([data-maimi-home-tasks]:not([data-writing],[data-compact])) [data-composer-overlay] .mm-festival{display:block}
+@media (forced-colors:active),(max-height:550px){
+ [data-composer-overlay] .mm-festival{display:none!important}
+}
+
+/* Only the main, empty conversation gets this layout. The host still owns
+   the workspace picker, composer, input state, drop handling and transcript. */
+[data-megmeet-home], [data-maimi-home-tasks] { display: none; }
+
+[data-conversation-variant="main"][data-content-phase="hero"] {
+  --mm-home-art: #00886f;
+  --mm-home-accent: var(--mm-accent, #007e68);
+  --mm-home-stroke: #dfe5e3;
+  --mm-home-surface: #fff;
+  --mm-home-hover: #eaf7f3;
+  --mm-home-ink: #40474a;
+}
+[data-ds-dark-theme] [data-conversation-variant="main"][data-content-phase="hero"] {
+  --mm-home-art: #35d5af;
+  --mm-home-accent: #35d5af;
+  --mm-home-stroke: #40484a;
+  --mm-home-surface: #23272a;
+  --mm-home-hover: #213631;
+  --mm-home-ink: #d8e2e0;
+}
+
+/* Match the paired default headline and badge. Leave embedded conversations
+   and custom, feature-owned headings alone. */
+[data-conversation-variant="main"][data-content-phase="hero"] [data-conversation-scroll]:has([data-megmeet-home]) {
+  justify-content: safe center;
+}
+[data-conversation-variant="main"][data-content-phase="hero"] [class*="_headline"]:has([data-megmeet-home]) > [class*="_titleGroup"]:has([class*="_previewBadge"]) { display: none; }
+[data-conversation-variant="main"][data-content-phase="hero"] [class*="_headline"]:has([data-megmeet-home]):has([class*="_previewBadge"]) > [class*="_fishHitbox"] {
+    width: 100%;
+    min-width: 0;
+    pointer-events: none;
+  }
+[data-conversation-variant="main"][data-content-phase="hero"] [class*="_headline"]:has([data-megmeet-home]):has([class*="_previewBadge"]) [data-megmeet-home] {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    flex-direction: column;
+    gap: clamp(3px, .6vh, 8px);
+    margin-bottom: clamp(0px, .8vh, 9px);
+    text-align: center;
+  }
+.mm-home-art {
+  position: relative;
+  width: min(96%, 370px, 40vh);
+  aspect-ratio: 640 / 206;
+  color: var(--mm-home-art);
+}
+.mm-home-orbits { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .75; }
+.mm-home-stars { fill: var(--mm-home-art); }
+.mm-home-voyage {
+  position: absolute;
+  left: 30.7%;
+  top: 9%;
+  width: 38.6%;
+  height: 79%;
+  background-color: currentColor;
+  -webkit-mask: var(--mm-voyage) center / contain no-repeat;
+  mask: var(--mm-voyage) center / contain no-repeat;
+  --mm-voyage: url('data:image/png;base64,{{MAIMI_ASSET:megmeet-voyage.png}}');
+  opacity: .87;
+}
+.mm-home-greeting {
+  font-size: clamp(20px, min(3.3vh, 4.7vw), 30px);
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: .04em;
+  text-wrap: balance;
+  padding-inline-start: .45em;
+}
+
+/* Dock entries and composer are flex siblings through the host's
+   display:contents outlets. Reorder just this entry, never the other docks. */
+[data-conversation-variant="main"][data-content-phase="hero"] [data-composer-seat]:has([data-megmeet-home]):has([data-composer-input][contenteditable="true"]) [data-maimi-home-tasks] {
+  display: block;
+  order: 1;
+  container: mm-home / inline-size;
+  min-width: 0;
+  margin: 6px var(--dsh-composer-side-clearance, 16px) 0;
+}
+.mm-home-list {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  margin: 0 auto;
+  max-width: 728px;
+}
+.mm-home-list button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 6px 4px;
+  gap: 6px;
+  border: 1px solid var(--mm-home-stroke);
+  border-radius: 18px;
+  background: var(--mm-home-surface);
+  color: var(--mm-home-ink);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.mm-home-list svg { flex: none; color: var(--mm-home-art); }
+.mm-home-list button:is(:hover, :focus-visible) {
+  border-color: var(--mm-home-accent);
+  background: var(--mm-home-hover);
+}
+.mm-home-list button:focus-visible { outline: 2px solid var(--mm-home-accent); outline-offset: 2px; }
+@container mm-home (width < 645px) {
+  .mm-home-list { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 416px; }
+}
+@container mm-home (width < 302px) {
+  .mm-home-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container mm-home (width < 210px) {
+  .mm-home-list svg { display: none; }
+}
+/* Yield vertical space to drafts and file previews. Keep the input reachable
+   even in a short window with a multi-line draft and an open side panel. */
+[data-composer-seat]:has([data-maimi-home-tasks][data-compact]) .mm-home-art,
+[data-composer-seat]:has([data-composer-input] p:nth-child(4)) .mm-home-art {
+  display: none;
+}
+@media (height < 740px) {
+  .mm-home-art { width: min(94%, 33vh); }
+  [data-conversation-variant="main"][data-content-phase="hero"] [data-composer-seat]:has([data-megmeet-home]) {
+    --dsh-composer-text-max-height: min(32vh, 220px);
+  }
+}
+@media (height < 600px) {
+  .mm-home-art { display: none; }
+  [data-composer-seat]:has([data-maimi-home-tasks]:is([data-compact], [data-writing])) .mm-home-greeting { display: none; }
+}
+@media (forced-colors: active) {
+  .mm-home-art { display: none; }
+  .mm-home-list svg { color: ButtonText; }
+  .mm-home-list button:focus-visible { outline-color: Highlight; }
+}
+
+/* Support compact browser windows and touch-sized controls. */
+@media (max-width: 640px) {
+ .mm-home-art {width:min(85%,34vh)}
+ .mm-home-list button {min-height:40px}
+ .mm-home-greeting {font-size:clamp(18px,5.2vw,25px)}
+ [data-composer-overlay] .mm-festival {display:none!important}
+}
+@media (max-width: 389px) {
+ .mm-seasons .mm-season-modes {grid-template-columns:repeat(2,minmax(0,1fr))}
+ .mm-seasons .mm-season-bottom {flex-wrap:wrap}
+ .mm-seasons .mm-season-bottom span {width:100%}
+}
+@media (pointer:coarse) {
+ [data-maimi-tool] {min-width:36px;min-height:36px}
+ .mm-home-list button {min-height:42px}
+}
+@supports not (container-type:inline-size){
+ .mm-home-list {display:flex;justify-content:center;flex-wrap:wrap}
+ .mm-home-list button {min-width:90px}
+}
+/* Keep all six choices in two rows at phone widths. */
+@container mm-home (235px <= width < 340px) {
+  .mm-home-list { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
+  .mm-home-list button { font-size: 12px; gap: 4px; }
+  .mm-home-list svg { display: none; }
+}
+@media (height >= 650px) {
+  [data-conversation-variant="main"][data-content-phase="hero"] [data-conversation-scroll]:has([data-megmeet-home]) {
+    padding-block-end: clamp(30px, 7vh, 75px);
+  }
+}
+
+/* Host status rows only. The title, original diagnostic and code stay
+   selectable at narrow widths, including when the side panel is open. */
+html[data-maimi-web] [data-conversation-variant="main"]{
+ --mm-error:#a42b25;
+ --mm-error-bg:#fff6f4;
+}
+html[data-maimi-web] [data-ds-dark-theme] [data-conversation-variant="main"]{
+ --mm-error:#ffaba0;
+ --mm-error-bg:#342729;
+}
+html[data-maimi-web] [data-conversation-variant="main"] [role="status"][class*="_turnErrorRow"]{
+ box-sizing:border-box;max-width:100%;min-width:0;
+ display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 8px;
+ padding:11px 14px;border-radius:10px;background:var(--mm-error-bg);
+ line-height:1.55;overflow-wrap:anywhere;
+}
+[data-conversation-variant="main"] [class*="_turnErrorRow"] [class*="_turnErrorCopy"]{
+ min-width:0;grid-column:2;
+}
+[data-conversation-variant="main"] [class*="_turnErrorRow"] [class*="_turnErrorTitle"]{
+ display:block;color:var(--mm-error);margin:0 0 2px;
+}
+[data-conversation-variant="main"] [class*="_turnErrorRow"] [class*="_turnErrorMessage"]{
+ color:var(--mm-ink,CanvasText);white-space:pre-wrap;overflow-wrap:anywhere;
+}
+[data-conversation-variant="main"] [class*="_turnErrorRow"] [class*="_turnErrorCode"]{
+ grid-column:2;min-width:0;color:var(--mm-muted,CanvasText);
+ font-size:12px;line-height:1.45;white-space:normal;overflow-wrap:anywhere;
+}
+[data-conversation-variant="main"] [role="status"][data-maimi-hint]::after{
+ content:attr(data-maimi-hint);grid-column:2;color:var(--mm-muted,CanvasText);
+}
+
+/* DSH measures virtual trajectory records at 30px. Keep that geometry and
+   its native click / keyboard detail view, including on older workspaces. */
+[data-conversation-variant="main"] [data-trajectory-scroll] tr[data-trajectory-row-key] td:nth-child(2){
+ min-width:0;overflow:hidden;vertical-align:middle;
+}
+[data-trajectory-scroll] tr[data-trajectory-row-key] [class*="_resultPreview"]{
+ grid-template-columns:minmax(0,min(46%,var(--trajectory-tool-request-width,390px))) minmax(0,1fr);
+ gap:10px;max-width:100%;min-width:0;
+}
+[data-trajectory-scroll] tr[data-trajectory-row-key] [class*="_toolCallNameTypeface"]{
+ color:var(--mm-accent,CanvasText);font-weight:600;
+}
+[data-trajectory-scroll] tr[data-trajectory-row-key] [class*="_toolCallPayload"]{
+ color:var(--mm-muted,CanvasText);
+}
+[data-trajectory-scroll] tr[data-trajectory-row-key][data-error="true"] [class*="_inlineResult"]{
+ color:var(--mm-error,CanvasText);
+}
+/* The list is a preview. Preserve its native full title and detail action,
+   allowing long command and answer previews several lines instead of one.
+   Failure results are never clamped. */
+[data-trajectory-scroll] tr[data-record-index]:not([data-virtual-position]) td:nth-child(2){
+ padding-block:6px;
+}
+[data-trajectory-scroll] tr[data-record-index]:not([data-virtual-position])
+ :is([class*="_resultRequest"],[class*="_contentText"],[class*="_inlineResultText"]){
+ white-space:normal;line-height:1.55;overflow-wrap:anywhere;word-break:normal;
+}
+[data-trajectory-scroll] tr[data-record-index]:not([data-virtual-position]) [class*="_resultRequest"],
+[data-trajectory-scroll] tr[data-record-index]:not([data-virtual-position],[data-error])
+ :is([class*="_contentText"],[class*="_inlineResultText"]){
+ display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;
+}
+[data-trajectory-scroll] tr[data-record-index]:not([data-virtual-position]) [class*="_resultPreview"],
+[data-trajectory-scroll] tr[data-record-index]:not([data-virtual-position]) [class*="_inlineResult"]{
+ align-items:start;
+}
+@container (width < 610px){
+ [data-trajectory-scroll] tr[data-record-index]:not([data-virtual-position]) [class*="_resultPreview"]{
+  grid-template-columns:minmax(0,1fr);gap:3px;
+ }
+}
+/* Details use the host's native scrolling and code-wrap control. */
+[data-trajectory-scroll] ~ aside [class*="_overview"] dd,
+[data-trajectory-scroll] ~ aside [class*="_resultBlockText"],
+[data-trajectory-scroll] ~ aside [class*="_programOutput"],
+[data-trajectory-scroll] ~ aside [class*="_toolUpdatePayload"]{
+ white-space:pre-wrap;line-height:1.6;min-width:0;overflow-wrap:anywhere;
+}
+[data-trajectory-scroll] ~ aside [class*="_markdownPayload"] :is(p,li,a,code:not(pre code)){
+ overflow-wrap:anywhere;word-break:normal;
+}
+[data-trajectory-scroll] ~ aside [class*="_overview"] dd[class*="_error"]{
+ color:var(--mm-error,CanvasText);
+}
+/* Preserve draft editing, attachment cards and all three queue actions.
+   Let the action group move as a unit instead of covering the preview. */
+[data-conversation-variant="main"] [data-queue-dock] li{
+ min-width:0;flex-wrap:wrap;row-gap:4px;
+}
+[data-conversation-variant="main"] [data-queue-dock] li > [class*="_preview"]{
+ overflow-wrap:anywhere;flex:1 1 9em;min-width:0;max-width:100%;
+}
+[data-conversation-variant="main"] [data-queue-dock] li > [class*="_actions"]{
+ gap:4px;margin-inline-start:auto;
+}
+
+/* Keep the native picker, attachment rail, preview, retry and remove actions. */
+[data-maimi-files]{display:none}
+[data-conversation-variant="main"] [data-composer-seat]:has([data-composer-card] input[type=file][multiple]) [data-maimi-files]{
+ display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;min-width:0;
+ margin-inline:var(--dsh-composer-side-clearance,16px);color:var(--mm-muted,CanvasText);
+ font-size:12px;line-height:1.5;
+}
+[data-maimi-files] button{
+ display:inline-flex;align-items:center;gap:5px;flex:none;padding:4px 9px;
+ min-height:30px;border:1px solid var(--mm-line,ButtonText);border-radius:10px;
+ background:var(--dsw-specific-input-major,Canvas);font:inherit;color:var(--mm-accent,ButtonText);cursor:pointer;
+}
+[data-maimi-files] button:hover:enabled{background:var(--mm-hover,ButtonFace)}
+[data-maimi-files] button:disabled{cursor:default;color:var(--mm-muted,GrayText)}
+[data-maimi-files] button:focus-visible{outline:2px solid var(--mm-accent,Highlight);outline-offset:1px}
+[data-maimi-files] [role=status]{flex:1 1 10em;min-width:0;overflow-wrap:anywhere}
+[data-maimi-files] [role=status]:empty{flex-basis:0}
+[data-maimi-files] [data-file-state=error]{color:var(--mm-error,CanvasText)}
+[data-maimi-files] [data-file-state=duplicate]{font-weight:600;color:var(--mm-ink,CanvasText)}
+[data-composer-card] [class$="_rail"][role=group]{
+ container-type:inline-size;
+ & [class*="_card"][title]{width:min(260px,100cqw)}
+ & [class$="_name"]{padding-right:22px}
+ & button[class*="_remove"]{opacity:1;width:22px;height:22px}
+ & [class$="_progressTrack"]{height:3px}
+ & [class$="_progressBar"]{background:var(--mm-accent,Highlight)}
+ & [class$="_meta"]{color:var(--mm-muted,CanvasText)}
+ & [class*="_metaFailed"]{color:var(--mm-error,CanvasText)}
+ & button:focus-visible{outline:2px solid var(--mm-accent,Highlight);outline-offset:-2px}
+}
+@media (prefers-reduced-motion:reduce){
+ [data-composer-card] [class$="_rail"] :is([class$="_spinner"],[class$="_progressBar"]){animation:none}
+}
+article[data-megmeet-project-result] button[title="下载文件"]{
+ max-width:100%;white-space:normal;overflow-wrap:anywhere;
+}
+article[data-megmeet-project-result]:has(button[title="下载文件"]:enabled)::after{
+ content:"点击文件后，可在浏览器下载记录中查看进度和保存位置。";
+ display:block;margin-top:8px;color:var(--mm-muted,CanvasText);font-size:12px;line-height:1.6;
+}

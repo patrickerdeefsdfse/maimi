@@ -40,6 +40,7 @@ USER 0
 RUN rm -rf /opt/dsh/review-skills /opt/dsh/employee-badges /opt/dsh/office-adapter /opt/dsh/toolkit/badge-task.mjs /opt/dsh/toolkit/drawing-extraction.mjs /opt/personal-cloud/office-bridge.mjs /opt/dsh/node_modules /opt/maimi-node-cache /opt/dsh/plugins/managed/context /opt/dsh/plugins/managed/files /opt/dsh/plugins/managed/r73/context /opt/dsh/plugins/managed/r73/files
 COPY --from=alpha-native --chown=0:0 /tmp/alpha/overlay/opt/ /opt/
 COPY --chown=0:0 personal-cloud/worker.mjs /opt/personal-cloud/worker.mjs
+COPY --chown=0:0 personal-cloud/managed-outputs-plugin.mjs personal-cloud/company-system-prompt.mjs /opt/personal-cloud/
 COPY --chown=0:0 personal-cloud/startup-listener.mjs personal-cloud/startup-catalog.mjs personal-cloud/native-task-context.mjs personal-cloud/native-model-scope.mjs /opt/personal-cloud/
 COPY --chown=0:0 dsh/toolkit/session-tools.mjs /opt/dsh/toolkit/session-tools.mjs
 RUN --network=none --mount=type=bind,source=.,target=/build-src,readonly \

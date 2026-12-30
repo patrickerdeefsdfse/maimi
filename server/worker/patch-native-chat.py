@@ -1,4 +1,4 @@
-"""Hide sales-review control lines in the reviewed chat renderers."""
+"""Project sales-review controls and scoped attachment actions onto pinned web clients."""
 
 import argparse
 import hashlib
@@ -9,6 +9,8 @@ UPSTREAM_SHA256 = "eef53e82b8cd584d2f0e543a4a93395f9d90df3bba1218891bd99d07d788d
 RELEASE_SHA256 = "61c1664bac123ebd3227f398e9b8d7480c3fdc062cfad7ca59039a4893eef604"
 
 RENDERERS = {
+    "06e144a1cec8444a52e6ecf34089c5d969e9e89e19f75074c6129c7ef31026ef":
+        "7e7e3c3ed00a5a16bc11c87d0e281941633238920176213bbaa996d9d3b4b906",
     "e5d7810390247698b94119560f46708b095d2c3901925c7118b583634f322e7a":
         "04dbd440f34d9219c178ee02ef2021bf25c29816202cbdc7f538b94c81d04d7e",
     UPSTREAM_SHA256: RELEASE_SHA256,
@@ -29,8 +31,55 @@ if(!interrupted&&blocks.length&&!withoutReviewMarkers.length)return null;
 blocks=withoutReviewMarkers;'''
 
 
+# This is a web-only, digest-pinned renderer. Only actual user nodes receive
+# the slot's conversation id. Never match a sent card by filename, current
+# tab, or an assistant-supplied text string.
+RC401 = "06e144a1cec8444a52e6ecf34089c5d969e9e89e19f75074c6129c7ef31026ef"
+RC401_SENT = "874c0ac8b60714e469caa5ebcc621f4eab8ff1975c31877d965059fdb2865efe"
+SENT_ACTIONS = r'''function maimiSentActions(ctx,sessionId,file){
+ if(typeof sessionId!=="string"||!/^(?:session-)?[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(sessionId))return null;
+ const hash=/^sha256:([a-f0-9]{64})$/.exec(file?.attachmentId)?.[1],name=file?.name;
+ if(!hash||typeof name!=="string"||!name||name.length>255||name==="."||name===".."||/[\\/\x00-\x1f\x7f]/.test(name))return null;
+ const path="/state/dsh/attachments/v1/files/"+hash.slice(0,2)+"/"+hash+"/"+name;
+ const style={color:"inherit",background:"none",border:0,padding:"2px 5px",cursor:"pointer",fontSize:12,fontWeight:500,lineHeight:"18px",whiteSpace:"nowrap",textDecoration:"underline",textUnderlineOffset:3};
+ const canPreview=/\.(?:pdf|docx?|xlsx?|pptx?|txt|md|csv|png|gif|webp|jpe?g)$/i.test(name)&&typeof ctx.sidebarRight?.openResource==="function";
+ return react_jsx_runtime.jsxs("span",{"data-maimi-sent-actions":true,style:{display:"flex",flexDirection:"column",flexShrink:0},children:[
+  canPreview?react_jsx_runtime.jsx("button",{type:"button",style,"aria-label":"预览 "+name,onClick:event=>{event.stopPropagation();ctx.sidebarRight.openResource(sessionFileAddress(sessionId,path))},children:"预览"}):null,
+  react_jsx_runtime.jsx("a",{style,"aria-label":"下载 "+name,download:name,referrerPolicy:"no-referrer",href:"/v1/personal-cloud/web/file?"+new URLSearchParams({session_id:sessionId,path}),onClick:event=>event.stopPropagation(),children:"下载"})
+ ]})
+}
+'''.encode('utf-8')
+
+
+def sent_cards(raw):
+    changes = [
+        (b'function UserContent({content,', SENT_ACTIONS + b'function UserContent({maimiActions,content,'),
+        (b'})]})]},' + b'`file:${index}`))}),showBubble',
+         b'})]}) ,maimiActions?.(attachment.file)]},' + b'`file:${index}`))}),showBubble'),
+        (b'function UserStyleBubble({node,', b'function UserStyleBubble({maimiActions,node,'),
+        (b'{content:prepared,loadImage,facts,interactive}', b'{maimiActions,content:prepared,loadImage,facts,interactive}'),
+        (b'function UserMessageNodeView({node,', b'function UserMessageNodeView({maimiActions,node,'),
+        (b'{node,renderSlotChain,content:data.content,interactive:true,',
+         b'{maimiActions,node,renderSlotChain,content:data.content,interactive:true,'),
+        (b'key:`user`,locale:NS,children:{"conversation.chat.user.before"',
+         b'key:`user`,locale:NS,inject:sessionId=>({maimiActions:file=>maimiSentActions(ctx,sessionId,file)}),children:{"conversation.chat.user.before"'),
+    ]
+    for anchor, replacement in changes:
+        if raw.count(anchor) != 1:
+            raise ValueError("Unrecognized sent attachment renderer")
+        raw = raw.replace(anchor, replacement)
+    return raw
+
+
 def render(raw):
     digest = hashlib.sha256(raw).hexdigest()
+    if digest == RC401_SENT:
+        return raw
+    if digest == RENDERERS[RC401]:
+        result = sent_cards(raw)
+        if hashlib.sha256(result).hexdigest() != RC401_SENT:
+            raise ValueError("Unexpected sent attachment controls")
+        return result
     if digest in RENDERERS.values():
         return raw
     if digest not in RENDERERS:
@@ -44,7 +93,7 @@ def render(raw):
     result = raw[:start] + region.replace(anchor, PROJECTION + anchor) + raw[end:]
     if hashlib.sha256(result).hexdigest() != RENDERERS[digest]:
         raise ValueError("Patched native chat differs from the qualified release")
-    return result
+    return render(result) if digest == RC401 else result
 
 
 def main():

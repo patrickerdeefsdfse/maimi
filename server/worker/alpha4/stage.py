@@ -37,6 +37,7 @@ for relative in (
     "dsh/plugins/managed/r73/package.json",
     "dsh/plugins/managed/r73/policy.mjs",
     "dsh/plugins/managed/r73/genui/package.json",
+    "dsh/plugins/managed/r73/genui/index.mjs",
     "dsh/toolkit/adapter/index.mjs",
     "dsh/toolkit/adapter/project-tool-request.mjs",
     "dsh/toolkit/connector-failure.mjs",
@@ -49,6 +50,7 @@ for relative in (
     "personal-cloud/distributed-skills.mjs",
     "personal-cloud/catalog.mjs",
     "personal-cloud/company-workspace-controller.mjs",
+    "personal-cloud/workspace-backend.mjs",
     "personal-cloud/enterprise-profile.mjs",
     "personal-cloud/managed-profile.mjs",
     "personal-cloud/native-history-plugin.mjs",
@@ -71,7 +73,7 @@ shutil.copyfile(
 )
 subprocess.run([
     sys.executable, "-IB", str(company / "render_client.py"), "--installed-client",
-    "/opt/dsh/plugins/company-ui/client.js", "--verify-shipped", "--output",
+    "/opt/dsh/plugins/company-ui/client.js", "--portal-routes", "--verify-shipped", "--output",
     str(install / "plugins/company-ui/client.js"),
 ], check=True)
 chat = official / "dsh-client-ui-chat/lib/client.js"

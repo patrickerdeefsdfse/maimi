@@ -17,7 +17,7 @@ const upstream=await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-atta
 const scope=new AsyncLocalStorage();
 const SID=/^(?:session-)?[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const MAX=32*1024**2, CACHE_MAX=128*1024**2, CACHE_SECONDS=300;
-const CACHE_ENTRIES_MAX=128, CACHE_PINS_MAX=64;
+const CACHE_ENTRIES_MAX=128, CACHE_PINS_MAX=64, RECHECK_MS=8000, REFRESH_MS=30000;
 export const CACHE_MARKER='maimi-cache-entry.json',CACHE_SCHEMA='maimi-r73-attachment-cache/v1';
 const fail=message=>{throw new AttachmentError(message,'INVALID_ATTACHMENT_REF');};
 const cacheError=(code,message)=>Object.assign(Error(message),{code});
@@ -144,18 +144,74 @@ export class ManagedAttachmentStore extends AttachmentStore {
   }
   if(this.cacheBlocked)this.cacheBytes=Math.max(this.cacheBytes,CACHE_MAX);
  }
- async writeMarker(item){
-  const marker={...item.marker,pins:item.pins.size,uncertain:item.uncertain};
+ async writeMarker(item,window={}){
+  const marker={...item.marker,...window,pins:item.pins.size,uncertain:item.uncertain};
   const next=join(item.root,CACHE_MARKER+'.new-'+randomUUID());
   try{await writeFile(next,JSON.stringify(marker)+'\n',{mode:0o600,flag:'wx'});await rename(next,join(item.root,CACHE_MARKER));item.marker=marker;}
   finally{await rm(next,{force:true}).catch(()=>{});}
  }
+ // Cache TTL and explicit revocation are different. A background job may
+ // still hold its original path when the five-minute cache grant runs out.
+ // Never release its pin, replay its command, or infer execution completion.
+ renewable(item){
+  const m=item.marker,now=this.now();
+  return !this.closed&&!this.cacheBlocked&&!item.recovered&&!item.uncertain&&!item.revoked
+   &&item.pins.size>0&&item.expires<=now&&Date.parse(m.source_expires_at)>now
+   &&m.owner===this.owner&&m.generation===this.generation&&m.session_id===item.sessionId
+   &&[...item.pins].every(id=>{const lease=this.leases.get(id);return lease?.sessionId===item.sessionId&&!lease.uncertain;});
+ }
+ async renewPinned(key,item,signal,prior){
+  if(!this.renewable(item))return;
+  const pins=[...item.pins],issued=this.now(),marker=item.marker;
+  const request={sessionId:item.sessionId,signal,body:{sha256:marker.sha256,name:basename(item.path),bytes:item.bytes}};
+  // Never hold the cache mutex across the bridge or a file checksum. A
+  // concurrent invalidate, failed release, or replacement must win the race.
+  let until,verified;
+  try{
+   signal.throwIfAborted();
+   const meta=prior||await this.transport('resolve',request);
+   if(meta?.status!=='active'||meta.file_id!==item.fileId||meta.name!==request.body.name
+      ||meta.sha256!==marker.sha256||meta.expected_bytes!==item.bytes)return;
+   until=Math.min(issued+CACHE_SECONDS*1000,Date.parse(marker.source_expires_at),Date.parse(meta.expires_at));
+   if(!Number.isFinite(until)||until<=this.now())return;
+   const object=join(item.root,marker.relative_files[0].path);
+   const [stored,alias]=await Promise.all([lstat(object),lstat(item.path)]);
+   if(!stored.isFile()||!alias.isFile()||stored.size!==item.bytes||stored.dev!==alias.dev
+      ||stored.ino!==alias.ino||stored.nlink!==2||alias.nlink!==2)return;
+   const hash=createHash('sha256');let count=0;
+   for await(const chunk of createReadStream(object,{signal,flags:constants.O_RDONLY|constants.O_NOFOLLOW})){
+    count+=chunk.length;if(count>item.bytes)return;hash.update(chunk);
+   }
+   if(count!==item.bytes||hash.digest('hex')!==marker.sha256)return;
+   verified=stored;
+  }catch{return;}
+  await this.cacheLock.run(async()=>{
+   if(signal.aborted||this.cache.get(key)!==item||!this.renewable(item)||!pins.some(id=>item.pins.has(id)))return;
+   const files=await Promise.all(marker.relative_files.map(f=>lstat(join(item.root,f.path)))).catch(()=>null);
+   if(!files?.every(f=>f.isFile()&&f.dev===verified.dev&&f.ino===verified.ino&&f.size===item.bytes
+     &&f.nlink===2&&f.mtimeMs===verified.mtimeMs&&f.ctimeMs===verified.ctimeMs))return;
+   if(signal.aborted||until<=this.now())return;
+   // Publish a new, bounded grant on the verified copy. created_at is the
+   // issue time of this marker; the original source deadline never changes.
+   await this.writeMarker(item,{created_at:new Date(issued).toISOString(),expires_at:new Date(until).toISOString()});
+   item.expires=until;
+  });
+ }
  async borrowSession(sessionId){
+  if(!SID.test(sessionId||''))throw Error('ATTACHMENT_CACHE_SESSION_INVALID');
+  await this.ready;
+  let deadline;
+  for(const [key,item] of this.cache){
+   if(item.sessionId!==sessionId||!this.renewable(item))continue;
+   deadline??=AbortSignal.timeout(RECHECK_MS);
+   await this.renewPinned(key,item,deadline);
+  }
   return this.cacheLock.run(async()=>{
    await this.ready;if(this.closed||this.cacheBlocked)throw cacheError('ATTACHMENT_CACHE_UNAVAILABLE','工作区暂时无法读取附件，请稍后重试。');
-   if(!SID.test(sessionId||''))throw Error('ATTACHMENT_CACHE_SESSION_INVALID');
    if([...this.leases.values()].some(lease=>lease.sessionId===sessionId&&lease.uncertain))throw cacheError('ATTACHMENT_CACHE_OUTCOME_UNKNOWN','上一次使用附件的操作结果尚未确认。请先核对任务是否完成，再决定是否重试。');
    if(this.leases.size>=CACHE_PINS_MAX)throw Error('ATTACHMENT_CACHE_PINS_FULL');
+   // An idle expired copy must not block unrelated helpers until the next timer tick.
+   await this._sweep(null,sessionId);
    // Never grant a fresh operation access to expired or uncertain copies.
    // A recovered copy with no outstanding use stays charged and untouched.
    // Only newly staged bytes from the current generation can be lent again.
@@ -332,7 +388,16 @@ export class ManagedAttachmentStore extends AttachmentStore {
   const item=this.cache.get(session+':'+keyOf(ref));return item&&!item.uncertain&&!item.revoked&&item.expires>this.now()?item.path:undefined;
  }
  imageHostPath(ref){checkedRef(ref);return undefined;}
- async _sweep(ids=null){await this.ready;for(const [key,item]of this.cache){if(!item.revoked&&item.expires>this.now()&&!ids?.has(item.fileId))continue;item.revoked=true;if(item.pins.size||item.uncertain||item.recovered)continue;await removeLocalCopy(item.root);this.cache.delete(key);this.cacheBytes-=item.bytes;}}
+ async _sweep(ids=null,sessionId=null){
+  await this.ready;
+  for(const [key,item]of this.cache){
+   if(sessionId!==null&&item.sessionId!==sessionId)continue;
+   if(ids?.has(item.fileId))item.revoked=true;
+   if(!item.revoked&&item.expires>this.now())continue;
+   if(item.pins.size||item.uncertain||item.recovered)continue;
+   await removeLocalCopy(item.root);this.cache.delete(key);this.cacheBytes-=item.bytes;
+  }
+ }
  async sweep(){return this.cacheLock.run(()=>this._sweep());}
  async invalidate(ids){return this.cacheLock.run(()=>this._sweep(new Set(ids)));}
  async close(){this.closed=true;clearInterval(this.timer);await this.cacheLock.run(async()=>{await this.ready;for(const [key,item]of this.cache){item.revoked=true;if(item.pins.size||item.uncertain||item.recovered)continue;await removeLocalCopy(item.root);this.cache.delete(key);this.cacheBytes-=item.bytes;}});}
@@ -359,7 +424,20 @@ export class ManagedAttachmentStore extends AttachmentStore {
    current.push({ref,metadata});
   }
   for(const {ref,metadata}of current){
-   const existing=this.cache.get(sessionId+':'+keyOf(ref));if(existing&&existing.expires>this.now())continue;
+   const key=sessionId+':'+keyOf(ref),existing=this.cache.get(key);
+   if(existing){
+    if(this.renewable(existing)){
+     const timeout=AbortSignal.timeout(RECHECK_MS);
+     await this.renewPinned(key,existing,signal?AbortSignal.any([timeout,signal]):timeout,metadata);
+     signal?.throwIfAborted();
+    }
+    if(existing.expires>this.now()&&!existing.revoked&&!existing.uncertain&&existing.fileId===metadata.file_id){
+     // Refresh idle, near-expiry copies before a new turn only if this buys
+     // time and the temporary duplicate fits the existing cache limits.
+     if(existing.pins.size||existing.expires-this.now()>REFRESH_MS||existing.expires>=Date.parse(metadata.expires_at)
+        ||ref.bytes>CACHE_MAX-this.cacheBytes||this.cache.size+this.emptyShells>=CACHE_ENTRIES_MAX)continue;
+    }
+   }
    let response;
    try{response=await this.transport('read',{...this.context(),body:{file_id:metadata.file_id},signal});}
    catch(error){if(error.status===404||error.status===410)continue;throw error;}

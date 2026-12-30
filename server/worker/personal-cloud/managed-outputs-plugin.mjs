@@ -40,6 +40,29 @@ async function directoryIdentity(directory,workspaceRoot){
  return identity(await lstat(directory,{bigint:true}));
 }
 
+// Generated files only. A small structural screen catches interrupted writes
+// and broken xref pointers. This is not a parser or a guarantee of rendering.
+async function pdfEnvelope(handle,size){
+ async function readAt(start,limit){
+  const buf=Buffer.alloc(Math.min(size-start,limit));
+  let offset=0;
+  while(offset<buf.length){
+   const {bytesRead}=await handle.read(buf,offset,buf.length-offset,start+offset);
+   if(!bytesRead)throw Error('source changed');
+   offset+=bytesRead;
+  }
+  return buf.toString('latin1');
+ }
+ if(size<24||!/^%PDF-(?:1\.[0-7]|2\.0)[\r\n]/.test(await readAt(0,10)))return false;
+ const tail=await readAt(Math.max(0,size-4096),4096);
+ const marker=/\bstartxref[\x00\t\n\f\r ]+([0-9]{1,20})[\x00\t\n\f\r ]+%%EOF[\x00\t\n\f\r ]*$/.exec(tail);
+ if(!marker)return false;
+ const position=Number(marker[1]);
+ if(!Number.isSafeInteger(position)||position<9||position>=size-tail.length+marker.index)return false;
+ // Accept both traditional xref tables and the indirect stream form.
+ return /^(?:xref\s+\d+\s+\d+\s|\d+\s+\d+\s+obj\s*<<)/.test(await readAt(position,256));
+}
+
 export async function scanDirectory(directory,{workspaceRoot='/workspace',expectedIdentity,acknowledged=new Map(),signal,limits=LIMITS}={}){
  const before=await directoryIdentity(directory,workspaceRoot);
  if(expectedIdentity!==before)throw Error('managed output directory changed');
@@ -67,6 +90,9 @@ export async function scanDirectory(directory,{workspaceRoot='/workspace',expect
     if(files.length>=limits.files||bytes+size>limits.bytes){capped=true;break;}
     handle=await open(p,constants.O_RDONLY|(constants.O_NOFOLLOW||0));
     if(version(await handle.stat({bigint:true}))!==ver)throw Error('source changed');
+    if(/\.pdf$/i.test(item.name)&&!await pdfEnvelope(handle,size)){
+     retained.push({path:p,reason:'PDF_INCOMPLETE'});continue;
+    }
     const hash=createHash('sha256');let count=0;
     for await(const chunk of handle.createReadStream({autoClose:false})){
      signal?.throwIfAborted();count+=chunk.length;if(count>size)throw Error('source grew');hash.update(chunk);
@@ -129,7 +155,9 @@ export class ManagedOutputs {
      for(const file of value.published)r.acknowledged.set(file.path,file.version);
      retained+=value.retained.length;
     }
-    r.published_files=r.acknowledged.size;r.pending_files=retained;r.status=retained?'attention':'saved';r.message=retained?warning:'';
+    const incomplete=snapshot.retained.some(file=>file.reason==='PDF_INCOMPLETE');
+    r.published_files=r.acknowledged.size;r.pending_files=retained;r.status=retained?'attention':'saved';
+    r.message=incomplete?'有 PDF 未通过文件结构检查，尚未保存到云端。请等待写入完成或从指定原稿重新导出，再核对预览。':retained?warning:'';
    }catch(error){r.status='attention';r.pending_files=Math.max(1,r.pending_files);r.message=warning;this.logger.warn('MANAGED_OUTPUTS_NOT_PUBLISHED');}
    return this.status(root);
   }).finally(()=>{r.flight=null;});

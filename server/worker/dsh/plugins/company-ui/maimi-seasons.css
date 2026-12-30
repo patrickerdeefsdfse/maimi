@@ -1,0 +1,823 @@
+/* Megmeet Desktop Chat - Festival Decorations (.mm-festival)
+ * Pure CSS + inline SVG layers, zero external dependencies.
+ * Light / dark theme aware, narrow-window safe, reduced-motion respectful.
+ */
+
+.mm-festival-host {
+  pointer-events: none;
+  overflow: visible;
+}
+
+.mm-festival-layer,
+.mm-festival-layer *,
+.mm-festival-layer *::before,
+.mm-festival-layer *::after {
+  box-sizing: border-box;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.mm-festival-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  overflow: visible;
+  pointer-events: none;
+
+  /* Light theme defaults */
+  --mm-festival-snow-top: #ffffff;
+  --mm-festival-snow-mid: #f4f9ff;
+  --mm-festival-snow-shade: #d5e6f6;
+  --mm-festival-snow-lip: #bdd7ef;
+  --mm-festival-snow-shadow: rgba(96, 150, 206, 0.34);
+  --mm-festival-snow-shadow-deep: rgba(62, 114, 174, 0.24);
+  --mm-festival-snow-rim: rgba(128, 176, 224, 0.56);
+  --mm-festival-flake-fill: #8bb8de;
+  --mm-festival-flake-stroke: #6fa3d2;
+  --mm-festival-flake-shadow: rgba(74, 130, 190, 0.22);
+
+  --mm-festival-green-core: #0ca678;
+  --mm-festival-green-glow: rgba(18, 184, 134, 0.48);
+  --mm-festival-green-halo: rgba(32, 201, 151, 0.2);
+
+  --mm-festival-red-top: #c22525;
+  --mm-festival-red-mid: #9e1b1b;
+  --mm-festival-red-deep: #6f1212;
+  --mm-festival-red-bright: #e03131;
+  --mm-festival-gold-hi: #f8e5a8;
+  --mm-festival-gold-mid: #d7a843;
+  --mm-festival-gold-deep: #8f6518;
+  --mm-festival-couplet-text: #f9e6ad;
+  --mm-festival-couplet-text-shadow: 0 1px 0 rgba(78, 12, 12, 0.72);
+  --mm-festival-couplet-shadow: 0 5px 14px rgba(102, 24, 18, 0.22), 0 1px 3px rgba(0, 0, 0, 0.14);
+  --mm-festival-cracker-shadow: rgba(118, 28, 18, 0.26);
+  --mm-festival-spark-core: #f97316;
+  --mm-festival-spark-tip: #d9480f;
+  --mm-festival-spark-glow: rgba(249, 115, 22, 0.45);
+  --mm-festival-spring-rim: rgba(215, 168, 67, 0.42);
+}
+
+/* OS dark preference fallback (yields to explicit light theme) */
+@media (prefers-color-scheme: dark) {
+  .mm-festival-layer {
+    --mm-festival-snow-top: #f7fbff;
+    --mm-festival-snow-mid: #dcebf8;
+    --mm-festival-snow-shade: #a8cbe8;
+    --mm-festival-snow-lip: #7fb2dc;
+    --mm-festival-snow-shadow: rgba(116, 192, 252, 0.26);
+    --mm-festival-snow-shadow-deep: rgba(6, 18, 32, 0.56);
+    --mm-festival-snow-rim: rgba(147, 197, 253, 0.42);
+    --mm-festival-flake-fill: #e7f4ff;
+    --mm-festival-flake-stroke: #cbe6fc;
+    --mm-festival-flake-shadow: rgba(125, 211, 252, 0.28);
+
+    --mm-festival-green-core: #42e0ab;
+    --mm-festival-green-glow: rgba(18, 184, 134, 0.68);
+    --mm-festival-green-halo: rgba(52, 211, 153, 0.28);
+
+    --mm-festival-red-top: #cb2d2d;
+    --mm-festival-red-mid: #a61e1e;
+    --mm-festival-red-deep: #6b1111;
+    --mm-festival-red-bright: #ef4444;
+    --mm-festival-gold-hi: #fbedba;
+    --mm-festival-gold-mid: #dfb14d;
+    --mm-festival-gold-deep: #8c631a;
+    --mm-festival-couplet-text: #fcebc0;
+    --mm-festival-couplet-text-shadow: 0 1px 1px rgba(48, 8, 8, 0.85);
+    --mm-festival-couplet-shadow: 0 6px 18px rgba(0, 0, 0, 0.48), 0 0 10px rgba(217, 72, 15, 0.16);
+    --mm-festival-cracker-shadow: rgba(0, 0, 0, 0.46);
+    --mm-festival-spark-core: #fef08a;
+    --mm-festival-spark-tip: #fb923c;
+    --mm-festival-spark-glow: rgba(251, 146, 60, 0.62);
+    --mm-festival-spring-rim: rgba(244, 200, 96, 0.34);
+  }
+}
+
+/* Explicit light theme override */
+:is(
+  html[data-ds-theme-source] body:not([data-ds-dark-theme]),
+  [data-theme="light"],
+  [data-color-mode="light"],
+  [data-mode="light"],
+  .light,
+  .theme-light,
+  .is-light
+) .mm-festival-layer,
+.mm-festival-host:is(
+  [data-theme="light"],
+  [data-color-mode="light"],
+  [data-mode="light"],
+  .light,
+  .theme-light,
+  .is-light
+) .mm-festival-layer {
+  --mm-festival-snow-top: #ffffff;
+  --mm-festival-snow-mid: #f4f9ff;
+  --mm-festival-snow-shade: #d5e6f6;
+  --mm-festival-snow-lip: #bdd7ef;
+  --mm-festival-snow-shadow: rgba(96, 150, 206, 0.34);
+  --mm-festival-snow-shadow-deep: rgba(62, 114, 174, 0.24);
+  --mm-festival-snow-rim: rgba(128, 176, 224, 0.56);
+  --mm-festival-flake-fill: #8bb8de;
+  --mm-festival-flake-stroke: #6fa3d2;
+  --mm-festival-flake-shadow: rgba(74, 130, 190, 0.22);
+
+  --mm-festival-green-core: #0ca678;
+  --mm-festival-green-glow: rgba(18, 184, 134, 0.48);
+  --mm-festival-green-halo: rgba(32, 201, 151, 0.2);
+
+  --mm-festival-red-top: #c22525;
+  --mm-festival-red-mid: #9e1b1b;
+  --mm-festival-red-deep: #6f1212;
+  --mm-festival-red-bright: #e03131;
+  --mm-festival-gold-hi: #f8e5a8;
+  --mm-festival-gold-mid: #d7a843;
+  --mm-festival-gold-deep: #8f6518;
+  --mm-festival-couplet-text: #f9e6ad;
+  --mm-festival-couplet-text-shadow: 0 1px 0 rgba(78, 12, 12, 0.72);
+  --mm-festival-couplet-shadow: 0 5px 14px rgba(102, 24, 18, 0.22), 0 1px 3px rgba(0, 0, 0, 0.14);
+  --mm-festival-cracker-shadow: rgba(118, 28, 18, 0.26);
+  --mm-festival-spark-core: #f97316;
+  --mm-festival-spark-tip: #d9480f;
+  --mm-festival-spark-glow: rgba(249, 115, 22, 0.45);
+  --mm-festival-spring-rim: rgba(215, 168, 67, 0.42);
+}
+
+/* Explicit dark theme override */
+:is(
+  body[data-ds-dark-theme],
+  [data-theme="dark"],
+  [data-color-mode="dark"],
+  [data-mode="dark"],
+  .dark,
+  .theme-dark,
+  .is-dark
+) .mm-festival-layer,
+.mm-festival-host:is(
+  [data-theme="dark"],
+  [data-color-mode="dark"],
+  [data-mode="dark"],
+  .dark,
+  .theme-dark,
+  .is-dark
+) .mm-festival-layer {
+  --mm-festival-snow-top: #f7fbff;
+  --mm-festival-snow-mid: #dcebf8;
+  --mm-festival-snow-shade: #a8cbe8;
+  --mm-festival-snow-lip: #7fb2dc;
+  --mm-festival-snow-shadow: rgba(116, 192, 252, 0.26);
+  --mm-festival-snow-shadow-deep: rgba(6, 18, 32, 0.56);
+  --mm-festival-snow-rim: rgba(147, 197, 253, 0.42);
+  --mm-festival-flake-fill: #e7f4ff;
+  --mm-festival-flake-stroke: #cbe6fc;
+  --mm-festival-flake-shadow: rgba(125, 211, 252, 0.28);
+
+  --mm-festival-green-core: #42e0ab;
+  --mm-festival-green-glow: rgba(18, 184, 134, 0.68);
+  --mm-festival-green-halo: rgba(52, 211, 153, 0.28);
+
+  --mm-festival-red-top: #cb2d2d;
+  --mm-festival-red-mid: #a61e1e;
+  --mm-festival-red-deep: #6b1111;
+  --mm-festival-red-bright: #ef4444;
+  --mm-festival-gold-hi: #fbedba;
+  --mm-festival-gold-mid: #dfb14d;
+  --mm-festival-gold-deep: #8c631a;
+  --mm-festival-couplet-text: #fcebc0;
+  --mm-festival-couplet-text-shadow: 0 1px 1px rgba(48, 8, 8, 0.85);
+  --mm-festival-couplet-shadow: 0 6px 18px rgba(0, 0, 0, 0.48), 0 0 10px rgba(217, 72, 15, 0.16);
+  --mm-festival-cracker-shadow: rgba(0, 0, 0, 0.46);
+  --mm-festival-spark-core: #fef08a;
+  --mm-festival-spark-tip: #fb923c;
+  --mm-festival-spark-glow: rgba(251, 146, 60, 0.62);
+  --mm-festival-spring-rim: rgba(244, 200, 96, 0.34);
+}
+
+/* =====================================================================
+ * CHRISTMAS — Snowdrifts, ice-blue cast shadow, flakes & green glints
+ * All vertical elements constrained strictly within [-24px, +14px].
+ * ===================================================================== */
+
+.mm-festival-christmas-rim {
+  position: absolute;
+  top: 0;
+  left: 20px;
+  right: 20px;
+  height: 1px;
+  border-radius: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--mm-festival-snow-rim) 14%,
+    var(--mm-festival-snow-rim) 86%,
+    transparent 100%
+  );
+  opacity: 0.72;
+}
+
+.mm-festival-snow-wrap {
+  position: absolute;
+  top: -22px;
+  left: 0;
+  right: 0;
+  height: 44px;
+  overflow: visible;
+}
+
+.mm-festival-snow-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* Subtle Megmeet green micro fairy lights along the snow ridge */
+.mm-festival-lights {
+  position: absolute;
+  top: -16px;
+  left: 0;
+  right: 0;
+  height: 22px;
+}
+
+.mm-festival-light {
+  position: absolute;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    #ffffff 0%,
+    var(--mm-festival-green-core) 38%,
+    var(--mm-festival-green-glow) 68%,
+    transparent 100%
+  );
+  box-shadow: 0 0 8px 1px var(--mm-festival-green-halo);
+  transform: translate(-50%, -50%);
+  opacity: 0.56;
+  animation: mm-festival-twinkle 6s ease-in-out infinite;
+  will-change: opacity, transform;
+}
+
+.mm-festival-light--1 { left: 10.5%; top: 10px; width: 6px; height: 6px; animation-duration: 5.4s; animation-delay: -0.8s; }
+.mm-festival-light--2 { left: 20.5%; top: 12px; width: 5px; height: 5px; animation-duration: 6.8s; animation-delay: -3.1s; }
+.mm-festival-light--3 { left: 29.8%; top: 15px; width: 4.5px; height: 4.5px; animation-duration: 5.9s; animation-delay: -1.6s; }
+.mm-festival-light--4 { left: 51.6%; top: 14px; width: 5.5px; height: 5.5px; animation-duration: 7.2s; animation-delay: -4.4s; }
+.mm-festival-light--5 { left: 72.6%; top: 15px; width: 4.5px; height: 4.5px; animation-duration: 6.3s; animation-delay: -2.2s; }
+.mm-festival-light--6 { left: 80.2%; top: 11px; width: 6px; height: 6px; animation-duration: 5.6s; animation-delay: -5.0s; }
+.mm-festival-light--7 { left: 90.8%; top: 10px; width: 5px; height: 5px; animation-duration: 6.5s; animation-delay: -1.1s; }
+
+/* Constrained falling band: strictly [-22px, +10px] relative to box top */
+.mm-festival-flakes {
+  position: absolute;
+  top: -22px;
+  left: 16px;
+  right: 16px;
+  height: 32px;
+  overflow: hidden;
+}
+
+.mm-festival-flake {
+  position: absolute;
+  top: 0;
+  color: var(--mm-festival-flake-fill);
+  filter: drop-shadow(0 1px 1.5px var(--mm-festival-flake-shadow));
+  opacity: 0;
+  animation: mm-festival-snowfall 8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.mm-festival-flake svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.mm-festival-flake--dot {
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 35% 35%,
+    #ffffff 0%,
+    var(--mm-festival-flake-fill) 78%,
+    transparent 100%
+  );
+  filter: none;
+  box-shadow: 0 1px 2px var(--mm-festival-flake-shadow);
+}
+
+.mm-festival-flake--1  { left: 6%;  width: 7.5px; height: 7.5px; animation-duration: 8.6s; animation-delay: -1.2s; --mm-festival-drift: 4px; }
+.mm-festival-flake--2  { left: 15%; width: 4px;   height: 4px;   animation-duration: 6.8s; animation-delay: -4.6s; --mm-festival-drift: -3px; }
+.mm-festival-flake--3  { left: 26%; width: 6.5px; height: 6.5px; animation-duration: 9.4s; animation-delay: -2.8s; --mm-festival-drift: 5px; }
+.mm-festival-flake--4  { left: 37%; width: 3.5px; height: 3.5px; animation-duration: 7.2s; animation-delay: -5.4s; --mm-festival-drift: -4px; }
+.mm-festival-flake--5  { left: 46%; width: 8px;   height: 8px;   animation-duration: 10.2s; animation-delay: -6.9s; --mm-festival-drift: 3px; }
+.mm-festival-flake--6  { left: 57%; width: 4px;   height: 4px;   animation-duration: 6.6s; animation-delay: -0.9s; --mm-festival-drift: -3px; }
+.mm-festival-flake--7  { left: 68%; width: 7px;   height: 7px;   animation-duration: 9.0s; animation-delay: -3.7s; --mm-festival-drift: 4px; }
+.mm-festival-flake--8  { left: 78%; width: 3.5px; height: 3.5px; animation-duration: 7.6s; animation-delay: -6.0s; --mm-festival-drift: -4px; }
+.mm-festival-flake--9  { left: 88%; width: 7.5px; height: 7.5px; animation-duration: 8.8s; animation-delay: -2.0s; --mm-festival-drift: 3px; }
+.mm-festival-flake--10 { left: 95%; width: 4px;   height: 4px;   animation-duration: 7.0s; animation-delay: -4.1s; --mm-festival-drift: -3px; }
+
+/* =====================================================================
+ * SPRING — Mini red-gold firecrackers, sparks & outer side couplets
+ * No banner (横批). Top elements strictly within [-24px, +11px].
+ * ===================================================================== */
+
+.mm-festival-spring-rim {
+  position: absolute;
+  top: 0;
+  left: 24px;
+  right: 24px;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--mm-festival-spring-rim) 18%,
+    transparent 52%,
+    var(--mm-festival-spring-rim) 84%,
+    transparent 100%
+  );
+  opacity: 0.72;
+}
+
+.mm-festival-corner-knot {
+  position: absolute;
+  top: -7px;
+  left: 26px;
+  width: 34px;
+  height: 15px;
+  overflow: visible;
+  filter: drop-shadow(0 2px 3px var(--mm-festival-cracker-shadow));
+}
+
+.mm-festival-corner-knot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.mm-festival-crackers {
+  position: absolute;
+  top: -19px;
+  right: 20px;
+  width: 132px;
+  height: 30px;
+  overflow: visible;
+}
+
+.mm-festival-crackers-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.mm-festival-tassel-sway {
+  transform-box: fill-box;
+  transform-origin: top center;
+  animation: mm-festival-sway-tiny 6.6s ease-in-out infinite;
+}
+
+.mm-festival-ember-glow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mm-festival-ember 1.9s ease-in-out infinite;
+}
+
+/* Sparks tightly bounded above top-right fuse: [-24px, +6px] */
+.mm-festival-sparks {
+  position: absolute;
+  top: -24px;
+  right: 4px;
+  width: 58px;
+  height: 30px;
+  overflow: hidden;
+}
+
+.mm-festival-spark {
+  position: absolute;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    #fff9db 0%,
+    var(--mm-festival-spark-core) 52%,
+    var(--mm-festival-spark-tip) 100%
+  );
+  box-shadow: 0 0 4px 1px var(--mm-festival-spark-glow);
+  opacity: 0;
+  animation: mm-festival-spark-rise 3.6s ease-out infinite;
+  will-change: transform, opacity;
+}
+
+.mm-festival-spark--dash {
+  border-radius: 2px;
+  transform-origin: center;
+}
+
+.mm-festival-spark--1 { right: 27px; top: 18px; width: 2.5px; height: 2.5px; --mm-festival-sx: -6px; --mm-festival-sy: -12px; animation-duration: 3.1s; animation-delay: -0.4s; }
+.mm-festival-spark--2 { right: 25px; top: 18px; width: 2px;   height: 4px;   --mm-festival-sx: 5px;  --mm-festival-sy: -13px; animation-duration: 2.8s; animation-delay: -1.6s; }
+.mm-festival-spark--3 { right: 28px; top: 17px; width: 2px;   height: 2px;   --mm-festival-sx: -11px; --mm-festival-sy: -9px; animation-duration: 3.7s; animation-delay: -2.2s; }
+.mm-festival-spark--4 { right: 24px; top: 19px; width: 2.5px; height: 2.5px; --mm-festival-sx: 11px; --mm-festival-sy: -10px; animation-duration: 3.4s; animation-delay: -0.9s; }
+.mm-festival-spark--5 { right: 26px; top: 17px; width: 1.8px; height: 3.6px; --mm-festival-sx: 1px;  --mm-festival-sy: -13px; animation-duration: 2.6s; animation-delay: -2.9s; }
+.mm-festival-spark--6 { right: 29px; top: 19px; width: 2px;   height: 2px;   --mm-festival-sx: -13px; --mm-festival-sy: -6px; animation-duration: 3.9s; animation-delay: -1.3s; }
+.mm-festival-spark--7 { right: 23px; top: 18px; width: 1.8px; height: 1.8px; --mm-festival-sx: 14px; --mm-festival-sy: -7px; animation-duration: 3.5s; animation-delay: -2.6s; }
+
+/* Side Mini Couplets — placed outside left & right edges, no banner */
+.mm-festival-couplet {
+  position: absolute;
+  top: 50%;
+  width: 32px;
+  height: 116px;
+  transform: translateY(-50%);
+  overflow: visible;
+}
+
+.mm-festival-couplet--left {
+  right: calc(100% + 12px);
+}
+
+.mm-festival-couplet--right {
+  left: calc(100% + 12px);
+}
+
+.mm-festival-couplet-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-origin: top center;
+  animation: mm-festival-sway-gentle 8s ease-in-out infinite;
+}
+
+.mm-festival-couplet--right .mm-festival-couplet-inner {
+  animation-duration: 8.8s;
+  animation-delay: -3.2s;
+}
+
+.mm-festival-couplet-svg {
+  position: absolute;
+  left: -3px;
+  top: -7px;
+  width: calc(100% + 6px);
+  height: calc(100% + 19px);
+  overflow: visible;
+  filter: drop-shadow(var(--mm-festival-couplet-shadow));
+}
+
+.mm-festival-couplet-chars {
+  position: absolute;
+  inset: 9px 4px 10px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  font-family: "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "STSong", "Kaiti SC", "KaiTi", "SimSun", serif;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--mm-festival-couplet-text);
+  text-shadow: var(--mm-festival-couplet-text-shadow);
+}
+
+.mm-festival-couplet-chars span {
+  display: block;
+  text-align: center;
+}
+
+/* Narrow side clearance fallback (CSS media query + JS measured data attribute) */
+@media (max-width: 900px) {
+  .mm-festival-couplet {
+    width: 15px;
+    height: 94px;
+  }
+
+  .mm-festival-couplet--left {
+    right: calc(100% + 3px);
+  }
+
+  .mm-festival-couplet--right {
+    left: calc(100% + 3px);
+  }
+
+  .mm-festival-couplet-svg {
+    left: -1px;
+    top: -4px;
+    width: calc(100% + 2px);
+    height: calc(100% + 12px);
+    filter: drop-shadow(0 2px 5px rgba(84, 18, 12, 0.24));
+  }
+
+  .mm-festival-couplet-chars {
+    inset: 7px 0 8px 0;
+    font-family: "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+    font-size: 9px;
+    font-weight: 600;
+  }
+
+  .mm-festival-crackers {
+    right: 16px;
+    width: 112px;
+    height: 26px;
+    top: -17px;
+  }
+
+  .mm-festival-sparks {
+    right: 0;
+    width: 50px;
+    height: 28px;
+    top: -22px;
+  }
+
+  .mm-festival-corner-knot {
+    left: 20px;
+    width: 28px;
+    height: 12px;
+    top: -6px;
+  }
+}
+
+/* Explicit JS-measured narrow space (fits inside 22px gutter: 3px + 15px + 1px cap = 19px) */
+.mm-festival-layer[data-mm-festival-space="narrow"] .mm-festival-couplet {
+  display: block;
+  width: 15px;
+  height: 94px;
+}
+
+.mm-festival-layer[data-mm-festival-space="narrow"] .mm-festival-couplet--left {
+  right: calc(100% + 3px);
+}
+
+.mm-festival-layer[data-mm-festival-space="narrow"] .mm-festival-couplet--right {
+  left: calc(100% + 3px);
+}
+
+.mm-festival-layer[data-mm-festival-space="narrow"] .mm-festival-couplet-svg {
+  left: -1px;
+  top: -4px;
+  width: calc(100% + 2px);
+  height: calc(100% + 12px);
+  filter: drop-shadow(0 2px 5px rgba(84, 18, 12, 0.24));
+}
+
+.mm-festival-layer[data-mm-festival-space="narrow"] .mm-festival-couplet-chars {
+  inset: 7px 0 8px 0;
+  font-family: "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+/* Explicit JS-measured wide space restores full mini couplets even inside ~900px split panes if margin allows */
+.mm-festival-layer[data-mm-festival-space="wide"] .mm-festival-couplet {
+  display: block;
+  width: 32px;
+  height: 116px;
+}
+
+.mm-festival-layer[data-mm-festival-space="wide"] .mm-festival-couplet--left {
+  right: calc(100% + 12px);
+}
+
+.mm-festival-layer[data-mm-festival-space="wide"] .mm-festival-couplet--right {
+  left: calc(100% + 12px);
+}
+
+.mm-festival-layer[data-mm-festival-space="wide"] .mm-festival-couplet-svg {
+  left: -3px;
+  top: -7px;
+  width: calc(100% + 6px);
+  height: calc(100% + 19px);
+  filter: drop-shadow(var(--mm-festival-couplet-shadow));
+}
+
+.mm-festival-layer[data-mm-festival-space="wide"] .mm-festival-couplet-chars {
+  inset: 9px 4px 10px 4px;
+  font-family: "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "STSong", "Kaiti SC", "KaiTi", "SimSun", serif;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Ultra-tight space (< 20px side gutter): hide side couplets so nothing clips */
+.mm-festival-layer[data-mm-festival-space="tight"] .mm-festival-couplet {
+  display: none;
+}
+
+/* Very narrow input box tweak */
+@media (max-width: 520px) {
+  .mm-festival-corner-knot {
+    display: none;
+  }
+
+  .mm-festival-light--3,
+  .mm-festival-light--5,
+  .mm-festival-flake--4,
+  .mm-festival-flake--8 {
+    display: none;
+  }
+}
+
+/* =====================================================================
+ * Keyframes — subtle, restrained, compositor-friendly
+ * ===================================================================== */
+
+@keyframes mm-festival-twinkle {
+  0%, 100% {
+    opacity: 0.3;
+    transform: translate(-50%, -50%) scale(0.88);
+  }
+  50% {
+    opacity: 0.84;
+    transform: translate(-50%, -50%) scale(1.12);
+  }
+}
+
+@keyframes mm-festival-snowfall {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 1px, 0) rotate(0deg);
+  }
+  18% {
+    opacity: 0.88;
+  }
+  62% {
+    opacity: 0.78;
+    transform: translate3d(var(--mm-festival-drift, 3px), 17px, 0) rotate(95deg);
+  }
+  88% {
+    opacity: 0.42;
+    transform: translate3d(calc(var(--mm-festival-drift, 3px) * 0.65), 24px, 0) rotate(135deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(var(--mm-festival-drift, 3px) * 0.5), 26px, 0) rotate(150deg);
+  }
+}
+
+@keyframes mm-festival-sway-gentle {
+  0%, 100% {
+    transform: rotate(-0.75deg);
+  }
+  50% {
+    transform: rotate(0.75deg);
+  }
+}
+
+@keyframes mm-festival-sway-tiny {
+  0%, 100% {
+    transform: rotate(-2.2deg);
+  }
+  50% {
+    transform: rotate(2.2deg);
+  }
+}
+
+@keyframes mm-festival-ember {
+  0%, 100% {
+    opacity: 0.62;
+    transform: scale(0.9);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.14);
+  }
+  70% {
+    opacity: 0.76;
+    transform: scale(0.98);
+  }
+}
+
+@keyframes mm-festival-spark-rise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 2px, 0) scale(0.6);
+  }
+  14% {
+    opacity: 0.95;
+  }
+  56% {
+    opacity: 0.68;
+    transform: translate3d(calc(var(--mm-festival-sx, 4px) * 0.65), calc(var(--mm-festival-sy, -10px) * 0.65), 0) scale(0.95);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--mm-festival-sx, 4px), var(--mm-festival-sy, -10px), 0) scale(0.28);
+  }
+}
+
+/* =====================================================================
+ * Reduced Motion — calm static composition
+ * ===================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .mm-festival-light,
+  .mm-festival-flake,
+  .mm-festival-couplet-inner,
+  .mm-festival-tassel-sway,
+  .mm-festival-ember-glow,
+  .mm-festival-spark {
+    animation: none !important;
+  }
+
+  .mm-festival-light {
+    opacity: 0.6;
+    transform: translate(-50%, -50%) scale(1);
+  }
+
+  .mm-festival-flake--1  { opacity: 0.78; transform: translate3d(0, 14px, 0); }
+  .mm-festival-flake--3  { opacity: 0.68; transform: translate3d(2px, 18px, 0); }
+  .mm-festival-flake--5  { opacity: 0.74; transform: translate3d(0, 12px, 0); }
+  .mm-festival-flake--7  { opacity: 0.66; transform: translate3d(-1px, 17px, 0); }
+  .mm-festival-flake--9  { opacity: 0.78; transform: translate3d(1px, 13px, 0); }
+  .mm-festival-flake--2,
+  .mm-festival-flake--4,
+  .mm-festival-flake--6,
+  .mm-festival-flake--8,
+  .mm-festival-flake--10 { opacity: 0.48; transform: translate3d(0, 19px, 0); }
+
+  .mm-festival-ember-glow {
+    opacity: 0.85;
+  }
+
+  .mm-festival-spark--1 { opacity: 0.78; transform: translate3d(-4px, -7px, 0); }
+  .mm-festival-spark--2 { opacity: 0.66; transform: translate3d(3px, -9px, 0); }
+  .mm-festival-spark--4 { opacity: 0.62; transform: translate3d(7px, -6px, 0); }
+  .mm-festival-spark--5 { opacity: 0.72; transform: translate3d(0, -10px, 0); }
+}
+.mm-festival-holly{position:absolute;width:35px;height:20px;top:-21px;right:12%;filter:drop-shadow(0 1px 1px #1c4e553d)}
+.mm-festival-snow-wrap{transform:scaleY(.73);transform-origin:center}
+.mm-festival-lights{transform:scaleY(.87);opacity:.7}
+.mm-festival-light--3,.mm-festival-light--6{--mm-festival-green-core:#f98529;--mm-festival-green-glow:#ffb66870}
+.mm-festival{position:absolute;inset:0;overflow:visible;pointer-events:none;user-select:none;z-index:2}
+.mm-festival *{pointer-events:none!important}
+[data-composer-overlay] .mm-festival .mm-occasion{left:auto;right:6%}
+.mm-festival .mm-occasion{position:absolute;bottom:calc(100% - 2px);left:clamp(17px,6%,55px);width:100px;height:26px;filter:drop-shadow(0 1px 2px #16252620)}
+.mm-festival .mm-occasion svg{display:block;width:100%;height:100%;overflow:visible}
+.mm-festival:not([data-mm-event=qingming]) .mm-occasion{animation:mm-unfold .55s cubic-bezier(.22,.86,.4,1) both;transform-origin:left bottom}
+.mm-festival:not([data-mm-event=qingming]) .mm-occasion .gleam{animation:mm-sparkle 3.5s 1s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+.mm-festival .mm-occasion .gleam:nth-child(even){animation-delay:.3s}
+@keyframes mm-unfold{from{opacity:0;transform:translateY(3px) scale(.95)}}
+@keyframes mm-sparkle{0%,100%{opacity:.92}60%{opacity:.49;transform:translateY(-1.5px) scale(.9)}}
+@media(prefers-reduced-motion:reduce){.mm-festival *{animation:none!important;transition:none!important}}
+@media(forced-colors:active){.mm-festival{display:none}}
+dialog.mm-seasons{
+  --mm-paper:#fff;--mm-text:#1c2023;--mm-sub:#62686d;--mm-stroke:#e5e6e7;
+  --mm-back:#f5f6f7;--mm-on:#006655;--mm-tint:#e2f5ef;--mm-apply:var(--mm-accent,#007e68);--mm-label:#fff;
+  position:fixed;margin:auto;inset:0;box-sizing:border-box;
+  width:min(540px,95vw);max-height:94vh;overflow:auto;padding:20px 23px;
+  border-radius:20px;background:var(--mm-paper);color:var(--mm-text);border:1px solid var(--mm-stroke);
+  box-shadow:0 15px 55px #0002;font:14px/1.5 "Segoe UI","Microsoft YaHei UI",sans-serif;
+}
+:is([data-theme=dark],body[data-ds-dark-theme],.dark) dialog.mm-seasons{
+  --mm-paper:#1b1f22;--mm-text:#ebf0f0;--mm-sub:#a7afb3;--mm-stroke:#343a3f;
+  --mm-back:#141719;--mm-on:#55e0bf;--mm-tint:#1a3732;--mm-apply:#33d7ad;--mm-label:#10241d;
+}
+dialog.mm-seasons::backdrop{background:#070d1659;backdrop-filter:blur(4px)}
+.mm-seasons .mm-season-heading,.mm-seasons .mm-season-bottom{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.mm-seasons .mm-season-heading strong{font-size:18px;font-weight:600}
+.mm-seasons .mm-season-heading span,.mm-seasons .mm-season-bottom span{font-size:12px;color:var(--mm-sub)}
+.mm-seasons button{cursor:pointer;background:none;min-height:32px;box-sizing:border-box;
+  font:inherit;font-size:13px;padding:4px;color:inherit;border-radius:8px;border:1px solid transparent;white-space:nowrap}
+.mm-seasons button:hover{background:var(--mm-back)}
+.mm-seasons .mm-season-modes,.mm-seasons .mm-season-list{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.mm-seasons .mm-season-modes{grid-template-columns:repeat(2,minmax(0,1fr));margin:17px 0 14px;background:var(--mm-back);padding:4px;border-radius:11px;gap:3px}
+.mm-seasons .mm-season-list[data-group=world]{grid-template-columns:repeat(3,1fr)}
+.mm-seasons .mm-season-card .mm-festival-couplet{scale:.77}
+.mm-seasons .mm-season-list button{border-color:var(--mm-stroke)}
+.mm-seasons button[aria-pressed=true]{
+  background:var(--mm-tint);color:var(--mm-on);border-color:currentColor;font-weight:600;
+}
+.mm-seasons .mm-season-modes button[aria-pressed=true]::before,
+.mm-seasons .mm-season-scope button[aria-pressed=true]::before{content:"✓";margin-right:6px}
+.mm-seasons .mm-season-options{margin-top:14px}
+.mm-seasons summary{cursor:pointer;color:var(--mm-on);font-weight:500}
+.mm-seasons summary:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+.mm-seasons .mm-season-scope{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:12px 0}
+.mm-seasons .mm-season-scope button:not([aria-pressed=true]){border-color:var(--mm-stroke)}
+.mm-seasons button.mm-season-save:hover{background:var(--mm-accent-hover,#006655)}
+/* Retain a single small ornament above the card in the working area.
+   Preview the complete illustration in Appearance settings. */
+[data-composer-overlay] .mm-festival[data-mm-event=christmas] .mm-festival-layer > :not(.mm-festival-holly){display:none}
+[data-composer-overlay] .mm-festival .mm-festival-holly{top:-27px;right:6%;width:30px;filter:none}
+[data-composer-overlay] .mm-festival .mm-occasion{bottom:calc(100% + 4px);filter:none}
+@media (forced-colors:active){
+ .mm-seasons button[aria-pressed=true]{outline:2px solid Highlight;outline-offset:-3px}
+}
+.mm-seasons .mm-season-stage{position:relative;padding:30px 54px 16px;background:var(--mm-back);border-radius:14px}
+.mm-seasons .mm-season-card{position:relative;border:1px solid var(--mm-stroke);background:var(--mm-paper);
+  border-radius:21px;min-height:100px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;
+  box-shadow:0 6px 18px #00000009}
+.mm-seasons .mm-season-card strong{font-size:16px;font-weight:600}
+.mm-seasons .mm-season-card small{font-size:12px;color:var(--mm-sub)}
+.mm-seasons .mm-season-group{font-size:13px;font-weight:600;margin:11px 0 7px}
+.mm-seasons .mm-season-bottom{padding-top:15px;margin-top:17px;border-top:1px solid var(--mm-stroke)}
+.mm-seasons .mm-season-bottom span{margin-right:auto}
+.mm-seasons .mm-season-bottom button{padding:5px 16px}
+.mm-seasons button.mm-season-save{background:var(--mm-apply);color:var(--mm-label);font-weight:600}
+@media(max-width:530px){
+  dialog.mm-seasons{padding:14px}
+  .mm-seasons .mm-season-list{grid-template-columns:repeat(3,1fr)}
+  .mm-seasons .mm-season-stage{padding:32px 25px 14px}
+  .mm-seasons button{font-size:12px}
+}
+@media(max-height:720px){
+  .mm-seasons .mm-season-modes{margin:8px 0}
+  .mm-seasons .mm-season-group{margin:7px 0 5px}
+  .mm-seasons .mm-season-list{gap:4px}
+  .mm-seasons .mm-season-bottom{margin-top:10px;padding-top:8px}
+}

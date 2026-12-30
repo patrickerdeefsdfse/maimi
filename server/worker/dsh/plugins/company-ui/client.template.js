@@ -4,7 +4,7 @@ window.__ModuleLoader__.load({
     const { jsx } = require("react/jsx-runtime");
     const mark = () => jsx("span", { className: "mm-sidebar-wordmark-container", children: jsx("img", { src: "data:image/svg+xml;base64,{{MAIMI_ASSET:wordmark.svg}}", alt: "MEGMEET", width: 144, height: 14, "data-megmeet-sidebar-image": "wordmark-v1", className: "mm-sidebar-wordmark", style: { display: "block", objectFit: "contain", flex: "none" } }) });
     const wordmark = () => null;
-    const hero = () => jsx("img", { src: "data:image/png;base64,{{MAIMI_ASSET:chat-hero.png}}", alt: "MEGMEET", width: 84, height: 84, "data-megmeet-hero-image": "r5", style: { display: "block", width: 84, height: 84, objectFit: "contain", flex: "none" } });
+    /*{{MAIMI_WORKSPACE_JS}}*/
     return { inject: ["slots"], apply(ctx) {
       if (typeof globalThis.__MEGMEET_ATTACH_CONNECTION_R90__ === "function") globalThis.__MEGMEET_ATTACH_CONNECTION_R90__(ctx);
       ctx.effect(() => (function installOfficeResponseBridge(target = globalThis) {
@@ -93,7 +93,7 @@ window.__ModuleLoader__.load({
         yield ctx.slots.register({ name: "sidebar.brand.mark" }, mark);
         yield ctx.slots.register({ name: "sidebar.brand.name" }, wordmark);
       }));
-      ctx.slots.inject("conversation.hero.brand.mark", () => ctx.slots.register({ name: "conversation.hero.brand.mark" }, hero));
+      installWorkspace(ctx, require);
       (function installEnterprise(ctx, require, makePlan, makeProjectRenderer, projectHandlers = {}, validateAuthorization, makeProjectActions) {
   const React = require('react');
   const { createPortal } = require('react-dom');
@@ -1141,6 +1141,9 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
     }, [open]);
     if (!web) return null;
     const label = '个人云端',file=navigation?.windows;
+    const cloudHint=state.busy?'正在处理任务':state.status==='ready'?'工作区已就绪':
+      ['idle_released','released'].includes(state.status)?'工作区已休眠，点击重新连接':
+      ['recovery_failed','transport_unavailable'].includes(state.status)?'连接异常，点击重试':'查看工作区连接状态';
     const capabilities=navigation?.capabilities;
     const showAdmin=capabilities?.plugin_admin===true || capabilities?.cluster_monitor===true;
     const downloadLabel=['Windows x64',file?.version,Number.isFinite(file?.bytes)?(file.bytes/1048576).toFixed(1)+' MiB':''].filter(Boolean).join(' · ');
@@ -1154,10 +1157,10 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
         h('div',null,h('a',{href:file?.url||'/maimi/download',target:'_blank',rel:'noopener noreferrer'},'获取安装包'),
           h('button',{type:'button',onClick:()=>downloadDialog.current.close()},'关闭'))),document.body),
       button(h(React.Fragment, null, h('span', { 'aria-hidden': true, style: { width: 7, height: 7, borderRadius: '50%', background: state.status === 'ready' ? '#40af9f' : '#ad9870', flex: 'none' } }), wide ? h('span', null, label) : null),
-        { ref: trigger, onClick: () => setOpen(value => !value), 'aria-label': '云端账号与退出', 'aria-haspopup': 'menu', 'aria-expanded': open, title: label,
+        { ref: trigger, onClick: () => setOpen(value => !value), 'aria-label': '云端账号与退出', 'aria-description':cloudHint, 'aria-haspopup': 'menu', 'aria-expanded': open, title: label+' · '+cloudHint+' · 账号与退出',
           style: { ...buttonStyle, border: 0, borderRadius: 12, display: 'flex', alignItems: 'center', gap: 9, width: wide ? '100%' : 36, height: 36, padding: wide ? '7px 12px' : 0, justifyContent: wide ? 'flex-start' : 'center', color: 'var(--dsw-alias-label-secondary,#69796f)', textAlign: 'left' } }),
       open ? createPortal(h('div', { ref: menu, role: 'menu', 'aria-label': '云端账号', className: 'mm-skill-popover', style: { ...floating, overflowY: 'auto', padding: 7, zIndex: 90 } },
-        h('div', { className: 'mm-skill-muted', style: { padding: '7px 9px 10px', borderBottom: '1px solid var(--dsw-alias-border-l2,#e3e8e0)', marginBottom: 4 } }, state.busy ? '模型正在处理任务' : '网页版 · 个人云端'),
+        h('div', { className: 'mm-skill-muted', style: { padding: '7px 9px 10px', borderBottom: '1px solid var(--dsw-alias-border-l2,#e3e8e0)', marginBottom: 4 } }, '个人云端 · '+cloudHint),
         ['idle_released','refresh_waiting','recovery_failed','transport_unavailable','queue_expired','queue_cancel_unconfirmed','queue_cancelled','released'].includes(state.status) ? h('button', { role: 'menuitem', className: 'mm-skill-row', onClick: () => { setOpen(false); globalThis.__MEGMEET_WEB_SESSION__?.resume(); } }, '重新连接工作区') : null,
         h('button', { role: 'menuitem', className: 'mm-skill-row', disabled: state.status === 'signing_out', onClick: async () => {
           setError('');

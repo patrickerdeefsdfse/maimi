@@ -27,6 +27,7 @@ const simulated = http.createServer(async (req,res)=>{
    let reply={unit:'workspace',format_version:2,revision:String(rev),value:state};
    if(uri.pathname.endsWith('/write')){
      assert.equal(body.expected_revision,String(rev));state=body.value;rev++;
+     if(replay)await replay.observe(state);
      reply={unit:'workspace',format_version:2,revision:String(rev),acknowledged:true,write_id:body.write_id};
    }
    res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(reply));return;
@@ -79,7 +80,10 @@ const simulated = http.createServer(async (req,res)=>{
  console.log('FIXTURE_UNCONFIGURED_ENDPOINT',uri.pathname);
  res.writeHead(404,{'content-type':'application/json'});res.end('{}');
 });
-let state={},rev=0;const history=new Map();
+const replay=process.env.MAIMI_TEST_WORKSPACE_REPLAY
+ ?await (await import('./workspace-replay.mjs')).prepare(process.env.MAIMI_TEST_WORKSPACE_REPLAY)
+ :null;
+let state=replay?.state??{},rev=replay?.rev??0;const history=replay?.history??new Map();
 let activePreset;const presetsObserved=new Map();
 const uploadData=process.env.MAIMI_TEST_LIFECYCLE==='1'?Buffer.alloc(12*1024*1024,78):Buffer.alloc(0);
 const uploadSha=createHash('sha256').update(uploadData).digest('hex');let uploadObserved=false,imageObserved=false,expireImage=false,syntheticModelCalls=0;
@@ -130,6 +134,9 @@ try{
     const response=await fetch(base+'/api/'+method,{method:'POST',headers,body:JSON.stringify({type:'client-request',rpcId:randomUUID(),method,payload:{args}})});
     const body=await response.json();assert.equal(body.result?.ok,true,method+' '+response.status+' '+JSON.stringify(body));return body.result.value;
   };
+  if(replay){
+   await replay.run({rpc,child,history,read:()=>({state,rev,syntheticModelCalls})});
+  }else{
   const created=await rpc('session/create',{request:{}});
   assert.ok(created.sessionId);console.log('SESSION_CREATE_OK');
   if(process.env.TEST_WEB_PRESETS==='1'){
@@ -259,6 +266,7 @@ try{
   assert.ok(JSON.stringify(state).includes(fork.sessionId));
   await rpc('workspace/unarchiveSession',{request:{sessionId:fork.sessionId}});
   console.log('SESSION_CLOSE_REOPEN_LIST_RESUME_ARCHIVE_UNARCHIVE_OK');
+  }
  }
  if(process.env.MAIMI_TEST_BROWSER==='1'){
   const frontend=http.createServer((req,res)=>{

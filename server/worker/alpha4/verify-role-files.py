@@ -8,6 +8,8 @@ ROLE_FILES = {
     "chat": {
         "personal-cloud/catalog.mjs": "personal-cloud/catalog.mjs",
         "personal-cloud/worker.mjs": "personal-cloud/worker.mjs",
+        "personal-cloud/managed-outputs-plugin.mjs": "personal-cloud/managed-outputs-plugin.mjs",
+        "personal-cloud/company-system-prompt.mjs": "personal-cloud/company-system-prompt.mjs",
         "personal-cloud/startup-catalog.mjs": "personal-cloud/startup-catalog.mjs",
         "personal-cloud/startup-listener.mjs": "personal-cloud/startup-listener.mjs",
         "personal-cloud/native-model-scope.mjs": "personal-cloud/native-model-scope.mjs",

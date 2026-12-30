@@ -1,5 +1,5 @@
 // Enterprise policy layered over the complete, unmodified upstream profile.
-export const REVIEWED_RUNTIME = '0.3.0-rc.4';
+export const REVIEWED_RUNTIME = '0.4.0-rc.1';
 export function enterpriseProfile({ manageBundledSkills = false } = {}) {
   return [
     ...(process.env.MAIMI_WORKSPACE_STATE_BACKEND==='postgres'?[
@@ -7,6 +7,9 @@ export function enterpriseProfile({ manageBundledSkills = false } = {}) {
       {insert:[{id:'maimi-pg-workspace-state',name:'file:///opt/personal-cloud/native-workspace-state.mjs'}]},
     ]:[]),
     {id:'llm-deepseek',disabled:true},
+    // The enterprise cloud is limited to /workspace. Additional session
+    // directories do not apply, and their events require a 0.4 interpreter.
+    {id:'session-environment',disabled:true},
     // The stock service folds complete personas after registry hooks. Preserve
     // its implementation and configuration while retaining the company boundary.
     {id:'system-prompt',disabled:true},
