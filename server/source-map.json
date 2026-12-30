@@ -3439,7 +3439,7 @@
     },
     {
       "path": "server/release.json",
-      "sha256": "47bf8e3efcaa1739dc27d3cebc3ff7038de65131b23d4731acb25443f394c59c"
+      "sha256": "5939d06e30d40bed154cbd244d13a7a56ae5ba8f09389efeea1fdc28d4426c88"
     },
     {
       "path": "server/storage/nfs_owner_provisioner.py",
