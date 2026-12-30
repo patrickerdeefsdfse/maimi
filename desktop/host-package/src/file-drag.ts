@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-fs'
 import type {} from '@deepseek-ai/dsh-session'
-import type {} from '@deepseek-ai/dsh-session-persistence'
+import type {} from '@deepseek-ai/dsh-working-directory'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { parseFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
@@ -25,20 +25,25 @@ export interface LocalDragResource {
 export async function localDragResource(ctx: Context, address: string, cancellation?: AbortSignal): Promise<LocalDragResource | null> {
   const resource = parseFileAddress(address)
   if (resource?.scope !== 'session') throw new Error('File drag requires a Session resource')
+  // A remote host's path must never borrow a similarly named local file.
+  // Let DSH perform an authorized byte export for nonlocal and cold sessions.
+  if (resource.hostId !== undefined) return null
   const sessions = ctx.get('sessions')
-  const persistence = ctx.get('sessionPersistence')
   const fs = ctx.get('fs')
   const policy = ctx.get('sandboxPolicy')
   if (fs === undefined || sessions === undefined || policy === undefined) throw new Error('File access unavailable')
   const sessionId = resource.sessionId as SessionId
-  const header = sessions.get(sessionId)?.header ?? (await persistence?.stat(sessionId))?.header
-  if (header === undefined) throw new Error('File drag Session unavailable')
+  const live = sessions.get(sessionId)
+  const directory = ctx.get('workingDirectory')
+  if (!live || !directory || directory.host(live) != null) return null
   const signal = cancellation === undefined ? AbortSignal.timeout(10_000) : AbortSignal.any([cancellation, AbortSignal.timeout(10_000)])
   signal.throwIfAborted()
-  const cwd = header.cwd ?? policy.workspaceRoot
+  const cwd = policy.resolve({session:live}).workspaceRoot
+  const root = await fs.resolve(cwd, {signal})
   const entry = await fs.lstat(resource.path, { cwd }, signal)
   if (entry?.type !== 'file') return null
   const target = await fs.resolve(resource.path, { cwd, signal })
+  if (!fs.contains(root, target)) return null
   const path = fs.processPath(target)
   const mapped = fs.processPathFromHostPath(path)
   if (mapped === undefined) return null
@@ -59,6 +64,8 @@ export async function localDragResource(ctx: Context, address: string, cancellat
   if (size === 0) await fs.readByteRange(target, { offset: 0, length: 1 }, signal)
   const after = await fs.stat(target, signal)
   signal.throwIfAborted()
-  if (after?.version !== info.version || after.size !== size) return null
+  if (after?.type !== 'file' || after.version !== info.version || after.size !== size || info.size !== size) return null
+  if (sessions.get(sessionId) !== live || directory.host(live) != null ||
+      policy.resolve({session:live}).workspaceRoot !== cwd) return null
   return { path, size, sha256: hash.digest('hex') }
 }

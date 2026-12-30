@@ -132,18 +132,20 @@ export function maimiBodyText(xml) {
 // Keep the same workspace reader, limits and caller's cancellation signal. No PDF cache entry.
 export async function maimiWordFallback(files, file, signal, identity, error) {
   signal.throwIfAborted();
-  if (error?.code !== "document-render/failed" ||
+  if (file.hostId !== undefined || error?.code !== "document-render/failed" ||
       !["failed", "invalid-output", "timeout", "unavailable"].includes(error.details?.reason) ||
       !/\.docx$/i.test(file.path) || !identity?.absolutePath || !identity.version ||
       !Number.isSafeInteger(identity.bytes) || identity.bytes < 22 || identity.bytes > MAX_FILE) return;
   const matches = result => result?.ok && result.value?.absolutePath === identity.absolutePath &&
     result.value.version === identity.version && result.value.bytes === identity.bytes;
   try {
-    const read = await files.readBytes(file.sessionId, file.path, {}, signal);
+    // DSH 0.4 requires WorkspaceLocation on both calls, including local files.
+    const location = { path: file.path };
+    const read = await files.readBytes(file.sessionId, location, {}, signal);
     signal.throwIfAborted();
     check(matches(read) && read.value.eof && read.value.offset === 0 && read.value.data.length === identity.bytes);
     const maimiWord = maimiBodyText(await maimiDocumentPart(read.value.data, signal));
-    const latest = await files.stat(file.sessionId, file.path, signal);
+    const latest = await files.stat(file.sessionId, location, signal);
     signal.throwIfAborted();
     check(matches(latest));
     return { ok: true, value: { absolutePath: identity.absolutePath, version: identity.version, maimiWord } };

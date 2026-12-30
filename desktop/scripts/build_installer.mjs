@@ -26,8 +26,8 @@ const require = createRequire(process.env.MAIMI_BUILD_TOOLS_PACKAGE??path.join(i
 const { build, Platform, Arch } = require('electron-builder');
 const builderRequire = createRequire(require.resolve('electron-builder/package.json'));
 prepareInstallerTemplates(builderRequire, buildRoot);
+await useCompactPayload(builderRequire, packed, Arch.x64);
 const wizard=prepareWizardSkin(builderRequire,buildRoot,path.join(import.meta.dirname,'installer-ui.nsh'));
-useCompactPayload(builderRequire, packed, Arch.x64);
 const meta = JSON.parse(fs.readFileSync(path.join(app,'package.json')));
 const dsh = JSON.parse(fs.readFileSync(path.join(app,'dsh','desktop-runtime.json')));
 const releaseVersion = current.release;

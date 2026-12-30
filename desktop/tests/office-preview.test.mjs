@@ -88,6 +88,36 @@ test('fallback requires conversion failure, known small DOCX and authorized comp
 });
 
 const jsx = (type, props) => ({ type, props });
+test('DOCX preview revalidates a DSH 0.4 local location and never reads a remote path as local', async t => {
+  const content = zip(marker);
+  const metadata = { ...identity, bytes: content.length };
+  const calls = [];
+  const local = {
+    readBytes: async (session,location,options,abort) => {
+      calls.push([session,location,options,abort]);
+      return {ok:true,value:{...metadata,eof:true,offset:0,data:content}};
+    },
+    stat: async (session,location,abort) => {
+      calls.push([session,location,abort]);
+      return {ok:true,value:metadata};
+    },
+  };
+  const ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const text = {namespaceURI:ns,localName:'t',textContent:'示例段落'};
+  const body = {namespaceURI:ns,localName:'body',firstElementChild:text};
+  const previous = globalThis.DOMParser;
+  globalThis.DOMParser = class {
+    parseFromString() {
+      return {documentElement:{namespaceURI:ns,localName:'document',children:[body]}};
+    }
+  };
+  t.after(()=>{if (previous) globalThis.DOMParser=previous; else delete globalThis.DOMParser});
+  assert.equal(await maimiWordFallback(local,{...file,hostId:'fixture-remote'},signal,metadata,error),undefined);
+  assert.equal(calls.length,0);
+  assert.equal((await maimiWordFallback(local,file,signal,metadata,error))?.value.maimiWord.text,'示例段落');
+  const location = {path:file.path};
+  assert.deepEqual(calls,[[file.sessionId,location,{},signal],[file.sessionId,location,signal]]);
+});
 test('Word preview exposes plain text, partial-content notice and explicit retry', () => {
   let attempts = 0;
   const text = '<strong>Apple 7</strong>';

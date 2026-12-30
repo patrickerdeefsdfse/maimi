@@ -8,14 +8,14 @@ from pathlib import Path
 
 # Match the exact client before changing it. A DSH upgrade requires explicit review.
 ORIGINAL = {
-    "sidebar-documentpreview": "dcf3d10477c8a5128b7a4538c01a3e0dd75a540da0bb5b4e2bb1c38a57a067c9",
-    "open-in-app": "e3c23896dc9d71ef42c1585fcb51f0c2be400858e0a80ec1d1adddd48b8a3883",
-    "deliverables": "02a980960e67a82417206a318a8e80d9c81add8922ec0b12ba8b6d3e98dfcfea",
+    "sidebar-documentpreview": "14803e1b3b27f104c9f9175a5bfdf2163bdb16d8ca84436f8b84cd44a0c0064c",
+    "open-in-app": "98ccb3fd90470513e724a8980eaf21ccf72ad00156fa9d63f0363f63e1d362cf",
+    "deliverables": "362020858d4239d079babc9975d2ca3540b257035550cdd3b0e5c83fb77700ef",
 }
 PATCHED = {
-    "sidebar-documentpreview": "eb4bbad103275880da40e821387a3a6455f7ca9601371aed272af8612b173cd6",
-    "open-in-app": "eca4de15a637c51b3e08bd6b2942c4891027d901d9ff9ec32b233607dd87a878",
-    "deliverables": "ed748dceda9d38003fe68c278cfbb3840bb278a7c18af8577d0ed375425456fb",
+    "sidebar-documentpreview": "c26d4fcb11decc66ee3bd71a28cdf0c5f3bc885e50003be2c11f5a2ae674cc29",
+    "open-in-app": "713908af4dd69a535b0fde1c7d1636fb248b54042bcf61929f63ad71a4faa6bf",
+    "deliverables": "7c440bef7f2d6d11b67837e6a4a38bc14036ba0e39ade0d4d32a0f826ffdd92e",
 }
 DOCUMENT = r"/\.(?:docx|xlsx|pptx|pdf|txt)$/i.test"
 

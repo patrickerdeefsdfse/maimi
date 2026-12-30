@@ -12,8 +12,8 @@ const limit = 2800;
 // Keep the list independent of user settings, plugins and HTML contents.
 const firstPaint = [
   'dsh-web-frontend/dist/index.html',
-  'dsh-web-frontend/dist/assets/index-DhwETCdw.js',
-  'dsh-web-frontend/dist/assets/index-B-Ft6Qw2.css',
+  'dsh-web-frontend/dist/assets/index-B4LutSwI.js',
+  'dsh-web-frontend/dist/assets/index-P1INHkqp.css',
   'dsh-client-ui-react/lib/client.react-dom-client.js',
   'dsh-client-ui-react/lib/client.react.js',
   'dsh-client-ui-react/lib/client.react-jsx-runtime.js',

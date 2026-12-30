@@ -20,8 +20,10 @@ export function protectDesktopIdleSockets(server) {
 
 /** Start the real upstream Desktop profile through its public profile-boot API.
  * This integration candidate owns no client bundle and no cloud authorization. */
-export async function startNativeCompanyHost({ runtimeRoot, profileRoot, modelBase, modelId, models=[{id:modelId}], primaryRuntime, packageManager,managedPlugins=true,managedPluginRoot }, {progress=()=>{}, signal}={}) {
+export async function startNativeCompanyHost({ runtimeRoot, profileRoot, home, historyRoot, modelBase, modelId, models=[{id:modelId}], primaryRuntime, packageManager,managedPlugins=true,managedPluginRoot }, {progress=()=>{}, signal}={}) {
   signal?.throwIfAborted();
+  if(home!==undefined&&(home!==process.env.DSH_HOME||historyRoot!==path.join(home,'history-v3')))
+    throw Error('DESKTOP_HISTORY_MIGRATION_INCOMPLETE');
   const base=new URL(modelBase);
   if(base.protocol!=='http:'||base.hostname!=='127.0.0.1'||!base.port||base.pathname!=='/v1'||base.search||base.hash||base.username||base.password)throw Error('LOOPBACK_MODEL_BRIDGE_REQUIRED');
   if(typeof modelId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(modelId))throw Error('MODEL_ID_INVALID');
@@ -30,9 +32,15 @@ export async function startNativeCompanyHost({ runtimeRoot, profileRoot, modelBa
     if(JSON.parse(fs.readFileSync(file,'utf8')).version!==TARGET.version)throw Error('NATIVE_RUNTIME_VERSION_MISMATCH');
   }
   const patch=[
+    // Leave the existing account's skill roots unchanged. Neither credentials
+    // nor executable skill files are ever copied into the history snapshot.
+    ...(historyRoot?[
+      {id:'storage-json',config:{root:path.join(historyRoot,'storages')}},
+      {id:'attachment-local',config:{dshHome:historyRoot}},
+    ]:[]),
     {id:'session-persistence-jsonl',disabled:true},
-    {insert:[{id:'session-persistence-sqlite',name:'@deepseek-ai/dsh-session-persistence-sqlite',config:{root:path.join(process.env.DSH_HOME,'sessions'),recovery:'report'}}]},
-    {id:'session-query-sqlite',config:{path:path.join(profileRoot,'session-search.sqlite'),openAt:'first-search'}},
+    {insert:[{id:'session-persistence-sqlite',name:'@deepseek-ai/dsh-session-persistence-sqlite',config:{root:path.join(historyRoot??process.env.DSH_HOME,'sessions'),recovery:'report'}}]},
+    {id:'session-query-sqlite',config:{path:path.join(historyRoot??profileRoot,'session-search.sqlite'),openAt:'first-search'}},
     {id:'speech-to-text',config:{defaultProvider:'sensevoice-local',autoOrder:['sensevoice-local']}},
     {insert:[{id:'maimi-web-search',name:new URL('./company-search.mjs',import.meta.url).href,config:{endpoint:modelBase+'/web-search'}}]},
     {id:'web',config:{searchProvider:'maimi-company',fetchProvider:'http'}},

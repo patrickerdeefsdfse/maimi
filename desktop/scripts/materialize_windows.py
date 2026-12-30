@@ -16,6 +16,7 @@ from asar_extract import extract
 from bundled_display_text import index_bundled_display_text
 from document_preview import patch_document_preview
 from update_segment import patch_transfer
+from cuaguard import restore_default
 
 
 def load(path):
@@ -59,19 +60,6 @@ def retained_modules(source, target):
             visit(dep,found)
     for name in ("dsh-better-sidebar","@changfenhuang/dsh-genui","@wxg-prc-cpg/browser-skill-dsh-plugin","yauzl"):
         visit(name,source)
-
-
-def stage_renderer(repo, app):
-    source = repo / "shell/renderer"
-    target = app / "renderer"
-    for item in source.iterdir():
-        if item.name not in ("update-dialog.rc2.css", "demo-brand.svg"):
-            copy(item, target / item.name)
-    copy(source / "update-dialog.rc2.css", target / "update-dialog.css")
-    # Site artwork is provisioned separately. The public example ships only
-    # a neutral mark, mapped to the same URL that the sign-in UI expects.
-    if not (source / "megmeet-wordmark.svg").is_file():
-        copy(source / "demo-brand.svg", target / "megmeet-wordmark.svg")
 
 
 def stage(args):
@@ -128,7 +116,10 @@ def overlay(repo,work,target,previous,mime_archive,cfg):
     for item in (repo/"shell/maimi").iterdir():
         if item.name not in {"local-enterprise","dws","desktop-connectors.mjs","enterprise-users.json"}:
             copy(item,app/"maimi"/item.name)
-    stage_renderer(repo, app)
+    for item in (repo/"shell/renderer").iterdir():
+        if item.name!="update-dialog.rc2.css":
+            copy(item,app/"renderer"/item.name)
+    copy(repo/"shell/renderer/update-dialog.rc2.css",app/"renderer/update-dialog.css")
     # The application mark is supplied by the company renderer package.
     copy(repo/"shell/renderer/maimi-icon.png",target/"resources/icon.png")
     managed=Path("dsh/plugins/managed/runtime")
@@ -137,6 +128,7 @@ def overlay(repo,work,target,previous,mime_archive,cfg):
         if (repo/"runtime/plugins/managed/runtime"/name).exists():
             copy(repo/"runtime/plugins/managed/runtime"/name,app/managed/name)
     retained_modules(old/"dsh/node_modules",app/"dsh/node_modules")
+    input_guard = restore_default(app / "dsh")
     preview = patch_document_preview(app / "dsh")
     patch_transfer(app / "dsh")
     labels = index_bundled_display_text(app / "dsh")
@@ -147,7 +139,7 @@ def overlay(repo,work,target,previous,mime_archive,cfg):
     with tarfile.open(mime_archive) as archive:
         archive.extractall(work/"source-assets/mime",filter="data")
     with (work/"inputs.json").open("w",encoding="utf8") as report:
-        json.dump({"upstream":cfg["officialInstaller"]["sha256"],"baseline":cfg["previousInstaller"]["sha256"],"preview":preview,"displayIndex":labels},report)
+        json.dump({"upstream":cfg["officialInstaller"]["sha256"],"baseline":cfg["previousInstaller"]["sha256"],"inputGuard":input_guard,"preview":preview,"displayIndex":labels},report)
     return target,previous
 
 if __name__=="__main__":

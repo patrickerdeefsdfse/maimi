@@ -115,13 +115,13 @@ test('Windows Computer Use defaults to on and preserves explicit personal settin
   const {Config} = await import(moduleUrl('dsh-cua'));
   const {composeEntries} = await import(moduleUrl('dsh-app-boot'));
   const initial = [{insert:[{id:'ui-cua',name:'@deepseek-ai/dsh-cua'}]}];
-  for (const config of [undefined, {}, {blockPreview:true}, {enabled:false}, {enabled:true}, {enabled:true,blockPreview:true}]) {
+  for (const config of [undefined, {}, {blockPreview:true}, {enabled:false}, {enabled:true}, {enabled:true,blockPreview:true}, {blockSystemInput:false}, {enabled:false,blockSystemInput:true}]) {
     const personal = config ? [{id:'ui-cua',config}] : [];
     const [row] = composeEntries([initial,personal]);
     const settings = Config(row.config ?? {});
     assert.equal(settings.enabled.get(),config?.enabled ?? true);
     assert.equal(settings.blockPreview.get(),config?.blockPreview ?? false);
-    assert.equal(settings.blockSystemInput.get(),true);
+    assert.equal(settings.blockSystemInput.get(),config?.blockSystemInput ?? true);
     assert.equal(settings.blockAnimations.get(),false);
   }
 });

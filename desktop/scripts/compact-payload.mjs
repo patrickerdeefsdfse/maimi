@@ -16,9 +16,26 @@ export function checkInstallerInputs(work, packed) {
 
 // Keep the updater's installer blockmap. Small solid blocks compress related
 // files together while bounding the amount a changed file can recompress.
-export function useCompactPayload(builderRequire, packed, x64) {
+async function digest(file) {
+  const hash = createHash('sha512');
+  for await (const block of fs.createReadStream(file)) hash.update(block);
+  return hash.digest('base64');
+}
+
+export async function useCompactPayload(builderRequire, packed, x64) {
   const {NsisTarget} = builderRequire('app-builder-lib/out/targets/nsis/NsisTarget.js');
-  const {getPath7za} = builderRequire('app-builder-lib/out/toolsets/7zip.js');
+  const {nsisTemplatesDir} = builderRequire('app-builder-lib/out/targets/nsis/nsisUtil.js');
+  const zip = path.join(nsisTemplatesDir, '7zip', 'x64', '7za.exe');
+  // Prepare the exact payload before compiling the wizard so the progress
+  // monitor receives the real uncompressed byte and entry counts.
+  const stage = path.join(path.dirname(packed), 'staged-payload');
+  fs.mkdirSync(stage);
+  const input = path.join(stage, 'maimi-payload-x64.nsis.7z');
+  await run(zip, ['a','-t7z','-mx=5','-md=8m','-ms=16m','-mmt=4','-mf=BCJ',
+    '-mtc=off','-mta=off','-mtm=off','-bso0','-bsp0','-x!'+path.normalize(cuaLog),input,'.'],
+    {cwd: packed, windowsHide: true});
+  await run(zip, ['t','-bso0','-bsp0',input], {windowsHide:true});
+  const sha512 = await digest(input);
   NsisTarget.prototype.buildAppPackage = async function (directory, arch) {
     if (path.resolve(directory) !== path.resolve(packed) || arch !== x64 || this.isWebInstaller)
       throw Error('Unexpected Windows payload target');
@@ -26,13 +43,8 @@ export function useCompactPayload(builderRequire, packed, x64) {
       throw Error('Missing Windows installer handoff helper');
     const archive = path.join(this.outDir, 'maimi-payload-x64.nsis.7z');
     if (fs.existsSync(archive)) throw Error('Windows payload already exists');
-    const zip = await getPath7za();
-    await run(zip, ['a','-t7z','-mx=5','-md=8m','-ms=16m','-mmt=4','-mf=BCJ',
-      '-mtc=off','-mta=off','-mtm=off','-bso0','-bsp0','-x!'+path.normalize(cuaLog),archive,'.'],
-      {cwd: directory, windowsHide: true});
-    await run(zip, ['t','-bso0','-bsp0',archive], {windowsHide:true});
-    const hash = createHash('sha512');
-    for await (const block of fs.createReadStream(archive)) hash.update(block);
-    return {path:archive, size:fs.statSync(archive).size, sha512:hash.digest('base64')};
+    fs.copyFileSync(input,archive,fs.constants.COPYFILE_EXCL);
+    if (await digest(archive) !== sha512) throw Error('Windows payload changed during packaging');
+    return {path:archive, size:fs.statSync(archive).size, sha512};
   };
 }

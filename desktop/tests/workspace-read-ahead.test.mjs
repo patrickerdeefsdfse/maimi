@@ -7,7 +7,7 @@ import {pathToFileURL} from 'node:url';
 
 const moduleFile = new URL('../shell/maimi/workspace-read-ahead.mjs', import.meta.url);
 
-test('packaged RC.5 startup hints contain only distinct JS or package manifest paths', async () => {
+test('packaged 0.4 RC.2 startup hints contain only distinct JS or package manifest paths', async () => {
   const text = await fs.readFile(new URL('./workspace-read-ahead.json', moduleFile), 'utf8');
   const files = JSON.parse(text);
   assert.ok(Buffer.byteLength(text) <= 160 * 1024);
@@ -116,7 +116,7 @@ test('read-ahead never follows a redirected dependency directory', async t => {
 async function withPackages(t, options) {
   const context = await fixture(t, options);
   const scope = path.join(context.root, 'node_modules', '@deepseek-ai');
-  for (const file of ['dsh-web-frontend/dist/index.html', 'dsh-web-frontend/dist/assets/index-B-Ft6Qw2.css',
+  for (const file of ['dsh-web-frontend/dist/index.html', 'dsh-web-frontend/dist/assets/index-P1INHkqp.css',
     'dsh-client-ui-react/lib/client.react.js', 'dsh-client-ui-react/package.json', 'dsh-web-frontend/package.json',
     'dsh-test/package.json', 'dsh-test/data.json', 'unrelated folder/package.json']) {
     const target = path.join(scope, file);
@@ -138,7 +138,7 @@ test('slow media read scripts first, then only fixed assets, with at most three 
   assert.equal(enumerations, 0);
   assert.equal(stats.firstAssetAt, files.length);
   assert.deepEqual(stats.assets.sort(), ['dsh-web-frontend/dist/index.html',
-    'dsh-web-frontend/dist/assets/index-B-Ft6Qw2.css', 'dsh-client-ui-react/lib/client.react.js'].sort());
+    'dsh-web-frontend/dist/assets/index-P1INHkqp.css', 'dsh-client-ui-react/lib/client.react.js'].sort());
   assert.ok(stats.peak <= 3);
   assert.equal(stats.reads, files.length + 3);
   assert.equal(stats.opened, stats.closed);

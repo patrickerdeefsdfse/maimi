@@ -14,12 +14,21 @@ const {startNativeCompanyHost}=await import(pathToFileURL(path.join(maimi,'nativ
 const parent=fs.realpathSync(os.tmpdir());
 const home=fs.mkdtempSync(path.join(parent,'maimi-profile-qa-'));
 const profileRoot=path.join(home,'desktop');
+const checkHistory=process.argv.includes('--history-v3');
 const priorCwd=process.cwd();
 let host;
 try{
   process.env.DSH_HOME=home;
   process.env.MAIMI_LOCAL_MODEL_TOKEN=randomUUID();
   process.chdir(home);
+  let historyRoot;
+  const previousSchedule=JSON.stringify({unit:{name:'schedule',version:2},tables:{tasks:{}}});
+  if(checkHistory){
+    const {prepareHistoryEpoch}=await import(pathToFileURL(path.join(maimi,'history-epoch.mjs')));
+    fs.mkdirSync(path.join(home,'storages'));
+    fs.writeFileSync(path.join(home,'storages','schedule.json'),previousSchedule,{flag:'wx'});
+    historyRoot=await prepareHistoryEpoch(home);
+  }
   prepareDesktopProfile({profileRoot,bundles:['@deepseek-ai/dsh-base','@deepseek-ai/dsh-web-app'],patch:[]});
   // The native Models page stores personal routes in this dictionary.
   fs.writeFileSync(path.join(profileRoot,'cordis.patch.yml'),JSON.stringify([{
@@ -27,6 +36,7 @@ try{
       apiKeyEnv:'QA_UNUSED',models:[{id:'fixture'}]}}},
   }]));
   host=await startNativeCompanyHost({runtimeRoot:path.join(resources,'app','dsh'),profileRoot,
+    ...(checkHistory?{home,historyRoot}:{}),
     primaryRuntime:path.join(resources,'runtime','primary-runtime'),modelBase:'http://127.0.0.1:9/v1',modelId:'fixture'});
   const providers=host.ctx.get('llm').listProviders().map(row=>row.id);
   assert.ok(providers.includes('qa-personal')&&providers.includes('maimi-company'),'Personal and company models must coexist');
@@ -41,7 +51,16 @@ try{
   } finally { await handle.close(); }
   const hits=await host.ctx.get('sessionQuery').searchSessions({query});
   assert.ok(JSON.stringify(hits).includes(id),'Stored message must appear in the native full-text index');
-  assert.ok(fs.existsSync(path.join(profileRoot,'session-search.sqlite')));
+  assert.ok(fs.existsSync(path.join(historyRoot??profileRoot,'session-search.sqlite')));
+  if(checkHistory){
+    assert.ok(fs.existsSync(path.join(historyRoot,'sessions','.segments','sessions.sqlite')));
+    assert.ok(!fs.existsSync(path.join(home,'sessions')));
+    assert.equal(host.ctx.get('attachments').root,path.join(historyRoot,'attachments','v1'));
+    assert.equal(fs.readFileSync(path.join(home,'storages','schedule.json'),'utf8'),previousSchedule);
+    assert.ok(fs.existsSync(path.join(historyRoot,'storages','schedule.json')));
+    assert.equal(process.env.DSH_HOME,home);
+    console.log('PASS independent v3 storage, sessions, index, attachment store and preserved legacy schedules');
+  }
   console.log('PASS SQLite storage, full-text search and independent company/personal model routes');
 }finally{
   await host?.shutdown.shutdown(0);

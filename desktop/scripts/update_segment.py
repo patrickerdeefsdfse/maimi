@@ -3,8 +3,8 @@ import hashlib
 from pathlib import Path
 import sys
 
-ORIGINAL = '7881236256d3af79432c84d69cb96b93182325d05ab9a98ff0193553aa7362e0'
-PATCHED = '4185029a25d0ecea63a0ec4141f2a289fad0f3baa69f9fa52d1ab76af83ca159'
+ORIGINAL = '2eefc721bfb3404ccbdc93d9611aa419640897673eb42714cbb0248a5fe98ce9'
+PATCHED = '00be89fa9b75a45a58bd6e1657dec6d76d6ef2d8184b9f7dd5e48c95f490208c'
 
 
 def patch_transfer(runtime: Path):

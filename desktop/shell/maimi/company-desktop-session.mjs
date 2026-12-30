@@ -13,9 +13,10 @@ import {startDesktopTelemetry} from './desktop-telemetry.mjs';
 import {activeDesktopOutcomes} from './desktop-outcomes.mjs';
 import {createDistributionSync} from './distributed-sync.mjs';
 import {readAheadWorkspace} from './workspace-read-ahead.mjs';
+import {prepareHistoryEpoch} from './history-epoch.mjs';
 import {beginWorkspaceStartup,startupFailure,watchHostTermination} from './workspace-startup.mjs';
 import nativeDigests from './trusted-native-digests.json' with {type:'json'};
-const DESKTOP_VERSION='0.15.47';
+const DESKTOP_VERSION='0.15.48';
 const require=createRequire(import.meta.url);
 const companyAuth=require('./company-auth/auth.cjs');
 const MARKER='maimi-native-desktop-isolated-candidate-state-v1';
@@ -51,9 +52,13 @@ async function openNativeSession({auth,models,defaultModel,runtimeRoot,stateRoot
  if(!auth||!/^M\d{8}$/.test(auth.user?.user_no)||typeof auth.token!=='string'||!auth.token||!(auth.expiresAt>Date.now())||!validModels(models))throw Error('VERIFIED_COMPANY_AUTH_REQUIRED');
  stateDirectory(stateRoot);
  const owner=auth.user.user_no;
+ // The public skill provider and company receipt ledger belong to this account.
+ // Only the versioned history backends get the separate storage location.
  const home=ownedDirectory(stateRoot,'accounts',accountKey(owner));
  const workspace=ownedDirectory(home,'workspace');
  const profileRoot=ownedDirectory(home,'native-profiles','desktop');
+ const historyRoot=await prepareHistoryEpoch(home,signal);
+ signal?.throwIfAborted();
  onProfileReady?.(profileRoot);
  let active=true,stopping,readyResolve,readyReject,reportedReady=false;
  let nextControl=1;const controls=new Map();
@@ -118,7 +123,7 @@ async function openNativeSession({auth,models,defaultModel,runtimeRoot,stateRoot
    startup.stage(message.stage);
    onStatus('workspace-'+message.stage);
   }
-  if(message?.type==='bootstrap-ready'&&!stopping&&!reportedReady&&child.connected)child.send({type:'maimi-native-start',desktopSecret,home,profileRoot,runtimeRoot,primaryRuntime,packageManager,modelBase:bridge.origin+'/v1',models:models.map(companyModelDescription),modelId:models.find(x=>x.id===defaultModel)?.id ?? models[0].id,capability:bridge.capability},error=>{
+   if(message?.type==='bootstrap-ready'&&!stopping&&!reportedReady&&child.connected)child.send({type:'maimi-native-start',desktopSecret,home,historyRoot,profileRoot,runtimeRoot,primaryRuntime,packageManager,modelBase:bridge.origin+'/v1',models:models.map(companyModelDescription),modelId:models.find(x=>x.id===defaultModel)?.id ?? models[0].id,capability:bridge.capability},error=>{
    if(error&&!reportedReady&&!stopping)readyReject(Error('NATIVE_HOST_START_FAILED'));
   });
   if(message?.type==='fatal'&&!reportedReady&&!stopping){reason??=message.reason;readyReject(Error('NATIVE_HOST_START_FAILED'));}

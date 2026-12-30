@@ -1,4 +1,4 @@
-"""Build the Windows rc.5 display-text index from bundled public packages only.
+"""Build the Windows 0.4 rc.2 display-text index from bundled public packages only.
 
 Run before sealing the DSH runtime. No runtime filesystem hook, data cache,
 profile inspection, plugin code execution or substitution of module resolution.
@@ -8,9 +8,9 @@ import hashlib
 import json
 import re
 
-BOOT_SHA256 = '97f6fdd5beb6eaa9765ed113c090ce3385f23e0891748ea167237cd9799efbfe'
+BOOT_SHA256 = '301398a745bafd73cae5137f0b580c6dfe484f281da67ebc3845a1c89ebc589e'
 LANGUAGE = re.compile(r'[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*')
-VERSION = '0.3.0-rc.5'
+VERSION = '0.4.0-rc.2'
 
 
 def display_entries(scope):
@@ -58,7 +58,7 @@ def display_entries(scope):
 
 def optimized_source(original, entries):
     if hashlib.sha256(original).hexdigest() != BOOT_SHA256:
-        raise ValueError('Expected the pinned original Windows RC.5 boot module')
+        raise ValueError('Expected the pinned original Windows 0.4 RC.2 boot module')
     if not entries:
         raise ValueError('No bundled language resources')
     source = original.decode('utf8')
