@@ -61,7 +61,7 @@ class MaterialRender(unittest.TestCase):
             pod = objects[ident]['spec']['template']['spec']
             name, = [v['configMap']['name'] for v in pod['volumes'] if v['name'] == 'config']
             cm = ident.split('/')[0] + '/ConfigMap/' + name
-            config = {'runtime': '0.4.0-rc.1', 'worker_image': 'example.invalid/worker@sha256:' +
+            config = {'runtime': '0.4.0-rc.2', 'worker_image': 'example.invalid/worker@sha256:' +
                       name.rsplit('-', 1)[-1] + 'a'*48}
             raw = json.dumps(config, indent=2) + '\n'
             self.values[cm]['/data'] = {'pool.json': '{}', 'image-admission.json': raw}
@@ -111,6 +111,7 @@ class MaterialRender(unittest.TestCase):
             raw = data['image-admission.json']
             entry = json.loads(raw)
             for invalid, reason in [
+                (json.dumps(dict(entry, runtime='0.4.0-rc.1')), 'release runtime'),
                 (json.dumps(dict(entry, runtime='0.3.0-rc.5')), 'release runtime'),
                 (json.dumps(dict(entry, worker_image='example.invalid/worker@sha256:'+'0'*64)), 'active ConfigMap'),
                 (json.dumps(dict(entry, worker_image='example.invalid/worker:latest')), 'digest-pinned'),
@@ -126,6 +127,24 @@ class MaterialRender(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'admission SHA-256'):
                     self.render()
                 self.assertFalse(self.target.exists())
+
+    def test_active_and_rollback_configmap_bindings(self):
+        objects = read_base(ROOT)
+        for role, (ident, current, _) in self.managers.items():
+            previous = {'chat':'maimi-native-chat-dde8c34e5244e164',
+                        'execution':'maimi-task-execution-1d4a6ab5397f1eed'}[role]
+            prior = ident.split('/')[0] + '/ConfigMap/' + previous
+            self.assertNotEqual(current, prior)
+            for cm in (prior, current):
+                self.assertTrue(objects[cm]['immutable'])
+                self.assertEqual(objects[cm]['data'], {})
+                self.assertEqual(set(self.values[cm]), {'/data'})
+            self.values[prior]['/data'] = {'image-admission.json': '{"runtime":"0.4.0-rc.1"}'}
+        result = self.render()
+        for role, (ident, active, _) in self.managers.items():
+            records = result[active]['data']
+            self.assertEqual(json.loads(records['image-admission.json'])['runtime'], '0.4.0-rc.2')
+            self.assertEqual(records, self.values[active]['/data'])
 
     def test_inactive_configmaps_keep_their_own_runtime(self):
         inactive = []

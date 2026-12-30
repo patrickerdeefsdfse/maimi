@@ -271,7 +271,7 @@
                 "value": "site-value"
               }
             ],
-            "image": "docker.io/library/maimi-secured-personal-cloud-manager@sha256:bf9cfea5e5968a77ab6b0d724cfac636e24ed61024ad7278eed9847656dea4a1",
+            "image": "docker.io/library/maimi-secured-personal-cloud-manager@sha256:2471e3d231ad63161ba3f55bbd4939f5d39c4df62b5588079315a20ce916361c",
             "imagePullPolicy": "Never",
             "livenessProbe": {
               "exec": {
@@ -408,7 +408,7 @@
           {
             "configMap": {
               "defaultMode": 292,
-              "name": "maimi-native-chat-dde8c34e5244e164"
+              "name": "maimi-native-chat-96ff53f7834fa1da"
             },
             "name": "config"
           },

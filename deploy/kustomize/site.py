@@ -15,7 +15,7 @@ NAMESPACES = ('maimi-production', 'maimi-production-execution')
 EW_POLICY = 'maimi-production/NetworkPolicy/gateway-to-ew-readonly'
 GATEWAY = 'maimi-production/Deployment/gateway'
 DSH_RUNTIME = '0.3.0-rc.5'
-CLOUD_DSH_RUNTIME = '0.4.0-rc.1'
+CLOUD_DSH_RUNTIME = '0.4.0-rc.2'
 MANAGERS = {
     'chat': 'maimi-production/Deployment/personal-cloud-manager',
     'execution': 'maimi-production-execution/Deployment/execution-manager',
@@ -321,8 +321,15 @@ def check_release(source, values):
         if not (source/'base'/(ident+'.json')).is_file():
             continue
         pod = bound_pod(source, ident, values)
+        manager, = [c for c in pod['containers'] if c['name'] == 'manager']
+        image_digest(manager['image'])
         name, = [v['configMap']['name'] for v in pod['volumes'] if v['name'] == 'config']
         cm = ident.split('/')[0] + '/ConfigMap/' + name
+        template = json.loads((source/'base'/(cm+'.json')).read_bytes())
+        if (template.get('immutable') is not True or template.get('kind') != 'ConfigMap'
+                or template['metadata'].get('name') != name
+                or template['metadata'].get('namespace') != ident.split('/')[0]):
+            raise ValueError(f'{role} admission requires its immutable ConfigMap')
         try:
             raw = values[cm]['/data']['image-admission.json']
             if not isinstance(raw, str):

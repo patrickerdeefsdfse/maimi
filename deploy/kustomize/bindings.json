@@ -327,5 +327,11 @@
   ],
   "maimi-production-execution/ConfigMap/maimi-task-execution-1d4a6ab5397f1eed": [
     "/data"
+  ],
+  "maimi-production/ConfigMap/maimi-native-chat-96ff53f7834fa1da": [
+    "/data"
+  ],
+  "maimi-production-execution/ConfigMap/maimi-task-execution-fc6c75ea4c3f8633": [
+    "/data"
   ]
 }
