@@ -1119,7 +1119,7 @@
     },
     {
       "path": "desktop/shell/maimi/history-epoch.mjs",
-      "sha256": "0dfb49b216cb789c85558a034181ae0a47b60a13b9ae28a48f57f55e97c681e9"
+      "sha256": "bcad08a4bc17cc88b2b96f4831bb5ff37b64257cdd0d25bef4a79a4c24aed63f"
     },
     {
       "path": "desktop/shell/maimi/managed-plugin-source/policy.mjs",
@@ -1795,7 +1795,7 @@
     },
     {
       "path": "desktop/tests/history-epoch.test.mjs",
-      "sha256": "2d78da65d8261a5d755b7af30e770794c7c5be6325770625cb43a8f24887457a"
+      "sha256": "efd1f90d21533489fa45db4630ec38ae375760dfd0dde9444bc0b06837db72df"
     },
     {
       "path": "desktop/tests/image-admission.test.mjs",
@@ -3439,7 +3439,7 @@
     },
     {
       "path": "server/release.json",
-      "sha256": "0a332b709e9a3db1870a9320580ed6d4d92a2c60533caae76a641f2a9e99d4da"
+      "sha256": "47bf8e3efcaa1739dc27d3cebc3ff7038de65131b23d4731acb25443f394c59c"
     },
     {
       "path": "server/storage/nfs_owner_provisioner.py",

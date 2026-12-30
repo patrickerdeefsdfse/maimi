@@ -4,9 +4,99 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
+import {createHash} from 'node:crypto';
 import {prepareHistoryEpoch} from '../shell/maimi/history-epoch.mjs';
 
 const database=path.join('sessions','.segments','sessions.sqlite');
+const epochMarker='.maimi-history-epoch';
+const routeFile=(root,id)=>path.join(root,path.dirname(database),createHash('sha256').update(id).digest('hex')+'.json');
+const routeBytes=(root,id)=>JSON.stringify({id,database:path.resolve(root,database)})+'\n';
+
+function routeFixture(home,{version=3,app=1146310723}={}){
+ const directory=path.dirname(path.join(home,database));
+ fs.mkdirSync(directory,{recursive:true});
+ const connection=new DatabaseSync(path.join(home,database));
+ const table=version===1?'traces':'sessions',column=version===1?'trace_uuid':'session_id';
+ try{
+  connection.exec('PRAGMA application_id='+app+'; PRAGMA user_version='+version+
+    '; CREATE TABLE '+table+'('+column+' TEXT PRIMARY KEY,header TEXT NOT NULL)');
+  for(const id of ['alpha','bravo']){
+   connection.prepare('INSERT INTO '+table+' VALUES (?,?)').run(id,JSON.stringify({id,version:4}));
+   fs.writeFileSync(routeFile(home,id),routeBytes(home,id));
+  }
+ }finally{connection.close();}
+}
+
+test('verified native Segment markers bind to the final v3 path without changing old identities',async t=>{
+ for(const version of [1,2,3]){
+  const home=setup(t);
+  routeFixture(home,{version});
+  const next=await prepareHistoryEpoch(home);
+  for(const id of ['alpha','bravo']){
+   assert.equal(fs.readFileSync(routeFile(home,id),'utf8'),routeBytes(home,id));
+   assert.equal(fs.readFileSync(routeFile(next,id),'utf8'),routeBytes(next,id));
+  }
+  assert.equal(JSON.parse(read(next,epochMarker)).routeVersion,1);
+  assert.equal(await prepareHistoryEpoch(home),next);
+ }
+});
+
+test('a pre-release snapshot with mixed old and current markers is repaired only on the new branch',async t=>{
+ const home=setup(t);
+ routeFixture(home);
+ const next=await prepareHistoryEpoch(home);
+ const meta=JSON.parse(read(next,epochMarker));
+ delete meta.routeVersion;
+ fs.writeFileSync(path.join(next,epochMarker),JSON.stringify(meta));
+ fs.copyFileSync(routeFile(home,'alpha'),routeFile(next,'alpha'));
+ const unchanged=fs.statSync(routeFile(next,'bravo'),{bigint:true}).ino;
+ const wrong=path.join(next,path.dirname(database),'bad.json');
+ fs.writeFileSync(wrong,'{}');
+ await assert.rejects(prepareHistoryEpoch(home),/MIGRATION_INCOMPLETE/);
+ assert.equal(fs.readFileSync(routeFile(next,'alpha'),'utf8'),routeBytes(home,'alpha'));
+ assert.equal(read(next,epochMarker),JSON.stringify(meta));
+ fs.unlinkSync(wrong);
+ assert.equal(await prepareHistoryEpoch(home),next);
+ assert.equal(fs.readFileSync(routeFile(next,'alpha'),'utf8'),routeBytes(next,'alpha'));
+ assert.equal(fs.readFileSync(routeFile(home,'alpha'),'utf8'),routeBytes(home,'alpha'));
+ assert.equal(fs.statSync(routeFile(next,'bravo'),{bigint:true}).ino,unchanged);
+ assert.equal(JSON.parse(read(next,epochMarker)).routeVersion,1);
+});
+
+test('unsafe, unknown or inconsistent Segment identities never publish a new snapshot',async t=>{
+ for(const kind of ['foreign','extra-key','file','absent','header','db','app','malformed']){
+  const home=setup(t);
+  routeFixture(home,kind==='db'?{version:4}:kind==='app'?{app:1}:{});
+  const file=routeFile(home,'alpha');
+  if(kind==='foreign')fs.writeFileSync(file,routeBytes(path.dirname(home),'alpha'));
+  if(kind==='extra-key')fs.writeFileSync(file,JSON.stringify({...JSON.parse(routeBytes(home,'alpha')),version:2}));
+  if(kind==='file')fs.writeFileSync(file,routeBytes(home,'bravo'));
+  if(kind==='malformed')fs.writeFileSync(file,'{bad');
+  if(kind==='absent')fs.writeFileSync(routeFile(home,'no-row'),routeBytes(home,'no-row'));
+  if(kind==='header'){
+   const db=new DatabaseSync(path.join(home,database));
+   try{db.prepare('UPDATE sessions SET header=? WHERE session_id=?').run('{"id":"bravo"}','alpha');}
+   finally{db.close();}
+  }
+  const original=fs.readFileSync(file);
+  await assert.rejects(prepareHistoryEpoch(home),/MIGRATION_INCOMPLETE/);
+  assert.deepEqual(fs.readFileSync(file),original);
+  assert.equal(fs.existsSync(path.join(home,'history-v3')),false);
+ }
+});
+
+test('a route without its database or an unsupported epoch marker fails closed',async t=>{
+ const home=setup(t);
+ fs.mkdirSync(path.dirname(path.join(home,database)),{recursive:true});
+ fs.writeFileSync(routeFile(home,'missing'),routeBytes(home,'missing'));
+ await assert.rejects(prepareHistoryEpoch(home),/MIGRATION_INCOMPLETE/);
+ const clean=setup(t),next=await prepareHistoryEpoch(clean);
+ const metadata=JSON.parse(read(next,epochMarker));
+ metadata.routeVersion=5;
+ fs.writeFileSync(path.join(next,epochMarker),JSON.stringify(metadata));
+ await assert.rejects(prepareHistoryEpoch(clean),/MIGRATION_INCOMPLETE/);
+ assert.equal(read(next,epochMarker),JSON.stringify(metadata));
+});
 const workspace=path.join('storages','workspace.json');
 const read=(home,name)=>fs.readFileSync(path.join(home,name),'utf8');
 function setup(t){

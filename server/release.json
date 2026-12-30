@@ -42,7 +42,7 @@
     "chat": "docker.io/library/maimi-task-files@sha256:dde8c34e5244e164ba654af84b1a3d9f46edd28a978419b62088b17e82b87d75",
     "execution": "docker.io/library/maimi-task-files@sha256:1d4a6ab5397f1eed4d4f90af65ba5cba2650cf5fa866d416654a6944fe2c8bb5"
   },
-  "build_scope": "Gateway 187 and chat/execution admission verified on 2026-12-30. Existing workspaces can stay on earlier images until idle. Windows stable/latest still offer 0.15.44. The unsigned 0.15.48 R2 installer is a separate trial candidate. Supply site values separately.",
+  "build_scope": "Gateway 187 and chat/execution admission verified on 2026-12-30. Existing workspaces can stay on earlier images until idle. Windows 0.15.48 R3 is a separate unsigned validation candidate. Supply site values separately.",
   "cloud_dsh": {
     "version": "0.4.0-rc.2",
     "node": "24.22.3",
@@ -73,9 +73,9 @@
   "desktop_build_target": {
     "version": "0.15.48",
     "dsh": "0.4.0-rc.2",
-    "distribution": "R2 internal validation candidate only, unpublished",
-    "windows_x64_bytes": 327136048,
-    "windows_x64_sha256": "d876218d486d2f81a5b03bc54e5a723e188b3e2453ab1ea50bd99a2d6d2a7d9b",
+    "distribution": "R3 internal validation candidate only, unpublished",
+    "windows_x64_bytes": 327137674,
+    "windows_x64_sha256": "0eb91c91e6bd78c1722639ec3818f0725e874e00717b02af1c71cc4ea0917f9d",
     "authenticode": "unsigned",
     "stable_feed_observed_version": "0.15.44",
     "latest_feed_observed_version": "0.15.44",

@@ -2,7 +2,7 @@
 // 0.3. Never let the two runtimes point at the same writable history tree.
 import {constants,createReadStream} from 'node:fs';
 import {lstat,mkdir,mkdtemp,readFile,copyFile,readdir,rename,rm,statfs,writeFile} from 'node:fs/promises';
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import path from 'node:path';
 
 const epoch='history-v3';
@@ -97,6 +97,74 @@ async function validateDatabase(file){
  }finally{connection.close();}
 }
 
+// DSH 0.3 and 0.4 use an unversioned, strict {id,database} route per
+// Session. "database" is the absolute path used for an identity comparison.
+// Never follow a path from a route. Resolve both allowed locations ourselves.
+async function replaceMetadata(file,before,after){
+ const tmp=path.join(path.dirname(file),'.maimi-'+randomUUID()+'.tmp');
+ await writeFile(tmp,after,{flag:'wx',mode:0o600,flush:true});
+ try{
+  if(!(await stat(file))?.isFile()||!(await readFile(file)).equals(before))fail();
+  await rename(tmp,file);
+ }catch(error){
+  await rm(tmp,{force:true}).catch(()=>{});
+  throw error;
+ }
+}
+
+async function rebindRoutes(root,home,target,signal){
+ const folder=path.dirname(path.join(root,db));
+ const directory=await stat(folder);
+ if(!directory)return;
+ if(!directory.isDirectory())fail();
+ const names=(await readdir(folder)).filter(name=>/\.json$/i.test(name));
+ if(!names.length)return;
+ const database=path.join(root,db);
+ for(const suffix of ['','-wal','-shm','-journal']){
+  const item=await stat(database+suffix);
+  if(!item){if(!suffix)fail();continue;}
+  if(!item.isFile()||item.nlink!==1n||suffix==='-journal')fail();
+ }
+ const source=path.resolve(home,db),destination=path.resolve(target,db);
+ const {DatabaseSync}=await import('node:sqlite');
+ const connection=new DatabaseSync(database,{readOnly:true});
+ const pending=[];
+ try{
+  connection.exec('PRAGMA trusted_schema=OFF');
+  const version=connection.prepare('PRAGMA user_version').get().user_version;
+  const table=version===1?'traces':'sessions';
+  if(connection.prepare('PRAGMA application_id').get().application_id!==1146310723||
+     ![1,2,3].includes(version)||
+     !connection.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(table))fail();
+  // DSH's own 1->2 migration maps trace_uuid to session_id.
+  const query=connection.prepare(version===1?'SELECT header FROM traces WHERE trace_uuid=?':
+    'SELECT header FROM sessions WHERE session_id=?');
+  for(const name of names){
+   signal?.throwIfAborted();
+   const file=path.join(folder,name),item=await stat(file);
+   if(!/^[0-9a-f]{64}\.json$/.test(name)||!item?.isFile()||item.nlink!==1n||item.size>65536n)fail();
+   const bytes=await readFile(file);
+   let route;
+   try{route=JSON.parse(bytes.toString('utf8'));}catch{fail();}
+   if(!route||Object.keys(route).length!==2||typeof route.id!=='string'||!route.id||
+      name!==createHash('sha256').update(route.id).digest('hex')+'.json'||
+      (route.database!==source&&!(root===target&&route.database===destination)))fail();
+   const row=query.get(route.id);
+   let header;
+   try{header=JSON.parse(row?.header);}catch{fail();}
+   if(header?.id!==route.id)fail();
+   if(route.database===source)pending.push({file,bytes,id:route.id});
+  }
+ }finally{connection.close();}
+ // All references must check out before repairing an existing test profile.
+ // A partially completed pass can be repeated: both verified destinations
+ // are accepted on that branch, and the epoch stamp is always written last.
+ for(const {file,bytes,id} of pending){
+  signal?.throwIfAborted();
+  await replaceMetadata(file,bytes,JSON.stringify({id,database:destination})+'\n');
+ }
+}
+
 export async function prepareHistoryEpoch(home,signal){
  signal?.throwIfAborted();
  if(!path.isAbsolute(home)||!(await stat(home))?.isDirectory())fail();
@@ -107,8 +175,9 @@ export async function prepareHistoryEpoch(home,signal){
   if(!present.isDirectory())fail();
   const proof=path.join(target,marker),info=await stat(proof);
   if(!info?.isFile()||info.size>4096n)fail();
-  const meta=JSON.parse(await readFile(proof,'utf8'));
-  if(meta.schema!==1||meta.account!==account)fail();
+  const prior=await readFile(proof);
+  const meta=JSON.parse(prior.toString('utf8'));
+  if(meta.schema!==1||meta.account!==account||(meta.routeVersion!==undefined&&meta.routeVersion!==1))fail();
   for(const name of ['storages','sessions',path.join('sessions','.segments'),'attachments',attachments]){
    const entry=await stat(path.join(target,name));
    if(entry&&!entry.isDirectory())fail();
@@ -124,6 +193,11 @@ export async function prepareHistoryEpoch(home,signal){
   if(meta.schedule===undefined){
    const source=await stat(path.join(home,'storages'));
    if(source&&await stat(path.join(home,schedule)))throw Error('DESKTOP_SCHEDULE_REVIEW_REQUIRED');
+  }
+  if(meta.routeVersion===undefined){
+   await rebindRoutes(target,home,target,signal);
+   signal?.throwIfAborted();
+   await replaceMetadata(proof,prior,JSON.stringify({...meta,routeVersion:1}));
   }
   return target;
  }
@@ -146,10 +220,11 @@ export async function prepareHistoryEpoch(home,signal){
   if(version!==await registry(path.join(staging,workspace)))fail();
   if(before.has(schedule))await checkSchedule(path.join(staging,schedule));
   if(before.has(db))await validateDatabase(path.join(staging,db));
+  await rebindRoutes(staging,home,target,signal);
   const after=await inventory(home,signal);
   if(before.size!==after.size||[...before].some(([p,s])=>after.get(p)?.stamp!==s.stamp))fail();
   await writeFile(path.join(staging,marker),JSON.stringify({
-   schema:1,account,workspace:!!version,db:before.has(db),attachments:before.has(attachments),schedule:before.has(schedule),
+   schema:1,routeVersion:1,account,workspace:!!version,db:before.has(db),attachments:before.has(attachments),schedule:before.has(schedule),
   }),{flag:'wx',mode:0o600});
   signal?.throwIfAborted();
   await rename(staging,target);
