@@ -629,6 +629,26 @@ class Storage:
             require(row is not None, 'storage_reference_unmanaged_or_expired', 410)
             return self.public(row)
 
+    def inspect_native_file(self, owner, session, *, sha256, name):
+        """Resolve DSH's canonical files/<prefix>/<digest>/<name> reference.
+
+        The path does not include a byte count. Read it from the existing
+        immutable, signed-in owner's row, never from a workspace cache.
+        """
+        identity(owner, session)
+        require(isinstance(sha256, str) and SHA.fullmatch(sha256)
+                and isinstance(name, str) and 1 <= len(name) <= 255
+                and name not in ('.', '..') and not re.search(r'[\\/\x00-\x1f\x7f]', name),
+                'storage_reference_invalid', 400)
+        with self.transaction(owner) as cur:
+            cur.execute("""SELECT * FROM platform.storage_files
+                WHERE owner_key=%s AND session_id=%s AND sha256=%s AND name=%s
+                  AND kind='ordinary' AND status='active' AND expires_at>clock_timestamp()
+                ORDER BY created_at,file_id LIMIT 1""", (owner, session, sha256, name))
+            row = cur.fetchone()
+            require(row is not None, 'storage_reference_unmanaged_or_expired', 410)
+            return self.public(row)
+
     def published_output(self, owner, session, path):
         identity(owner, session)
         managed_output_path(session, path)

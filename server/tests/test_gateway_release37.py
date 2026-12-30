@@ -21,6 +21,19 @@ def request(peer, real=(), forwarded=(), port=50000):
 
 
 class Release37Tests(IsolatedAsyncioTestCase):
+    def test_entry_peers_are_explicit_site_values(self):
+        self.assertEqual(desktop._entry_peers(""), frozenset())
+        self.assertEqual(desktop._entry_peers(" 192.0.2.121, ::ffff:192.0.2.122 "),
+                         frozenset(("192.0.2.121", "192.0.2.122")))
+        for invalid in ("192.0.2.1,", "0.0.0.0/0", "::", "192.0.2.1,::ffff:192.0.2.1",
+                        "example.invalid", "192.0.2.1,192.0.2.2,192.0.2.3"):
+            with self.assertRaisesRegex(ValueError, "MAIMI_ENTRY_PEERS"):
+                desktop._entry_peers(invalid)
+        with patch.object(desktop, "ENTRY_PEERS", frozenset()):
+            self.assertEqual(desktop._start_addresses(request("192.0.2.121", ["192.0.2.25"], ["192.0.2.25"])),
+                             ("192.0.2.121", None))
+
+    @patch.object(desktop, "ENTRY_PEERS", frozenset(("192.0.2.121", "192.0.2.122")))
     def test_site_entry_requires_one_matching_pair_and_original_transport(self):
         client = '192.0.2.53'
         for peer in ('192.0.2.121', '192.0.2.122'):
@@ -36,6 +49,7 @@ class Release37Tests(IsolatedAsyncioTestCase):
         direct = '192.0.2.7'
         self.assertEqual(desktop._start_addresses(request(direct, [client], [client])), (direct, None))
 
+    @patch.object(desktop, "ENTRY_PEERS", frozenset(("192.0.2.121", "192.0.2.122")))
     async def test_start_passes_only_additive_limits_without_storing_address_text(self):
         redis = AsyncMock()
         redis.eval.return_value = 1

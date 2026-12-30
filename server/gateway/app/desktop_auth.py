@@ -133,9 +133,22 @@ def _address(value: str) -> str:
     return str(address)
 
 
-# Exact source addresses of the two site HAProxy instances. These identify
-# a transport hop only, never an employee, authorization or a routing target.
-ENTRY_PEERS = frozenset(("192.0.2.121", "192.0.2.122"))
+def _entry_peers(value: str) -> frozenset[str]:
+    """Accept only exact HAProxy addresses supplied by the site at startup."""
+    if not value.strip():
+        return frozenset()
+    try:
+        members = value.split(",")
+        peers = frozenset(_address(addr.strip()) for addr in members)
+        if len(peers) != len(members) or len(peers) > 2:
+            raise ValueError()
+        return peers
+    except ValueError:
+        raise ValueError("Invalid MAIMI_ENTRY_PEERS configuration") from None
+
+
+# A forwarded client can add a budget only. The transport peer remains counted.
+ENTRY_PEERS = _entry_peers(os.getenv("MAIMI_ENTRY_PEERS", ""))
 
 
 def _start_addresses(request: Request) -> tuple[str, str | None]:
@@ -173,7 +186,26 @@ class RedisDesktopStore:
     CLIENT_LIMIT = 600
     INSTANCE_LIMIT = 12
     FLOW_LIMIT = 4800
-    ACTIVE = "megmeet:desktop:active-flows"
+    # The shared application role supports expiring strings, not sorted sets.
+    # Count live flows by expiration second (at most 300 entries). No instance,
+    # verifier or flow ID is kept in this index. Expiry uses the Redis clock.
+    ACTIVE = "megmeet:desktop:active-flow-counts:v2"
+
+    # Call only after checking the exact stored flow. Prepare the serialized
+    # counters before writing grants, then commit them with flow consumption.
+    # Missing metadata on older pending records must never free another slot.
+    RELEASE_SLOT = """local function release_slot(key,raw)
+        local deadline=cjson.decode(raw).active_until
+        if not deadline then return nil end
+        local index=redis.call('GET',key)
+        if not index then return nil end
+        local slots=cjson.decode(index)
+        local count=slots[deadline]
+        if not count then return nil end
+        if count>1 then slots[deadline]=count-1 else slots[deadline]=nil end
+        return cjson.encode(slots)
+    end
+    """
 
     def __init__(self, redis):
         self.redis = redis
@@ -182,21 +214,35 @@ class RedisDesktopStore:
         return "megmeet:desktop:" + kind + ":" + _hash(token)
 
     async def create(self, flow, instance, challenge, ttl=300, remember_device=False, *, peer="unknown", client=None):
+        if type(ttl) is not int or not 1 <= ttl <= 300:
+            raise ValueError("Invalid desktop flow lifetime")
         record = {"instance": instance, "challenge": challenge, "status": "pending", "remember_device": remember_device}
         script = """local now=tonumber(redis.call('TIME')[1])
-        redis.call('ZREMRANGEBYSCORE',KEYS[4],'-inf',now)
-        if redis.call('ZCARD',KEYS[4])>=tonumber(ARGV[5]) then return -1 end
+        local slots=cjson.decode(redis.call('GET',KEYS[4]) or '{}')
+        local active=0
+        local expires=now+tonumber(ARGV[2])
+        local latest=expires
+        for k,n in pairs(slots) do
+          local until_sec=tonumber(k)
+          if until_sec<=now then slots[k]=nil
+          else active=active+n;latest=math.max(latest,until_sec) end
+        end
+        if active>=tonumber(ARGV[5]) then return -1 end
         if tonumber(redis.call('GET',KEYS[2]) or '0')>=tonumber(ARGV[3]) then return -1 end
         if tonumber(redis.call('GET',KEYS[3]) or '0')>=tonumber(ARGV[4]) then return -1 end
         if tonumber(redis.call('GET',KEYS[5]) or '0')>=tonumber(ARGV[6]) then return -1 end
         if KEYS[6] and tonumber(redis.call('GET',KEYS[6]) or '0')>=tonumber(ARGV[7]) then return -1 end
-        if not redis.call('SET',KEYS[1],ARGV[1],'EX',ARGV[2],'NX') then return 0 end
+        local record=cjson.decode(ARGV[1])
+        local deadline=tostring(expires)
+        record.active_until=deadline
+        slots[deadline]=(slots[deadline] or 0)+1
+        local index=cjson.encode(slots)
+        if not redis.call('SET',KEYS[1],cjson.encode(record),'EX',ARGV[2],'NX') then return 0 end
         if redis.call('INCR',KEYS[2])==1 then redis.call('EXPIRE',KEYS[2],60) end
         if redis.call('INCR',KEYS[3])==1 then redis.call('EXPIRE',KEYS[3],60) end
         if redis.call('INCR',KEYS[5])==1 then redis.call('EXPIRE',KEYS[5],60) end
         if KEYS[6] and redis.call('INCR',KEYS[6])==1 then redis.call('EXPIRE',KEYS[6],60) end
-        redis.call('ZADD',KEYS[4],now+tonumber(ARGV[2]),KEYS[1])
-        redis.call('EXPIRE',KEYS[4],ARGV[2])
+        redis.call('SET',KEYS[4],index,'EX',latest-now)
         return 1"""
         # Instance IDs are client-provided. They may only add a throttle, never
         # replace the shared transport, active-flow or global counters.
@@ -272,8 +318,11 @@ class RedisDesktopStore:
             raise iam.IAMFailure(400, "desktop_invalid_proof")
         if record["status"] != "ready":
             return None
-        script = """if redis.call('GET',KEYS[1])==ARGV[1] then
-        redis.call('DEL',KEYS[1]);redis.call('ZREM',KEYS[2],KEYS[1]);return ARGV[1] else return false end"""
+        script = self.RELEASE_SLOT + """if redis.call('GET',KEYS[1])~=ARGV[1] then return false end
+        local index=release_slot(KEYS[2],ARGV[1])
+        redis.call('DEL',KEYS[1])
+        if index then redis.call('SET',KEYS[2],index,'KEEPTTL') end
+        return ARGV[1]"""
         taken = await self.redis.eval(script, 2, self.key("flow", flow), self.ACTIVE, raw)
         if not taken:
             raise iam.IAMFailure(410, "desktop_flow_unavailable")

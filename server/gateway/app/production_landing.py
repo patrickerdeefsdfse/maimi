@@ -1,4 +1,6 @@
 """Fixed production entry page; identity and metrics remain behind IAM."""
+import base64
+import hashlib
 import os
 import re
 from html import escape
@@ -95,6 +97,31 @@ def navigation(request: Request):
         'cluster_monitor': employee in monitor_readers(os.environ)}, 'windows': installer_info()},
         headers={'Cache-Control':'private, no-store','Vary':'Cookie'})
 
+# Keep these overrides specific to the download page. The shared workbench
+# stylesheet is also loaded by the administration and sign-in flows.
+_DOWNLOAD_STYLE = """
+:root{color-scheme:dark}
+.mm-download{background:radial-gradient(ellipse at top,#103528,#07110e 76%);color:#eefbf5}
+.mm-download .download-card{background:#0e211b;border-color:#28483e;border-top-color:#46dba3;width:min(560px,calc(100% - 28px));margin:16px 0;padding:clamp(20px,4vw,32px)}
+.mm-download .download-specs,.mm-download nav{border-color:#28483e}
+.mm-download p,.mm-download dt,.mm-download .download-features span{color:#b7cfc4}
+.mm-download .wordmark,.mm-download a:not(.primary){color:#6ce1b0}
+.mm-download h1{margin-top:16px}
+.mm-download .download-platform{margin-bottom:16px}
+.mm-download .primary{border-radius:10px;font-weight:600;background:#52dfaa;color:#042b1d}
+.mm-download .primary:hover{background:#94f3c9}
+.mm-download .back{display:inline-flex;align-items:center;min-height:44px;justify-content:center}
+.mm-download a:focus-visible{outline:3px solid currentColor;outline-offset:4px}
+.mm-download .primary:focus-visible{outline-color:#6ce1b0}
+.mm-download .download-check{background:#12392c;color:#defbef;border-color:#52dfaa}
+.mm-download .install-tip{margin:0 0 16px;font-size:14px}
+.mm-download .download-features{margin:18px 0}
+@media(max-width:450px){.mm-download .back{margin-top:4px}}
+@media(forced-colors:active){.mm-download .primary{border:1px solid LinkText}}
+"""
+_DOWNLOAD_HASH = base64.b64encode(hashlib.sha256(_DOWNLOAD_STYLE.encode()).digest()).decode('ascii')
+
+
 @router.api_route('/maimi/download', methods=['GET','HEAD'], include_in_schema=False)
 def download(request: Request):
     enabled()
@@ -125,14 +152,16 @@ def download(request: Request):
     action = (f'<a class="primary" href="{escape(info["url"], quote=True)}" '
               + ('target="_blank" rel="noopener noreferrer"' if info['shared'] else 'download')
               + '>下载安装包</a>') if info['url'] else '<p role="status">安装包暂未发布。</p>'
+    tip = ('<p class="install-tip">请用当前 Windows 账号双击安装，无需选择“以管理员身份运行”。如遇权限提示或拦截，请联系 IT。</p>'
+           if info['url'] else '')
     body = version_links('<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1"><title>下载 Windows 版 · 麦米</title>'
-        '<link rel="stylesheet" href="/maimi/plugins/assets/workbench.css"></head>'
+        '<link rel="stylesheet" href="/maimi/plugins/assets/workbench.css"><style>' + _DOWNLOAD_STYLE + '</style></head>'
         '<body class="mm-entry mm-download"><main class="download-card"><span class="wordmark">MEGMEET</span>'
         '<h1>麦米办公助手</h1><p class="download-platform">Windows x64 · ' + source + '</p>'
         '<dl class="download-specs"><div><dt>' + version_label + '</dt><dd>' + version + '</dd></div>'
         '<div><dt>' + detail_label + '</dt><dd>' + detail + '</dd></div></dl>'
-        + check + action + '<a class="back" href="/maimi/web/">返回麦米对话</a>'
+        + check + tip + action + '<a class="back" href="/maimi/web/">返回麦米对话</a>'
         + ('<p class="download-note">下载后可在安装包属性中查看产品版本，与公司发布记录核对。</p>'
            if info['url'] and not check else '')
         + '<ul class="download-features"><li><strong>本机文档</strong><span>通过已授权的 WPS 读取公司加密文档。</span></li>'
@@ -141,4 +170,5 @@ def download(request: Request):
         + '</main></body></html>')
     return HTMLResponse(body if request.method == 'GET' else '', headers={'Cache-Control':'no-store',
         'Content-Length':str(len(body.encode())), 'Referrer-Policy':'no-referrer',
-        'Content-Security-Policy':"default-src 'none'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
+        'Content-Security-Policy':f"default-src 'none'; style-src 'self' 'sha256-{_DOWNLOAD_HASH}'; "
+                                  "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"})

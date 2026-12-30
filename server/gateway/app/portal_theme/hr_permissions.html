@@ -1,0 +1,591 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light">
+<title>人力 BI 查看权限 · 麦米</title>
+<style>
+:root{--ink:#102c23;--text:#4b655a;--line:#d9e6df;--green:#006b4c;--pale:#e6f6ed;--bg:#f4f8f6;--danger:#a82d24}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,"Microsoft YaHei UI",sans-serif}
+h1,h2,p{margin:0}
+h1{font-size:clamp(25px,3vw,32px);letter-spacing:.01em}
+h2{font-size:21px}
+.wrap{width:min(1040px,92%);margin-inline:auto}
+header{background:#fff;border-bottom:1px solid var(--line)}
+header nav,.row,.actions,label.row{display:flex;align-items:center;gap:12px}
+header nav{height:68px;font-weight:600}
+.brand{font:900 20px Arial,sans-serif;color:#008678;letter-spacing:.02em}
+nav span{border-left:1px solid var(--line);padding-left:12px}
+nav a{margin-left:auto;color:var(--green);text-decoration:none}
+a:hover{text-decoration:underline}
+main{padding:clamp(22px,5vh,60px) 0 40px}
+main>p{margin-top:6px}
+.hint,.counter{color:var(--text);font-size:14px}
+.card{margin-top:22px;background:#fff;border:1px solid var(--line);border-radius:16px;box-shadow:0 5px 24px #163e2c06}
+.gate{padding:22px}
+.top{justify-content:space-between;gap:16px}
+input,select,button,textarea{font:inherit;color:inherit;min-width:0}
+input[type=search],select,textarea,button{padding:8px 13px;min-height:42px;border:1px solid #c8dcd1;background:white;border-radius:9px}
+input::placeholder,textarea::placeholder{color:#63786d}
+input[type=checkbox],input[type=radio]{accent-color:var(--green);width:18px;height:18px;cursor:pointer;margin:0;flex:none}
+input[type=checkbox]:disabled{cursor:default}
+input[type=search]{flex:1}
+select,button{cursor:pointer}
+button{font-weight:600;color:var(--green);white-space:nowrap}
+button:disabled{opacity:.6;cursor:default}
+button:not(:disabled):hover{border-color:var(--green);background:var(--pale)}
+button.primary{background:var(--green);color:white;border-color:transparent}
+button.primary:not(:disabled):hover{background:#005a3d}
+button.danger{color:var(--danger)}
+button.danger:not(:disabled):hover{border-color:#dba5a0;background:#fff2f1}
+button.primary.danger{background:var(--danger);color:white}
+button.primary.danger:hover{background:#8a261e}
+button.text{padding-inline:4px;border-color:transparent;background:transparent}
+:focus-visible{outline:3px solid #119f73;outline-offset:3px}
+.tools{padding:21px 24px 14px}
+.tools select{max-width:38%;text-overflow:ellipsis}
+#scope-filter{width:34%}
+.batch{flex-wrap:wrap;background:#f8fbf9;border-block:1px solid var(--line);padding:10px 24px;gap:10px;font-size:14px}
+#selection{font-weight:600}
+#scope-count{margin-left:auto}
+#notice,#error{padding:10px 14px;background:var(--pale);color:var(--green);border-radius:9px;overflow-wrap:anywhere}
+#notice{margin-top:18px}
+#notice.bad,#error{background:#fff1ec;color:var(--danger)}
+.table{overflow:auto;max-height:min(62vh,740px);border-bottom:1px solid var(--line)}
+table{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;text-align:left}
+th,td{padding:12px 15px;vertical-align:middle;overflow-wrap:anywhere;border-bottom:1px solid var(--line)}
+thead th{position:sticky;top:0;z-index:1;background:#f8fbf9;color:var(--text);font-size:14px;font-weight:500}
+#grid thead th:nth-child(1){width:62px}
+#grid thead th:nth-child(2){width:145px}
+#grid thead th:nth-child(3){width:17%}
+#grid thead th:nth-child(5){width:175px}
+#grid tr>*:first-child{padding-left:24px}
+#grid tbody td{padding-block:8px}
+#grid tr.active td{background:#ecf9f2}
+#grid tbody tr:not(.active):hover td{background:#f8fbf9}
+#grid tbody td:nth-child(2),#changes td:first-child{font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600}
+#grid label{display:flex;min-height:32px;align-items:center;cursor:pointer}
+#grid td button{font-size:14px}
+#grid td button+button{margin-left:12px}
+tr:last-child td{border:0}
+#empty{padding:42px 16px;text-align:center;color:var(--text)}
+.footer{padding:8px 24px;justify-content:space-between}
+.footer button,.batch button{font-size:14px}
+dialog{width:min(580px,94vw);max-width:none;max-height:92dvh;overflow:auto;border:1px solid var(--line);border-radius:18px;color:var(--ink);background:#fff;padding:0;box-shadow:0 18px 60px #0d35252b}
+dialog::backdrop{background:rgba(6,33,23,.44)}
+body:has(dialog[open]){overflow:hidden}
+form{padding:22px 24px 0}
+#editor label{font-weight:600;display:block;margin-top:17px}
+#editor select,#editor textarea,#target-query{width:100%;margin-top:6px}
+#target-choice{overflow-wrap:anywhere}
+textarea{resize:vertical;display:block;min-height:100px}
+#editor .hint,#confirm .hint{margin-top:7px}
+#counts{color:var(--green);font-size:14px;margin-top:5px}
+#confirm .table{max-height:42dvh;margin:12px 0;border:1px solid var(--line);border-radius:10px}
+#confirm th,#confirm td{padding:10px;font-size:14px}
+#confirm th:first-child{width:112px}
+#error{margin-top:15px;font-size:14px}
+.actions{justify-content:flex-end;background:#fff;position:sticky;bottom:0;padding-block:16px}
+.actions button{min-width:84px}
+#apply{max-width:70%}
+#export-dialog{width:min(440px,94vw)}
+#export-dialog p{margin-top:8px}
+#export-dialog label{padding:12px;border-radius:10px;border:1px solid var(--line);cursor:pointer;margin-top:12px}
+#export-dialog label:has(:checked){border-color:var(--green);background:var(--pale)}
+#export-dialog label:has(:disabled){cursor:default;color:var(--text)}
+#export-dialog label span{margin-left:auto}
+#export-dialog #export-error{color:var(--danger)}
+#export{display:inline-flex;align-items:center;gap:7px}
+.heading-actions{flex-wrap:wrap}
+@media(max-width:680px){
+ .wrap{width:94%}
+ .brand{font-size:17px}
+ nav span{padding-left:8px}
+ header nav{font-size:14px;gap:8px;height:58px}
+ .top{flex-wrap:wrap;gap:10px}
+ body{font-size:14px}
+ .tools,.batch,.footer{padding-inline:12px}
+ .tools{flex-wrap:wrap;padding-block:13px;gap:8px}
+ .tools input[type=search]{flex:1 1 100%}
+ .tools select{max-width:100%;width:100%}
+ .batch{gap:8px}
+ .batch button{padding-inline:9px}
+ #scope-count{margin-left:0}
+ #grid tr>*:first-child{padding-left:11px}
+ #grid thead th:nth-child(1){width:36px}
+ #grid thead th:nth-child(2){width:95px}
+ #grid thead th:nth-child(3){width:19%}
+ #grid td:nth-child(5),#grid th:nth-child(5){display:none}
+ #scope-filter{width:100%}
+ #grid tr>*{padding-inline:6px}
+ .hint,.counter{font-size:13px}
+ form{padding:17px 13px 0}
+ .actions{gap:8px}
+ .actions button{padding-inline:9px;min-width:60px}
+ #confirm th:first-child{width:94px}
+ #confirm th,#confirm td{padding:8px 5px;font-size:13px}
+}
+@media(max-width:350px){nav span{display:none}.footer{flex-wrap:wrap;gap:4px}}
+</style>
+</head>
+<body>
+<header><nav class="wrap"><b class="brand">MEGMEET</b><span>人力 BI</span><a href="../">返回看板 ↗</a></nav></header>
+<main class="wrap">
+  <div class="row top"><h1>查看权限管理</h1>
+    <div class="row heading-actions">
+      <button type="button" id="export" aria-haspopup="dialog" hidden>
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+        导出 Excel
+      </button>
+      <button class="primary" type="button" id="add" hidden>＋ 新增授权</button>
+    </div>
+  </div>
+  <p class="hint">仅调整人力 BI 的查看范围。数据发布和后台管理权限保持不变。</p>
+  <p id="notice" role="status" hidden></p>
+  <div class="card gate" id="gate" role="status"><span id="gate-text">正在核对管理员权限…</span> <button type="button" class="text" id="retry" hidden>重新加载</button></div>
+  <section class="card" aria-label="查看授权清单" id="desk" hidden>
+    <div class="row tools">
+      <input type="search" id="query" placeholder="搜索工号、姓名或部门" aria-label="搜索工号、姓名或查看范围" autocomplete="off">
+      <select id="level" aria-label="按范围层级筛选" hidden>
+        <option value="">全部层级</option><option value="s">综合及一级</option><option value="d">二级部门</option>
+      </select>
+      <select id="scope-filter" aria-label="按查看范围筛选"></select>
+    </div>
+    <div class="row batch">
+      <span id="selection" aria-live="polite"></span>
+      <button type="button" class="text" id="clear" hidden>清空选择</button>
+      <span id="scope-count" class="counter"></span>
+      <button type="button" id="change">更改范围</button>
+      <button type="button" id="remove" class="danger">移除授权</button>
+    </div>
+    <div class="table">
+      <table id="grid">
+        <thead><tr>
+          <th><input type="checkbox" id="all" title="选择筛选结果" aria-label="选择筛选结果"></th>
+          <th scope="col">工号</th><th scope="col">姓名</th><th scope="col">当前查看范围</th><th scope="col">操作</th>
+        </tr></thead>
+        <tbody id="list"></tbody>
+      </table>
+      <p id="empty" hidden>没有符合条件的工号。</p>
+    </div>
+    <div class="row footer">
+      <span id="total" class="counter" role="status"></span>
+      <button type="button" id="refresh" class="text">刷新清单</button>
+    </div>
+  </section>
+</main>
+<dialog id="export-dialog" aria-labelledby="export-title">
+  <form id="export-form" autocomplete="off">
+    <h2 id="export-title">导出查看权限</h2>
+    <p class="hint">Excel 文件包含工号、姓名和当前查看范围，请妥善保管。</p>
+    <label class="row"><input type="radio" name="range" value="selected">已选人员<span id="selected-count"></span></label>
+    <label class="row"><input type="radio" name="range" value="filtered">当前筛选结果<span id="filtered-count"></span></label>
+    <label class="row"><input type="radio" name="range" value="all">全部授权人员<span id="all-count"></span></label>
+    <p class="hint" id="export-hint" aria-live="polite"></p>
+    <p role="alert" id="export-error" hidden></p>
+    <div class="actions">
+      <button type="button" id="export-close">取消</button>
+      <button class="primary" type="submit" id="export-start">确认导出</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="dialog" aria-labelledby="title">
+  <form id="form" autocomplete="off">
+    <h2 id="title"></h2>
+    <div id="editor">
+      <label for="ids">工号</label>
+      <textarea id="ids" rows="4" required maxlength="12000" spellcheck="false" autocapitalize="characters" placeholder="输入或粘贴一组工号" aria-describedby="hint"></textarea>
+      <p class="hint" id="hint">工号由 M 和 8 位数字组成。支持逗号、空格、分号及换行，每次最多 200 人，自动去重。</p>
+      <p id="counts" aria-live="polite"></p>
+      <div id="target-row">
+        <label for="target">新的查看范围</label>
+        <input type="search" id="target-query" placeholder="按一级或二级部门名称查找" aria-label="查找新的查看范围" autocomplete="off">
+        <select id="target" aria-describedby="target-choice"></select>
+        <p class="hint" id="target-choice" role="status"></p>
+      </div>
+    </div>
+    <div id="confirm" hidden>
+      <p id="confirm-label" class="hint"></p>
+      <div class="table"><table id="changes"><thead><tr><th>工号</th><th>姓名</th><th>当前范围</th><th>变更后</th></tr></thead><tbody id="preview"></tbody></table></div>
+      <p class="hint">本批次将一次提交，任一工号处理失败时整批不生效。</p>
+    </div>
+    <p role="alert" id="error" hidden></p>
+    <div class="actions">
+      <button type="button" id="cancel">取消</button>
+      <button type="button" id="back" hidden>返回修改</button>
+      <button class="primary" id="apply" type="submit">预览变更</button>
+    </div>
+  </form>
+</dialog>
+<script>
+(() => {
+  'use strict';
+  const $=id=>document.getElementById(id);
+  const names={add:'新增授权',change:'更改范围',remove:'移除授权'};
+  const max=200;
+  const chosen=new Set();
+  const employee=/^M[0-9]{8}$/;
+  let revision='', scopes=new Map(), grants=new Map(), people=new Map(), visible=[];
+  let busy=false, action='', batch=null;
+  const node=(type,text='')=>{const n=document.createElement(type);n.textContent=text;return n};
+  function announce(text='',bad=false){
+    $('notice').textContent=text;
+    $('notice').classList.toggle('bad',bad);
+    $('notice').hidden=!text;
+  }
+  function issue(message=''){
+    $('error').textContent=message;
+    $('error').hidden=!message;
+  }
+  function resetEditor(){
+    batch=null;
+    $('ids').value='';
+    $('target-query').value='';
+    $('target-choice').textContent='';
+    $('target').replaceChildren();
+    $('preview').replaceChildren();
+    $('counts').textContent=$('confirm-label').textContent='';
+    issue();
+  }
+  function purge(){
+    $('dialog').close();
+    resetEditor();
+    $('export-dialog').close();
+    $('desk').hidden=$('add').hidden=$('export').hidden=true;
+    $('gate').hidden=false;
+    $('scope-filter').replaceChildren();
+    $('level').value='';
+    $('query').value='';
+    $('list').replaceChildren();
+    chosen.clear();
+    grants.clear();
+    people.clear();
+    scopes.clear();
+    visible=[];
+    revision='';
+  }
+  function lock(value){
+    busy=value;
+    $('desk').inert=value;
+    for(const id of ['refresh','add','retry','apply','back','cancel','export-close','export-start'])$(id).disabled=value;
+    $('export').disabled=value||!grants.size;
+  }
+  function selectOptions(field,first,level='',query=''){
+    field.replaceChildren(new Option(first,''));
+    const groups=new Map();
+    for(const [id,name] of scopes){
+      if((level&&!id.startsWith(level))||!name.toUpperCase().includes(query))continue;
+      const label=id.startsWith('d')?'二级部门 · '+name.split(' / ')[0]:'综合及一级';
+      if(!groups.has(label)){
+        const group=node('optgroup');
+        group.label=label;
+        groups.set(label,group);
+        field.append(group);
+      }
+      groups.get(label).append(new Option(name,id));
+    }
+    return field.options.length-1;
+  }
+  function findTarget(){
+    const count=selectOptions($('target'),'请选择查看范围','',$('target-query').value.trim().toUpperCase());
+    $('target-choice').textContent=count?'可选 '+count+' 个范围，请核对完整部门路径。':'没有匹配的范围，请修改关键词。';
+  }
+  $('target-query').oninput=findTarget;
+  $('target').onchange=()=>{$('target-choice').textContent=scopes.get($('target').value)||'请选择查看范围。'};
+  function showState(data,keepFilter=false){
+    const query=keepFilter?$('query').value:'';
+    const scope=keepFilter?$('scope-filter').value:'';
+    const level=keepFilter?$('level').value:'';
+    if(!data||!(/^[a-f0-9]{64}$/i.test(data.revision))||!Array.isArray(data.scopes)||!Array.isArray(data.grants))throw Error();
+    const nextScopes=new Map(),nextGrants=new Map(),nextPeople=new Map();
+    for(const x of data.scopes){
+      if(!x||!x.id||typeof x.name!=='string'||nextScopes.has(x.id))throw Error();
+      nextScopes.set(x.id,x.name);
+    }
+    for(const x of data.grants){
+      if(!x||!employee.test(x.employee)||!nextScopes.has(x.scope)||nextGrants.has(x.employee))throw Error();
+      nextGrants.set(x.employee,x.scope);
+      nextPeople.set(x.employee,typeof x.name==='string'?x.name:'');
+    }
+    revision=data.revision;
+    scopes=nextScopes;
+    grants=nextGrants;
+    people=nextPeople;
+    chosen.clear();
+    const children=[...scopes.keys()].filter(id=>id.startsWith('d')).length;
+    $('level').hidden=!children;
+    $('level').value=children?level:'';
+    selectOptions($('scope-filter'),'全部查看范围',$('level').value);
+    $('query').value=query;
+    if(scope&&scopes.has(scope))$('scope-filter').value=scope;
+    $('scope-count').textContent=scopes.size+' 个范围'+(children?'，含 '+children+' 个二级部门':'');
+    $('gate').hidden=true;
+    $('desk').hidden=$('add').hidden=$('export').hidden=false;
+    draw();
+  }
+  async function api(request,download=false){
+    const options={method:request?'POST':'GET',cache:'no-store',credentials:'same-origin',mode:'same-origin',
+      signal:AbortSignal.timeout(30000),redirect:'error',headers:{'X-Maimi-HR':'1'}};
+    if(request){options.headers['Content-Type']='application/json';options.body=JSON.stringify(request)}
+    const response=await fetch(download?'./export':request?'./apply':'./state',options);
+    if(download&&response.ok)return response;
+    const data=await response.json().catch(()=>null);
+    if(!response.ok){
+      const detail=typeof data?.detail==='string'?data.detail:'';
+      throw Object.assign(Error(),{code:response.status,detail});
+    }
+    return data;
+  }
+  function deny(e){
+    purge();announce();
+    $('gate-text').textContent=[401,403].includes(e.code)?'仅限获授权的管理员使用，请从看板重新登录。':'暂时无法获取权限清单。';
+    $('retry').hidden=false;
+  }
+  async function load(){
+    if(busy)return;
+    lock(true);
+    announce();
+    try{showState(await api())}
+    catch(e){deny(e)}
+    finally{lock(false)}
+  }
+  function summary(){
+    const matches=visible.filter(id=>chosen.has(id)).length;
+    const other=chosen.size-matches;
+    $('selection').textContent='已选 '+chosen.size+' 人'+(other?'，含筛选外 '+other+' 人':'');
+    $('clear').hidden=!chosen.size;
+    const exportOnly=chosen.size>max;
+    $('change').disabled=$('remove').disabled=exportOnly;
+    if(exportOnly)$('selection').textContent+='。可导出，批量改权每次最多 '+max+' 人。';
+    const all=$('all');
+    all.disabled=!visible.length;
+    all.checked=visible.length>0&&matches===visible.length;
+    all.indeterminate=matches>0&&!all.checked;
+    $('total').textContent='当前 '+visible.length+' 人，共授权 '+grants.size+' 人';
+  }
+  function draw(){
+    const filter=$('scope-filter').value;
+    const level=$('level').value;
+    const q=$('query').value.trim().toUpperCase();
+    visible=[...grants.keys()].filter(id=>grants.get(id).startsWith(level)&&(!filter||grants.get(id)===filter)&&
+      (!q||id.includes(q)||people.get(id).toUpperCase().includes(q)||scopes.get(grants.get(id)).toUpperCase().includes(q)));
+    const frag=document.createDocumentFragment();
+    for(const employee of visible){
+      const tr=node('tr'),box=node('input'),icon=node('td'),label=node('label');
+      tr.classList.toggle('active',chosen.has(employee));
+      box.type='checkbox';
+      box.checked=chosen.has(employee);
+      box.id='pick-'+employee;
+      box.setAttribute('aria-label','选择 '+employee);
+      box.onchange=()=>{
+        announce();
+        if(box.checked)chosen.add(employee);else chosen.delete(employee);
+        tr.classList.toggle('active',box.checked);
+        summary();
+      };
+      icon.append(box);
+      label.htmlFor=box.id;
+      label.textContent=employee;
+      const code=node('td'),commands=node('td');
+      code.append(label);
+      for(const key of ['change','remove']){
+        const btn=node('button',key==='change'?'更改':'移除');
+        btn.type='button';
+        btn.className=key==='change'?'text':'text danger';
+        btn.setAttribute('aria-label',names[key]+' '+employee);
+        btn.onclick=()=>openEditor(key,[employee]);
+        commands.append(btn);
+      }
+      tr.append(icon,code,node('td',people.get(employee)),node('td',scopes.get(grants.get(employee))),commands);
+      frag.append(tr);
+    }
+    $('list').replaceChildren(frag);
+    $('empty').hidden=visible.length>0;
+    summary();
+  }
+  $('query').oninput=$('scope-filter').onchange=draw;
+  $('level').onchange=()=>{
+    selectOptions($('scope-filter'),'全部查看范围',$('level').value);
+    draw();
+  };
+  $('all').onchange=()=>{
+    announce();
+    for(const id of visible)if($('all').checked)chosen.add(id);else chosen.delete(id);
+    draw();
+  };
+  $('clear').onclick=()=>{chosen.clear();announce();draw()};
+  const exportForm=$('export-form'),exportDialog=$('export-dialog');
+  function exportSummary(){
+    const mode=exportForm.elements.range.value;
+    const other=chosen.size-visible.filter(id=>chosen.has(id)).length;
+    $('export-start').disabled=!mode;
+    const count=mode==='selected'?chosen.size:mode==='filtered'?visible.length:grants.size;
+    $('export-start').textContent=mode?'确认导出 '+count+' 人':'确认导出';
+    $('export-hint').textContent=!mode?'筛选结果为空，请重新筛选或选择全部授权人员。':
+      mode==='selected'&&other?'已选人员含当前筛选以外的 '+other+' 人。':
+      mode==='all'&&grants.size!==visible.length?'全部授权人员包含筛选以外的人员。':'';
+    $('export-error').hidden=true;
+  }
+  $('export').onclick=()=>{
+    if(busy||!revision||!grants.size)return;
+    announce();
+    const counts={selected:chosen.size,filtered:visible.length,all:grants.size};
+    const filtering=$('scope-filter').value||$('query').value.trim();
+    for(const radio of exportForm.elements.range){
+      const count=counts[radio.value];
+      $(radio.value+'-count').textContent=count+' 人';
+      radio.disabled=!count;
+      radio.checked=false;
+    }
+    if(chosen.size||!filtering||visible.length)
+      exportForm.elements.range.value=chosen.size?'selected':filtering?'filtered':'all';
+    exportSummary();
+    exportDialog.showModal();
+  };
+  exportForm.onchange=exportSummary;
+  $('export-close').onclick=()=>exportDialog.close();
+  exportDialog.oncancel=e=>{if(busy)e.preventDefault()};
+  exportForm.onsubmit=async event=>{
+    event.preventDefault();
+    if(busy||!revision)return;
+    const mode=exportForm.elements.range.value;
+    if(!['all','filtered','selected'].includes(mode))return;
+    const employees=mode==='all'?null:mode==='filtered'?visible:[...chosen];
+    const count=employees===null?grants.size:employees.length;
+    if(!count)return;
+    lock(true);
+    exportForm.inert=true;
+    $('export-start').textContent='正在导出…';
+    try{
+      const response=await api({revision,employees},true);
+      if(response.headers.get('content-type')!=='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'||
+         response.headers.get('x-maimi-row-count')!==String(count))throw Error();
+      const blob=await response.blob();
+      if(!exportDialog.open||!revision)return;
+      if(!blob.size)throw Error();
+      const link=node('a');
+      link.href=URL.createObjectURL(blob);
+      link.download='人力BI查看权限-'+count+'人-'+new Date().toLocaleDateString('sv-SE')+'.xlsx';
+      document.body.append(link);
+      try{link.click()}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),30000)}
+      exportDialog.close();
+      announce('已生成 '+count+' 人的权限表，请查看浏览器下载记录。');
+    }catch(e){
+      if([401,403].includes(e.code)){deny(e);return}
+      if(e.code===409){
+        exportDialog.close();
+        try{showState(await api(),true);announce('权限已有变更，已更新清单并清空勾选。请重新选择后导出。',true)}
+        catch(second){deny(second)}
+        return;
+      }
+      $('export-error').textContent=e.detail||'暂时无法导出，请重试。';
+      $('export-error').hidden=false;
+    }finally{
+      exportForm.inert=false;
+      lock(false);
+      if(exportDialog.open){
+        const mode=exportForm.elements.range.value;
+        $('export-start').textContent=mode?'确认导出 '+count+' 人':'确认导出';
+      }
+    }
+  };
+  function readIds(){
+    const raw=$('ids').value.toUpperCase().split(/[\s,，、;；]+/).filter(Boolean);
+    const list=[...new Set(raw)];
+    $('counts').textContent='去重后 '+list.length+' 人'+(raw.length>list.length?'，已忽略重复项 '+(raw.length-list.length)+' 个':'');
+    return list;
+  }
+  function edit(){
+    issue();batch=null;
+    $('confirm').hidden=$('back').hidden=true;
+    $('editor').hidden=false;
+    $('apply').classList.remove('danger');
+    $('apply').textContent='预览变更';
+    readIds();
+  }
+  function openEditor(mode,ids){
+    if(busy||!revision)return;
+    announce();
+    resetEditor();
+    action=mode;
+    $('title').textContent=names[action];
+    $('ids').value=ids.join('\n');
+    findTarget();
+    $('target-row').hidden=mode==='remove';
+    $('target').disabled=mode==='remove';
+    $('target').required=mode!=='remove';
+    edit();
+    $('dialog').showModal();
+    (ids.length&&mode!=='remove'?$('target'):$('ids')).focus();
+  }
+  $('ids').oninput=readIds;
+  for(const mode of Object.keys(names))$(mode).onclick=()=>openEditor(mode,mode==='add'?[]:[...chosen]);
+  function preview(){
+    issue();
+    const ids=readIds(),scope=action==='remove'?'':$('target').value;
+    if(!ids.length||ids.length>max)return issue('请输入 1 至 200 个不同的工号。');
+    const count=ids.filter(id=>!employee.test(id)).length;
+    if(count)return issue('有 '+count+' 个工号格式错误，请使用 M 和 8 位数字。');
+    const wrong=ids.filter(id=>action==='add'?grants.has(id):!grants.has(id));
+    if(wrong.length)return issue(wrong.slice(0,4).join('、')+(wrong.length>4?' 等':'')+
+        (action==='add'?'已有授权，请使用更改范围。':'尚未授权，请先核对清单。'));
+    if(action!=='remove'&&!scopes.has(scope))return issue('请选择查看范围。');
+    const employees=ids.filter(id=>action!=='change'||grants.get(id)!==scope);
+    if(!employees.length)return issue('所选成员已在该范围内，无需变更。');
+    batch={revision,action,employees,scope};
+    const frag=document.createDocumentFragment();
+    for(const id of employees){
+      const tr=node('tr');
+      tr.append(node('td',id),node('td',people.get(id)),
+        node('td',scopes.get(grants.get(id))||'未授权'),node('td',scopes.get(scope)||'移除授权'));
+      frag.append(tr);
+    }
+    $('preview').replaceChildren(frag);
+    $('editor').hidden=true;
+    $('confirm').hidden=$('back').hidden=false;
+    const skipped=ids.length-employees.length;
+    $('confirm-label').textContent='请核对 '+employees.length+' 人的查看权限。'+(skipped?'已略过 '+skipped+' 人，范围未变。':'');
+    $('apply').textContent='确认'+(action==='remove'?'移除':action==='change'?'更改':'新增')+' '+employees.length+' 人';
+    $('apply').classList.toggle('danger',action==='remove');
+    $('dialog').scrollTop=0;
+    $('back').focus();
+  }
+  $('form').onsubmit=async event=>{
+    event.preventDefault();if(busy)return;
+    if(!batch){preview();return}
+    const request=batch;
+    lock(true);
+    $('apply').textContent='正在提交…';
+    try{
+      const result=await api(request);
+      showState(result);
+      $('dialog').close();
+      announce('已完成'+names[request.action]+'，共 '+request.employees.length+' 人。');
+    }catch(e){
+      if([401,403].includes(e.code)){deny(e);return}
+      if(e.code>=400&&e.code<500&&e.code!==409){
+        edit();issue(e.detail||'请核对工号和范围后再预览。');return;
+      }
+      $('dialog').close();
+      try{
+        showState(await api());
+        announce(e.code===409?'授权清单已有变更，已加载新清单。请重新选择并预览。':'提交结果待核实，已刷新清单。请先核对现状再操作。',true);
+      }catch(second){deny(second)}
+    }finally{lock(false)}
+  };
+  $('back').onclick=()=>{edit();$('ids').focus()};
+  $('cancel').onclick=()=>$('dialog').close();
+  $('dialog').oncancel=e=>{if(busy)e.preventDefault()};
+  $('dialog').onclose=resetEditor;
+  $('retry').onclick=$('refresh').onclick=load;
+  window.addEventListener('pagehide',purge);
+  window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
+  load();
+})();
+</script>
+</body>
+</html>

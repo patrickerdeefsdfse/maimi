@@ -37,8 +37,10 @@ SESSION_COOKIE = "megmeet_iam_session"
 BINDING_COOKIE = "megmeet_iam_oauth_bind"
 WEB_DESTINATION_COOKIE = "megmeet_iam_web_destination"
 ADMIN_RETURNS = {f'/maimi/admin/?view={view}': f'admin-{view}.'
-                 for view in ('skills', 'logs', 'monitor', 'system')}
-FIXED_RETURNS = {**ADMIN_RETURNS, '/v1/connectors/ew/credentials':'ew-settings.',
+                 for view in ('skills', 'logs', 'monitor', 'system', 'mcp')}
+FIXED_RETURNS = {**ADMIN_RETURNS, '/maimi/ai/hr/':'hr.', '/maimi/ai/materials/':'materials.', '/maimi/ai/ce/':'ce.',
+                 '/maimi/ai/heatsink/':'heatsink.',
+                 '/v1/connectors/ew/credentials':'ew-settings.',
                  '/v1/connectors/ew/reviews':'ew-reviews.'}
 OPAQUE = re.compile(r"^[A-Za-z0-9_-]{40,128}$")
 LOGIN_PATH = "/v1/iam/login"

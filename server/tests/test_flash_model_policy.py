@@ -91,6 +91,23 @@ class LoginCatalog(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(reply['model'], code)
             self.assertEqual(self.calls[-1], {**body, 'stream': False})
 
+    async def test_image_admission_is_consistent_on_desktop_and_web(self):
+        body = {'model': DATED, 'messages': [{'role': 'user', 'content': [
+            {'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,aW1hZ2U='}}]}]}
+        for web in (False, True):
+            with patch.object(proxy.metering, 'model', return_value=None):
+                before = len(self.calls)
+                with self.assertRaises(proxy.IAMFailure) as denied:
+                    await self.broker(grant(DATED)).complete(self.actor, body, web=web)
+                self.assertEqual(str(denied.exception), 'personal_model_image_not_supported')
+                self.assertEqual(len(self.calls), before)
+                legacy = {'model_code': DATED, 'model_name': LABEL}
+                for row in (legacy, grant(DATED, modes=('text', 'image'))):
+                    response = await self.broker(row).complete(self.actor, body, web=web)
+                    self.assertEqual(response['model'], DATED)
+                    self.assertEqual(self.calls[-1]['messages'], body['messages'])
+                self.assertEqual(len(self.calls), before + 2)
+
     async def test_no_cross_session_grant_or_substitution(self):
         first = await self.broker(grant(DATED)).models(self.actor)
         self.assertEqual(first['default_model'], DATED)

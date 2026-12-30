@@ -706,7 +706,9 @@ class PersonalModelBroker:
         selected = next((item for item in self.catalog(credential) if item.code == body["model"]), None)
         if selected is None:
             raise IAMFailure(403, "personal_model_not_authorized")
-        image_input = web and _includes_image(body["messages"])
+        # Apply the same declared modalities and upstream rejection handling
+        # to desktop and cloud requests, including archived image turns.
+        image_input = _includes_image(body["messages"])
         if image_input and selected.input_modalities == ("text",):
             raise IAMFailure(422, "personal_model_image_not_supported")
         timeout = httpx.Timeout(120, connect=10, read=300)

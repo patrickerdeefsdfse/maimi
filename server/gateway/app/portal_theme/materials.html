@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#07110e">
+  <title>材料部品部数据库 · 麦米 AI 平台</title>
+  <link rel="icon" type="image/png" href="{{maimi-icon.png}}">
+  <link rel="stylesheet" href="{{ai.css}}">
+  <link rel="stylesheet" href="{{materials.css}}">
+  <script defer src="{{ai.js}}"></script>
+  <script defer src="{{materials.js}}"></script>
+</head>
+<body>
+<a class="skip" href="#main">跳至数据库</a>
+<svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <defs>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h18m-7-7 7 7-7 7"/></symbol>
+    <symbol id="chip" viewBox="0 0 24 24">
+      <rect x="5" y="5" width="14" height="14" rx="3"/>
+      <path d="M9 9h6v6H9zM9 2v3m6-3v3m-6 14v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/>
+    </symbol>
+    <symbol id="review" viewBox="0 0 24 24"><path d="M14 3h3a2 2 0 0 1 2 2v4M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3M7 10h6m-6 4h1m10.5 4.5L22 22"/><rect x="8" y="2" width="6" height="4" rx="1.2"/><circle cx="15.5" cy="15.5" r="4.5"/></symbol>
+    <symbol id="layers" viewBox="0 0 24 24"><path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></symbol>
+    <symbol id="route" viewBox="0 0 24 24"><circle cx="6" cy="18" r="3"/><path d="M9 18h9a3 3 0 0 0 0-6H6a3 3 0 0 1 0-6h14m-4-4 4 4-4 4"/></symbol>
+    <symbol id="lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2"/></symbol>
+    <symbol id="upload" viewBox="0 0 24 24"><path d="M3 16v4h18v-4M12 4v11M6 10l6-6 6 6"/></symbol>
+    <symbol id="download" viewBox="0 0 24 24"><path d="M3 16v4h18v-4M12 3v12m-6-6 6 6 6-6"/></symbol>
+    <symbol id="search-icon" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></symbol>
+    <symbol id="folder-icon" viewBox="0 0 24 24"><path d="M2.5 18V6q0-2 2-2H9l3 3h7.5q2 0 2 2v9q0 2-2 2h-15q-2 0-2-2z"/></symbol>
+    <symbol id="pencil" viewBox="0 0 24 24"><path d="M4 16 16 4q2-2 4 0t0 4L8 20l-5 1zM14 6l4 4"/></symbol>
+    <symbol id="add" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
+    <symbol id="refresh" viewBox="0 0 24 24"><path d="M21 3v6h-6M3 21v-6h6M3 9a9 9 0 0 1 17-1M21 15a9 9 0 0 1-17 1"/></symbol>
+  </defs>
+</svg>
+<header>
+  <nav class="wrap" aria-label="网站导航">
+    <a class="brand" href="/maimi/" aria-label="麦格米特 · 麦米首页"><img src="{{home-brand.svg}}" width="155" height="15" alt="MEGMEET"></a>
+    <a class="back" href="/maimi/ai/"><svg class="icon" aria-hidden="true"><use href="#arrow"/></svg>AI 平台</a>
+    <button type="button" id="theme" hidden aria-label="切换至白色背景" title="切换至白色背景">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path class="moon" d="M20.8 14.2A9 9 0 0 1 9.8 3.1a9 9 0 1 0 11 11.1Z"/>
+        <g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></g>
+      </svg>
+    </button>
+  </nav>
+</header>
+<main class="wrap" id="main" tabindex="-1">
+  <div class="mast">
+    <h1>材料部品部数据库</h1>
+    <span id="identity" hidden></span>
+  </div>
+  <div id="gate" role="status">
+    <svg class="icon" aria-hidden="true"><use href="#lock"/></svg>
+    <h2 id="gate-title">正在核对部门权限</h2>
+    <p id="gate-body">仅限材料部品部成员访问。</p>
+    <noscript>请启用 JavaScript 后重新打开本页。</noscript>
+    <a class="primary" id="login" hidden href="/v1/iam/login?return_to=%2Fmaimi%2Fai%2Fmaterials%2F">使用公司账号登录<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
+    <button class="primary" type="button" id="retry" hidden>重新检查</button>
+  </div>
+  <div id="library" hidden>
+    <div id="modules" role="group" aria-label="主模块">
+      <button type="button" data-module="selection" aria-pressed="true">
+        <svg class="icon" aria-hidden="true"><use href="#chip"/></svg>
+        <span>器件选型决策中心<small>替代关系、通用性与合格供应商</small></span>
+      </button>
+      <button type="button" data-module="review" aria-pressed="false">
+        <svg class="icon" aria-hidden="true"><use href="#review"/></svg>
+        <span>评审智慧库<small>BOM 评审意见及项目专题</small></span>
+      </button>
+      <button type="button" data-module="pool" aria-pressed="false">
+        <svg class="icon" aria-hidden="true"><use href="#layers"/></svg>
+        <span>事业部优选资源池<small>优选品牌和客户黑白名单</small></span>
+      </button>
+      <button type="button" data-module="roadmap" aria-pressed="false">
+        <svg class="icon" aria-hidden="true"><use href="#route"/></svg>
+        <span>供应商产品路线图<small>供应商产品规划与更新</small></span>
+      </button>
+    </div>
+    <div class="panel">
+      <aside aria-labelledby="folder-title">
+        <div class="folder-title">
+          <h2 id="folder-title">子模块</h2>
+          <button type="button" id="new-folder"><svg class="icon" aria-hidden="true"><use href="#add"/></svg>新建子模块</button>
+        </div>
+        <div id="folders"></div>
+        <div id="mobile-folders">
+          <select id="mobile-folder" aria-labelledby="folder-title"></select>
+          <button id="rename" class="tool" type="button" title="重命名子模块" aria-label="重命名子模块" hidden>
+            <svg class="icon" aria-hidden="true"><use href="#pencil"/></svg>
+          </button>
+        </div>
+      </aside>
+      <section class="files" aria-label="附件">
+        <div class="toolbar">
+          <label class="search">
+            <svg class="icon" aria-hidden="true"><use href="#search-icon"/></svg>
+            <input type="search" placeholder="搜索文件、子模块或备注" id="query" autocomplete="off" aria-label="在当前范围内搜索文件、子模块或备注">
+          </label>
+          <select id="scope" aria-label="按权限筛选">
+            <option value="all">全部权限</option>
+            <option value="public">部门共享</option>
+            <option value="private">保密文件</option>
+            <option value="own">我上传的</option>
+          </select>
+          <button id="refresh-btn" type="button" class="tool" aria-label="刷新目录" title="刷新目录"><svg class="icon" aria-hidden="true"><use href="#refresh"/></svg></button>
+          <button id="new-file" type="button" class="primary"><svg class="icon" aria-hidden="true"><use href="#upload"/></svg>上传附件</button>
+        </div>
+        <div class="results">
+          <h2 id="active-name"></h2>
+          <span id="file-count" role="status"></span>
+          <select id="sort" aria-label="排序方式">
+            <option value="recent">最近更新</option>
+            <option value="name">文件名称</option>
+            <option value="size">文件大小</option>
+          </select>
+        </div>
+        <ul id="files"></ul>
+        <div id="empty" hidden>
+          <svg class="icon" aria-hidden="true"><use href="#folder-icon"/></svg>
+          <h3 id="empty-title"></h3><p id="empty-help"></p>
+          <button type="button" id="empty-action"></button>
+        </div>
+        <button id="more" type="button" hidden>显示更多</button>
+      </section>
+    </div>
+    <p class="access"><svg class="icon" aria-hidden="true"><use href="#lock"/></svg>保密文件仅对上传者和指定成员可见。请勿将敏感信息写入子模块名称。</p>
+  </div>
+  <p id="notice" role="status" hidden></p>
+</main>
+
+<dialog id="folder-dialog" aria-labelledby="folder-heading">
+  <form id="folder-form" autocomplete="off">
+    <h2 id="folder-heading"></h2>
+    <p id="folder-module"></p>
+    <label for="folder-name">子模块名称</label>
+    <input id="folder-name" type="text" required maxlength="180" autofocus>
+    <p class="error" role="alert" hidden></p>
+    <div class="actions">
+      <button type="button" class="cancel">取消</button>
+      <button class="primary">保存</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="file-dialog" aria-labelledby="file-heading">
+  <form id="file-form" autocomplete="off">
+    <h2 id="file-heading"></h2>
+    <p id="current" hidden></p>
+    <label for="destination">存放位置</label>
+    <select id="destination" required></select>
+    <label for="file" id="file-label">选择附件</label>
+    <input id="file" type="file" accept=".xls,.xlsx,.doc,.docx,.ppt,.pptx,.pdf,.txt,.csv,.png,.jpg,.jpeg,.zip,.7z" aria-describedby="formats">
+    <p id="formats">支持 Office 文档、PDF、TXT、CSV、PNG、JPG、ZIP 和 7Z。单个文件最大 512 MiB。</p>
+    <label for="note">备注（选填）</label>
+    <textarea id="note" maxlength="500" rows="2" placeholder="可填写选型建议、采购通用性或本次更新说明"></textarea>
+    <label for="privacy">查看和修改权限</label>
+    <select id="privacy">
+      <option value="private">保密 · 仅本人可修改，指定成员可查看</option>
+      <option value="public">部门共享 · 部门成员可查看和修改</option>
+    </select>
+    <div id="grants">
+      <label for="readers">可查看的本部门成员工号（选填）</label>
+      <textarea id="readers" rows="2" aria-describedby="grants-help" spellcheck="false"></textarea>
+      <p id="grants-help">用逗号或空格分隔，最多 50 人。留空时仅自己可见。</p>
+    </div>
+    <p id="shared-help" hidden>部门成员均可下载、更新文件。只有原上传者能更改查看权限。</p>
+    <label id="confirm-wrap" hidden><input id="confirm" type="checkbox">我确认将这份保密文件共享给材料部品部全体成员</label>
+    <div id="progress" role="status" hidden>
+      <progress id="meter" aria-label="上传进度" max="100"></progress>
+      <span id="percent"></span>
+    </div>
+    <p class="error" role="alert" hidden></p>
+    <div class="actions">
+      <button type="button" class="cancel">取消</button>
+      <button class="primary" id="save-file">上传</button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>

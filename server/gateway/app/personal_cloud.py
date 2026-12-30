@@ -607,8 +607,16 @@ async def native_http(request:Request,path:str):
     await asyncio.to_thread(ensure_personal_workspace,actor)
     timing.mark('workspace')
     path=native_path(path)
-    upstream,client_lease,_=await touch_host(request,actor,include_lease=True)
-    timing.mark('host')
+    # The authenticated storage projection can satisfy old cards even after
+    # the chat host has been reclaimed. Only defer a browser's read requests.
+    deferred = not request.headers.get('authorization') and (
+        (request.method == 'GET' and path == '/api/file') or
+        (request.method == 'POST' and path in ('/api/workspaceFiles/stat',
+            '/api/workspaceFiles/read', '/api/workspaceFiles/readBytes')))
+    upstream = client_lease = None
+    if not deferred:
+        upstream,client_lease,_=await touch_host(request,actor,include_lease=True)
+        timing.mark('host')
     if request.method == 'POST' and path == '/api/session/uploadFileBinary':
         try:
             async with file_spool.temporary_transfer() as upload:
@@ -641,6 +649,21 @@ async def forward_native_http(request, path, plugins, timing, actor, upstream, c
        request.headers.get('content-type','').partition(';')[0].strip().lower()=='application/json'):
         try:submitted=json.loads(body)
         except (ValueError,TypeError,UnicodeError):pass
+    # DSH's sidebar and Markdown image loader use separate browser routes.
+    # Only published files are readable here, never execution scratch data.
+    if request.method == 'POST' and submitted and path.startswith('/api/workspaceFiles/'):
+        from .managed_preview import preview_rpc
+        preview = await preview_rpc(request, actor, path[5:], submitted)
+        if preview is not None:
+            return preview
+    if request.method == 'GET' and path == '/api/file':
+        from .managed_preview import published_image
+        preview = await published_image(request, actor)
+        if preview is not None:
+            return preview
+    if upstream is None:
+        upstream,client_lease,_=await touch_host(request,actor,include_lease=True)
+        timing.mark('host')
     task_sid=request_session(path,request.query_params,submitted)
     selected=()
     if path in ('/api/session/prompt','/__megmeet/tools/selection') and request.method=='POST':

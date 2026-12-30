@@ -231,7 +231,7 @@ async def exchange_remembered(service, body, challenge):
         'expires_at': access_expires}
     cache = {'sid': sid, 'instance': body.instance_id, 'challenge': challenge,
         'device': body.device_id, 'request': body.request_id, 'current': device['current'], 'response': sealed}
-    script = """local now=tonumber(redis.call('TIME')[1]);local expires=tonumber(ARGV[6])
+    script = desktop.RedisDesktopStore.RELEASE_SLOT + """local now=tonumber(redis.call('TIME')[1]);local expires=tonumber(ARGV[6])
     if redis.call('EXISTS',KEYS[7])==1 or redis.call('GET',KEYS[2])~=ARGV[2]
       or (redis.call('GET',KEYS[6]) or '0')~=ARGV[3] or expires<=now
       or (redis.call('TTL',KEYS[2])<=0 and not (redis.call('TTL',KEYS[2])==-1 and cjson.decode(ARGV[2]).version==4 and cjson.decode(ARGV[2]).expires_at==0)) then return {0} end
@@ -249,13 +249,17 @@ async def exchange_remembered(service, body, challenge):
     local session=cjson.decode(ARGV[2]);local persistent=session.version==4 and session.expires_at==0
     local remaining=redis.call('TTL',KEYS[2]);local ttl=persistent and (remaining==-1 and 3600 or remaining) or math.min(d.expires_at-now,remaining)
     if ttl<=0 or grant.expires_at>now+ttl then return {0} end
+    local index=release_slot(KEYS[8],ARGV[1])
     if persistent and remaining==-1 then redis.call('SET',KEYS[3],ARGV[4]) else redis.call('SET',KEYS[3],ARGV[4],'EX',ttl) end
     redis.call('SET',KEYS[4],ARGV[5],'EX',grant.expires_at-now)
     redis.call('SET',KEYS[5],ARGV[7],'EX',math.min(120,ttl))
-    redis.call('DEL',KEYS[1]);return {1,ARGV[8]}"""
-    result = await redis.eval(script, 7, flow_key, 'megmeet:iam:session:'+iam._digest(sid),
+    redis.call('DEL',KEYS[1])
+    if index then redis.call('SET',KEYS[8],index,'KEEPTTL') end
+    return {1,ARGV[8]}"""
+    result = await redis.eval(script, 8, flow_key, 'megmeet:iam:session:'+iam._digest(sid),
         device_key(body.device_id), store.key('grant', token), cache_key,
-        iam.account_revocation_key(session_record['account_no']), cancellation_key(body.device_id), raw, session_raw,
+        iam.account_revocation_key(session_record['account_no']), cancellation_key(body.device_id),
+        desktop.RedisDesktopStore.ACTIVE, raw, session_raw,
         session_record['revocation_version'], json.dumps(device), json.dumps(grant),
         access_expires, json.dumps(cache), sealed)
     status = int(result[0])

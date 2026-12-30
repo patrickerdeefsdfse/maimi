@@ -12,7 +12,7 @@ from urllib.parse import quote
 import anyio
 from fastapi import APIRouter, Request
 from fastapi.encoders import jsonable_encoder
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from . import personal_cloud as cloud
 from .cloud_retention import _finish_thread
@@ -265,10 +265,28 @@ async def human_download_response(request, *, owner, session, file_id, store=Non
     async def authorized():
         actor = await cloud.actor_for(request)
         require(cloud.owner_key(actor) == owner, 'storage_authentication_required', 403)
-    return await managed_response(owner, session, file_id, store or default_store(), authorized, human=True)
+    return await managed_response(owner, session, file_id, store or default_store(), authorized, human=True,
+                                  request_headers=getattr(request, "headers", None))
 
 
-async def managed_response(owner, session, file_id, store, authorize, *, human):
+def _download_range(headers, size, etag):
+    """Half-open single byte range. Ignore unsupported requests and stale validators."""
+    if not headers or headers.get('if-range', etag) != etag:
+        return None
+    value = headers.get('range', '').strip()
+    match = re.fullmatch(r'bytes=([0-9]{0,18})-([0-9]{0,18})', value, re.IGNORECASE)
+    if not match or not any(match.groups()):
+        return None
+    start, last = match.groups()
+    if not start:
+        return max(0, size - int(last)), size
+    start = int(start)
+    if last and int(last) < start:
+        return None
+    return start, min(size, int(last) + 1) if last else size
+
+
+async def managed_response(owner, session, file_id, store, authorize, *, human, request_headers=None):
     lease = None
     settled = False
 
@@ -298,6 +316,17 @@ async def managed_response(owner, session, file_id, store, authorize, *, human):
         await anyio.lowlevel.checkpoint_if_cancelled()
         size = lease['expected_bytes']
         deadline = time.monotonic() + lease['lease_seconds']
+        span = None
+        if human:
+            # Bind resumes to this exact object, even when a workspace path is reused.
+            etag = '"' + hashlib.sha256(f"{file_id}:{lease['sha256']}".encode()).hexdigest() + '"'
+            span = _download_range(request_headers, size, etag)
+            if span and span[0] >= span[1]:
+                await authorize()
+                await abandon()
+                return Response(status_code=416, headers={**HEADERS, 'ETag': etag,
+                    'Accept-Ranges': 'bytes', 'Content-Range': f'bytes */{size}'})
+        first, stop = span or (0, size)
         if size > DOWNLOAD_BLOCK_BYTES:
             # Verify the entire object before sending its first byte. Recheck each
             # block before delivery so even an out-of-band edit cannot reach a client.
@@ -316,19 +345,22 @@ async def managed_response(owner, session, file_id, store, authorize, *, human):
         last_check = time.monotonic()
         try:
             if data is None:
-                for index, digest in enumerate(hashes):
+                for index in range(first // DOWNLOAD_BLOCK_BYTES, (stop - 1) // DOWNLOAD_BLOCK_BYTES + 1):
+                    digest = hashes[index]
+                    offset = index * DOWNLOAD_BLOCK_BYTES
                     require(time.monotonic() < deadline, 'storage_download_expired', 410)
                     block = await invoke(store.blobs.download_block, owner, file_id, size, index, digest)
                     if time.monotonic() - last_check >= 5:
                         await authorize()
                         last_check = time.monotonic()
                     require(time.monotonic() < deadline, 'storage_download_expired', 410)
-                    yield block
+                    yield block[max(first - offset, 0):stop - offset]
             else:
-                for start in range(0, size, 256 * 1024):
+                for start in range(first, stop, 256 * 1024):
                     require(time.monotonic() < deadline, 'storage_download_expired', 410)
-                    yield data[start:start + 256 * 1024]
-            if human:
+                    yield data[start:min(stop, start + 256 * 1024)]
+            # Partial reads never imply a complete download or shorten retention.
+            if human and first == 0 and stop == size:
                 # Only human transfers may change retention. Native reads release
                 # their lease unchanged in the finally clause.
                 await invoke(store.finish_download, owner, session, lease['lease_id'],
@@ -336,13 +368,16 @@ async def managed_response(owner, session, file_id, store, authorize, *, human):
                 settled = True
         finally:
             await abandon()
-    headers = {**HEADERS, 'Content-Length': str(size)}
+    headers = {**HEADERS, 'Content-Length': str(stop - first)}
     if human:
+        headers.update({'Accept-Ranges': 'bytes', 'ETag': etag})
+        if span:
+            headers['Content-Range'] = f'bytes {first}-{stop-1}/{size}'
         headers.update({'Content-Disposition': "attachment; filename*=UTF-8''" + quote(lease['name'], safe=''),
                         'Content-Security-Policy': "default-src 'none'; sandbox"})
     else:
         headers['X-Maimi-SHA256'] = lease['sha256']
-    return ManagedDownloadResponse(body(), abandon=abandon,
+    return ManagedDownloadResponse(body(), abandon=abandon, status_code=206 if span else 200,
         media_type=lease['media_type'] if human else 'application/octet-stream', headers=headers)
 
 

@@ -15,6 +15,8 @@ import httpx
 from . import execution_bridge, personal_cloud as cloud
 from .iam_oauth import IAMFailure
 from .personal_cloud_files import NativeFileReader, file_path
+from .managed_preview import ManagedPreview
+from .storage_lifecycle import StorageError
 
 LIMIT = 50 * 1024**2
 PDF_LIMIT = 32 * 1024**2
@@ -163,15 +165,22 @@ async def convert(request, args, *, generation_method='officeKit/generation'):
         listing = await reader.rpc('session/list', {'_request': {}})
         check(any(r.get('sessionId') == session and r.get('cwd') == '/workspace' for r in listing.get('items', []) if isinstance(r, dict)), 403)
         generation = await reader.rpc(generation_method, {})
-        source = None
-        if path.startswith('/state/'):
-            source = await NativeFileReader.open(request, path, session_id=session, max_bytes=LIMIT, activity=active)
-        elif not path.startswith('/'):
+        if not path.startswith('/'):
             path = file_path('/workspace/' + path)
+        source = None
         preview = Preview(reader, client)
         try:
+            # A published card can outlive its execution host and the DSH cache.
+            # Stream that exact version into the existing isolated converter.
+            source = await ManagedPreview.open(request, actor, session, path, wait=True)
+            if source is None and path.startswith('/state/'):
+                source = await NativeFileReader.open(request, path, session_id=session, max_bytes=LIMIT, activity=active)
+            if source is not None:
+                check(0 < source.info['bytes'] <= LIMIT, 413)
             await preview.acquire()
             return await preview.render(path, source, generation)
+        except StorageError as exc:
+            raise IAMFailure(exc.status, exc.code) from None
         except (KeyError, ValueError, TypeError) as error:
             raise IAMFailure(502, 'office_preview_unavailable') from error
         finally:

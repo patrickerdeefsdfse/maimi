@@ -115,6 +115,7 @@ class NativeFileReader:
         self.lease, self.client, self.path = lease, client, path
         self.session_id, self.maximum, self.info = session_id, maximum, None
         self.activity = activity
+        self._read_retried = False
 
     @classmethod
     async def open(cls, request, path, session_id=None, max_bytes=MAX_FILE_BYTES, *, activity=True):
@@ -181,6 +182,15 @@ class NativeFileReader:
                 value = await anyio.to_thread.run_sync(native_response, data, response.headers.get('content-type', ''), method)
             else:
                 value = native_response(data, response.headers.get('content-type', ''), method)
+        except (httpx.ReadError, httpx.RemoteProtocolError, httpx.ConnectError):
+            # A dropped upstream connection can leave a partial byte window.
+            # Retry at most once per file, before yielding any part of that
+            # window. The normal offset, version and final stat checks still apply.
+            if self._read_retried or method not in ('workspaceFiles/stat', 'workspaceFiles/readBytes'):
+                raise iam.IAMFailure(502, 'personal_cloud_file_unavailable') from None
+            self._read_retried = True
+            await self.authorize()
+            return await self.rpc(method, args)
         except (httpx.HTTPError, ValueError):
             raise iam.IAMFailure(502, 'personal_cloud_file_unavailable') from None
         result = value.get('result') if isinstance(value, dict) else None
@@ -210,10 +220,17 @@ class NativeFileReader:
         if self.info is not None and any(info.get(k) != self.info.get(k) for k in ('absolutePath', 'version', 'bytes')):
             raise iam.IAMFailure(409, 'personal_cloud_file_changed')
 
+    async def recheck_source(self):
+        self.check_info(await self.rpc('workspaceFiles/stat', self.args()))
+        await self.authorize()
+
     async def chunks(self):
         offset = 0
         last_checked = time.monotonic()
         try:
+            if self.info['bytes'] == 0:
+                # A just-created file may have started growing since open().
+                await self.recheck_source()
             while offset < self.info['bytes']:
                 if time.monotonic() - last_checked >= 5:
                     await self.authorize()
@@ -234,8 +251,8 @@ class NativeFileReader:
                 if offset + length == self.info['bytes']:
                     # Native readBytes reports its pre-read stat. Recheck after
                     # the final read as well, including a one-chunk file.
-                    self.check_info(await self.rpc('workspaceFiles/stat', self.args()))
-                if offset == 0 or offset + length == self.info['bytes'] or time.monotonic() - last_checked >= 5:
+                    await self.recheck_source()
+                elif offset == 0 or time.monotonic() - last_checked >= 5:
                     await self.authorize()
                 yield content
                 offset += length
@@ -273,14 +290,28 @@ async def download_file(request: Request):
             sid = 'session-' + allocated.group(1)
         if not sid or not SESSION_ID.fullmatch(sid):
             raise iam.IAMFailure(400, 'personal_cloud_file_scope_invalid')
+        if path.startswith('/state/dsh/attachments/v1/files/'):
+            from .managed_preview import ManagedPreview
+            actor = await cloud.actor_for(request)
+            try:
+                source = await ManagedPreview.open(request, actor, sid, path)
+                if not source:
+                    raise iam.IAMFailure(404, 'personal_cloud_file_unavailable')
+                return await human_download_response(request, owner=source.owner, session=sid,
+                                                     file_id=source.file_id, store=source.store)
+            except managed_storage.StorageError as exc:
+                raise iam.IAMFailure(exc.status, exc.code) from None
         if allocated:
             actor = await cloud.actor_for(request)
-            store, owner = managed_storage.default_store(), cloud.owner_key(actor)
+            store, owner = await invoke(managed_storage.default_store), cloud.owner_key(actor)
             try:
+                from .managed_preview import check_session, lookup_output
                 from .restricted_transfer import published
-                file_id = await invoke(published, store, owner, sid, published_path)
+                await check_session(actor, owner, sid)
+                file_id = await lookup_output(published, store, owner, sid, published_path, wait=True)
                 if not file_id and 'session_id' not in params:
                     legacy_sid = allocated.group(1)
+                    await check_session(actor, owner, legacy_sid)
                     file_id = await invoke(published, store, owner, legacy_sid, published_path)
                     if file_id:
                         sid = legacy_sid
@@ -337,7 +368,13 @@ async def managed_download(request, reader):
                 if await request.is_disconnected():
                     raise ClientDisconnect()
                 yield part
-        await receive_and_publish(chunks(), store, owner, reader.session_id, record['file_id'], reader.authorize)
+        if record['status'] == 'active':
+            # reserve matched this owner, session, runtime, path and version.
+            # Recheck the source, then let the normal managed download verify
+            # the stored digest instead of pulling the same workspace bytes again.
+            await reader.recheck_source()
+        else:
+            await receive_and_publish(chunks(), store, owner, reader.session_id, record['file_id'], reader.authorize)
         await invoke(store.record_source_copy, owner, reader.session_id, record['file_id'], path=source['path'],
                      version=source['version'], runtime_fingerprint=fingerprint)
         return await human_download_response(request, owner=owner, session=reader.session_id, file_id=record['file_id'], store=store)

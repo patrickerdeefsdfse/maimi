@@ -5,12 +5,19 @@ from app import cosmic_entry as home
 
 
 class Briefs(unittest.TestCase):
-    def test_public_digest_has_seven_local_entries(self):
+    def test_public_digest_contains_only_employee_updates_and_guidance(self):
         html = home.LANDING_HTML
-        self.assertEqual(html.count('<details class="brief"'), 7)
         self.assertEqual(html.count('<summary class="story"'), 3)
-        self.assertEqual(html.count('<summary class="model"'), 4)
-        self.assertEqual(html.count('查看官方原文（外网）'), 7)
+        self.assertIn('麦米动态', html)
+        self.assertIn('我的模型', html)
+        self.assertIn('环境自检', html)
+        self.assertIn('常见问题', html)
+        self.assertIn('查看最新版本和文件大小', html)
+        self.assertNotIn('查看官方原文', html)
+        self.assertNotIn('href="https://', html)
+        for row in home._BRIEFS.values():
+            self.assertNotIn(row[2], html)
+            self.assertNotIn(row[-1], html)
         self.assertNotIn('/v1/connectors/ew/credentials', html)
         self.assertNotIn('{{news', html)
         self.assertNotIn('{{model', html)

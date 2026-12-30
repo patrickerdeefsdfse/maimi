@@ -1,0 +1,520 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#07110e">
+  <title>散热器型材库 · 麦米 AI 平台</title>
+  <link rel="icon" type="image/png" href="{{maimi-icon.png}}">
+  <link rel="stylesheet" href="{{ai.css}}">
+  <link rel="stylesheet" href="{{heatsink.css}}">
+  <script defer src="{{ai.js}}"></script>
+  <script defer src="{{heatsink.js}}"></script>
+</head>
+<body>
+<a class="skip" href="#main">跳至散热器型材库</a>
+<svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <defs>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h18m-7-7 7 7-7 7"/></symbol>
+    <symbol id="lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2"/></symbol>
+    <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2q4 3 8 3v6q0 7-8 11-8-4-8-11V5q4 0 8-3Z"/><path d="m8 12 3 3 5-6"/></symbol>
+    <symbol id="refresh" viewBox="0 0 24 24"><path d="M21 3v6h-6M3 21v-6h6M3 9a9 9 0 0 1 17-1M21 15a9 9 0 0 1-17 1"/></symbol>
+    <symbol id="mcp" viewBox="0 0 24 24"><path d="M8 7V3m8 4V3M5 7h14v3a7 7 0 0 1-7 7v4m0-4a7 7 0 0 1-7-7Z"/></symbol>
+  </defs>
+</svg>
+<header>
+  <nav class="wrap" aria-label="网站导航">
+    <a class="brand" href="/maimi/" aria-label="麦格米特 · 麦米首页"><img src="{{home-brand.svg}}" width="155" height="15" alt="MEGMEET"></a>
+    <a class="back" href="/maimi/ai/"><svg class="icon" aria-hidden="true"><use href="#arrow"/></svg>AI 平台</a>
+    <button type="button" id="theme" hidden aria-label="切换至白色背景" title="切换至白色背景">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path class="moon" d="M20.8 14.2A9 9 0 0 1 9.8 3.1a9 9 0 1 0 11 11.1Z"/>
+        <g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></g>
+      </svg>
+    </button>
+  </nav>
+</header>
+
+<main class="wrap" id="main" tabindex="-1">
+  <div class="hs-lead">
+    <div class="hs-title-block">
+      <h1>散热器型材库</h1>
+      <p class="hs-sub" id="source-line">尺寸与米重相似匹配、多厂家截面检索与通用铆脚参考。</p>
+    </div>
+    <div class="hs-actions" id="actions" hidden>
+      <span id="who" class="hs-identity"></span>
+      <a class="btn small" href="/maimi/admin/?view=mcp" target="_blank" rel="noopener noreferrer">
+        <svg class="icon" aria-hidden="true"><use href="#mcp"/></svg>MCP 插件接入
+      </a>
+      <button type="button" id="open-access" class="btn small" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#shield"/></svg>权限管理
+      </button>
+      <button type="button" id="refresh-btn" class="btn small">
+        <svg class="icon" aria-hidden="true"><use href="#refresh"/></svg>刷新
+      </button>
+    </div>
+  </div>
+
+  <div class="stats-row" id="stat-chips" hidden></div>
+
+  <section id="gate" role="status">
+    <svg class="icon badge" aria-hidden="true"><use href="#lock"/></svg>
+    <h2 id="gate-title">正在核对访问权限</h2>
+    <p id="gate-copy">登录公司账号后即可核验授权并进入散热器型材库。</p>
+    <noscript>请启用 JavaScript 后重新打开本页。</noscript>
+    <div class="gate-actions">
+      <a class="primary" id="login" href="/v1/iam/login?return_to=%2Fmaimi%2Fai%2Fheatsink%2F" hidden>
+        使用公司账号登录<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg>
+      </a>
+      <button type="button" id="retry" class="btn solid" hidden>重新检查</button>
+      <a class="btn" id="gate-back" href="/maimi/ai/" hidden>返回 AI 平台</a>
+    </div>
+  </section>
+
+  <div id="desk" hidden>
+    <nav class="hs-tabs" role="tablist" aria-label="功能视图">
+      <button type="button" role="tab" data-tab="match" aria-selected="true" class="active">相似型材匹配</button>
+      <button type="button" role="tab" data-tab="search" aria-selected="false">搜索与分类浏览</button>
+      <button type="button" role="tab" data-tab="summary" aria-selected="false">分类汇总</button>
+      <button type="button" role="tab" data-tab="rivet" aria-selected="false">铆脚参考</button>
+      <button type="button" role="tab" data-tab="update" aria-selected="false" id="tab-btn-update" hidden>更新型材</button>
+    </nav>
+
+    <!-- 1. 相似型材匹配 -->
+    <section id="tab-match" class="tab-pane active" role="tabpanel">
+      <div class="layout-match">
+        <form id="match-form" class="panel" autocomplete="off">
+          <div class="panel-title">输入散热器规格与重量</div>
+          <div class="form-grid">
+            <div class="form-full">
+              <label for="m-L">散热器长度 / 裁切长度 L (mm)</label>
+              <input type="number" id="m-L" value="100" min="1" step="1">
+              <div class="hint">挤压型材长度可按需裁切，不作硬排除；用于将理论米重换算为该长度下的单件重量，与参考重量比对。</div>
+            </div>
+            <div>
+              <label for="m-W">截面宽 W (mm)</label>
+              <input type="number" id="m-W" placeholder="如 30" min="0" step="0.1">
+            </div>
+            <div>
+              <label for="m-H">截面高 H (mm)</label>
+              <input type="number" id="m-H" placeholder="如 30" min="0" step="0.1">
+            </div>
+            <div>
+              <label for="m-weight">参考重量数值</label>
+              <input type="number" id="m-weight" placeholder="如 35" min="0" step="0.01">
+            </div>
+            <div>
+              <label for="m-wunit">重量单位</label>
+              <select id="m-wunit">
+                <option value="piece_g">单件重量 (g) — 按长度 L</option>
+                <option value="meter_kg">米重 (kg/m)</option>
+              </select>
+            </div>
+            <div>
+              <label for="m-dtol">尺寸容差 (%)</label>
+              <input type="number" id="m-dtol" value="15" min="1" max="100" step="1">
+              <div class="hint">作为得分衰减尺度，偏差在容差一半内得分较高。</div>
+            </div>
+            <div>
+              <label for="m-wtol">重量容差 (%)</label>
+              <input type="number" id="m-wtol" value="25" min="1" max="100" step="1">
+            </div>
+            <div>
+              <label for="m-orient">截面方向匹配</label>
+              <select id="m-orient">
+                <option value="normal">正向匹配（宽对宽、高对高）</option>
+                <option value="any">允许旋转90°（择优，略降分）</option>
+                <option value="rot90">仅按旋转90°（宽对高）</option>
+              </select>
+            </div>
+            <div>
+              <label for="m-dw">尺寸得分权重 (%)</label>
+              <input type="number" id="m-dw" value="50" min="0" max="100" step="5">
+              <div class="hint">剩余权重分配给米重/重量得分。</div>
+            </div>
+            <div class="form-full">
+              <div class="field-head">参与优选等级</div>
+              <div class="check-row">
+                <label class="chk"><input type="checkbox" class="m-cls" value="A" checked>A类优选</label>
+                <label class="chk"><input type="checkbox" class="m-cls" value="B" checked>B类常规</label>
+                <label class="chk"><input type="checkbox" class="m-cls" value="C">C类慎用（默认不选）</label>
+              </div>
+            </div>
+            <div class="form-full">
+              <div class="field-head">厂家来源</div>
+              <div class="check-row" id="m-mfr-box"></div>
+              <div class="hint">厂家型材保留真实厂家编码，未改写为 MXC；勾选后按厂家分别标注。</div>
+            </div>
+            <div class="form-full geo-divider">
+              <div class="panel-subtitle">截面几何条件（选填，填写后作为硬过滤）</div>
+              <div class="hint">填写参考值后，仅保留该字段有值且偏差在容差内的型材；字段缺失的型材不会进入结果。</div>
+            </div>
+            <div>
+              <label for="m-fin">齿片厚度 (mm)</label>
+              <input type="number" id="m-fin" placeholder="如 1.2" min="0" step="0.01">
+            </div>
+            <div>
+              <label for="m-fintol">齿片厚度容差 (%)</label>
+              <input type="number" id="m-fintol" value="30" min="1" max="200" step="1">
+            </div>
+            <div>
+              <label for="m-base">基板厚度 (mm)</label>
+              <input type="number" id="m-base" placeholder="如 6.0" min="0" step="0.01">
+            </div>
+            <div>
+              <label for="m-basetol">基板厚度容差 (%)</label>
+              <input type="number" id="m-basetol" value="30" min="1" max="200" step="1">
+            </div>
+            <div>
+              <label for="m-area">截面面积 (mm²)</label>
+              <input type="number" id="m-area" placeholder="如 407" min="0" step="0.1">
+            </div>
+            <div>
+              <label for="m-areatol">截面面积容差 (%)</label>
+              <input type="number" id="m-areatol" value="25" min="1" max="200" step="1">
+            </div>
+            <div class="form-full">
+              <label for="m-wave">波浪齿</label>
+              <select id="m-wave">
+                <option value="">不限（含未确定）</option>
+                <option value="yes">有波浪齿</option>
+                <option value="no">无波浪齿</option>
+                <option value="unknown">仅看未确定</option>
+                <option value="known">有明确判定（有或无）</option>
+              </select>
+              <div class="hint">厂家型材的波浪齿只在图面有明确标记或文字备注时判定，其余记为“未确定”。</div>
+            </div>
+            <div class="form-full">
+              <label class="chk"><input type="checkbox" id="m-incdep">包含原图标注“模具报废 / 废弃不用 / 查不到图纸不建议”的型材</label>
+            </div>
+            <div class="form-full action-pair">
+              <button type="submit" class="btn solid grow">开始匹配相似型材</button>
+              <button type="button" id="m-demo" class="btn">填入示例</button>
+            </div>
+            <div class="form-full hint">
+              提示：原厂 MXC 米重由截面轮廓面积 × 2.7 g/cm³ 估算，厂家型材米重取自标题栏。核价与开模前请以原图及供应商实测为准。
+            </div>
+          </div>
+        </form>
+        <div id="match-results"></div>
+      </div>
+    </section>
+
+    <!-- 2. 搜索与分类浏览 -->
+    <section id="tab-search" class="tab-pane" role="tabpanel">
+      <form id="search-form" class="panel search-panel" autocomplete="off">
+        <div class="filters-row">
+          <div>
+            <label for="s-q">关键词（空格多条件；编码可省前缀）</label>
+            <input type="search" id="s-q" placeholder="如 MXC-A99001 / A99001 / 30*40 / DEMO-R0001 / A99001 / 降本">
+          </div>
+          <div>
+            <label for="s-cls">优选类别</label>
+            <select id="s-cls">
+              <option value="">全部（A/B/C）</option>
+              <option value="A">A类优选</option>
+              <option value="B">B类常规</option>
+              <option value="C">C类慎用</option>
+            </select>
+          </div>
+          <div>
+            <label for="s-form">截面形态分组</label>
+            <select id="s-form"><option value="">全部形态分组</option></select>
+          </div>
+          <div>
+            <label>截面宽 W 范围 (mm)</label>
+            <div class="num-range">
+              <input type="number" id="s-wmin" placeholder="最小" step="0.1" aria-label="截面宽最小值">
+              <input type="number" id="s-wmax" placeholder="最大" step="0.1" aria-label="截面宽最大值">
+            </div>
+          </div>
+          <div>
+            <label>截面高 H 范围 (mm)</label>
+            <div class="num-range">
+              <input type="number" id="s-hmin" placeholder="最小" step="0.1" aria-label="截面高最小值">
+              <input type="number" id="s-hmax" placeholder="最大" step="0.1" aria-label="截面高最大值">
+            </div>
+          </div>
+          <div>
+            <button type="submit" class="btn solid full">搜索</button>
+          </div>
+        </div>
+        <div class="filters-row geometry">
+          <div><label for="s-mfr">厂家来源</label><select id="s-mfr"><option value="">全部厂家</option></select></div>
+          <div>
+            <label>齿片厚度范围 (mm)</label>
+            <div class="num-range">
+              <input type="number" id="s-finmin" placeholder="最小" min="0" step="0.01" aria-label="齿厚最小值">
+              <input type="number" id="s-finmax" placeholder="最大" min="0" step="0.01" aria-label="齿厚最大值">
+            </div>
+          </div>
+          <div>
+            <label>基板厚度范围 (mm)</label>
+            <div class="num-range">
+              <input type="number" id="s-basemin" placeholder="最小" min="0" step="0.01" aria-label="基板厚最小值">
+              <input type="number" id="s-basemax" placeholder="最大" min="0" step="0.01" aria-label="基板厚最大值">
+            </div>
+          </div>
+          <div>
+            <label>截面面积范围 (mm²)</label>
+            <div class="num-range">
+              <input type="number" id="s-areamin" placeholder="最小" min="0" step="0.1" aria-label="截面积最小值">
+              <input type="number" id="s-areamax" placeholder="最大" min="0" step="0.1" aria-label="截面积最大值">
+            </div>
+          </div>
+          <div>
+            <label for="s-wave">波浪齿</label>
+            <select id="s-wave">
+              <option value="">全部（含未确定）</option>
+              <option value="yes">有波浪齿</option>
+              <option value="no">无波浪齿</option>
+              <option value="unknown">未确定</option>
+            </select>
+          </div>
+          <div>
+            <label for="s-wavesource">判定来源</label>
+            <select id="s-wavesource">
+              <option value="">全部来源</option>
+              <option value="note">原图备注明确</option>
+              <option value="geometry">几何自动估算</option>
+              <option value="no_fins">无齿片/非齿片截面</option>
+              <option value="insufficient">数据不足</option>
+              <option value="note_question">备注带问号</option>
+              <option value="not_analyzed">新版未分析</option>
+              <option value="vendor_block">厂家图面标记块</option>
+              <option value="vendor_no_mark">厂家图面无标记</option>
+            </select>
+          </div>
+        </div>
+        <div class="search-extra">
+          <div class="inline-group">
+            <label class="inline-label">米重(kg/m)
+              <input type="number" id="s-mmin" placeholder="下限" step="0.01" class="narrow-num" aria-label="米重下限">
+              <span>~</span>
+              <input type="number" id="s-mmax" placeholder="上限" step="0.01" class="narrow-num" aria-label="米重上限">
+            </label>
+            <label class="inline-label">排序
+              <select id="s-sort" class="auto-sel">
+                <option value="code">编码顺序</option>
+                <option value="meter_asc">米重从小到大</option>
+                <option value="meter_desc">米重从大到小</option>
+                <option value="size_desc">外接面积从大到小</option>
+              </select>
+            </label>
+            <label class="chk"><input type="checkbox" id="s-incdep">包含报废/不建议型材</label>
+          </div>
+          <div class="inline-group">
+            <button type="button" id="s-reset" class="btn small">重置筛选</button>
+            <button type="button" id="s-export" class="btn small">导出当前全部结果 CSV</button>
+          </div>
+        </div>
+      </form>
+      <div class="toolbar">
+        <div id="search-count" class="count-label"></div>
+        <div id="search-top-pager" class="pager compact"></div>
+      </div>
+      <div id="search-grid" class="grid-cards"></div>
+      <div id="search-pager" class="pager"></div>
+    </section>
+
+    <!-- 3. 分类汇总 -->
+    <section id="tab-summary" class="tab-pane" role="tabpanel">
+      <div id="summary-content"></div>
+    </section>
+
+    <!-- 4. 铆脚参考 -->
+    <section id="tab-rivet" class="tab-pane" role="tabpanel">
+      <div class="callout" id="rivet-notes"></div>
+      <div class="panel mb-16">
+        <div class="toolbar">
+          <div class="panel-title m-0">圆柱状散热器铆角总汇（结构化参数）</div>
+          <div class="inline-group">
+            <input type="search" id="rivet-q" placeholder="筛选名称/物料编码，如 Ø1.5 或 DEMO-R0001" class="rivet-search" aria-label="筛选铆角">
+            <button type="button" id="rivet-export" class="btn small">导出铆角 CSV</button>
+          </div>
+        </div>
+        <div class="table-scroll" id="rivet-table-box"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-title">钣金件铆角总汇（原图 4 张独立零件图参考图）</div>
+        <div class="hint mb-12" id="rivet-region"></div>
+        <div class="grid-cards" id="rivet-imgs"></div>
+      </div>
+    </section>
+
+    <!-- 5. 更新型材（管理员/维护人员） -->
+    <section id="tab-update" class="tab-pane" role="tabpanel">
+      <div class="info-callout">
+        <strong>服务端共享维护：</strong>在此提交的批量导入或单条修改会直接写入公司共享型材库，并自动同步给所有授权成员。SVG 文件会在服务端执行安全清理后持久化。
+      </div>
+      <div class="update-grid">
+        <div class="panel">
+          <div class="panel-title">1. 批量导入 / 整库更新</div>
+          <div class="file-box">
+            <label for="u-files">选择文件（可多选 JSON、CSV、SVG）</label>
+            <input type="file" id="u-files" multiple accept=".json,.csv,.svg,image/svg+xml">
+            <div class="hint">支持平台导出的更新包 JSON、library.json、31 列或模板 CSV 与同名 SVG。CSV 始终按记录 ID 合并并保留厂家信息。</div>
+          </div>
+          <div class="mt-10">
+            <label for="u-mode">JSON 导入方式</label>
+            <select id="u-mode">
+              <option value="merge">合并更新（同记录 ID 覆盖，其余保留）</option>
+              <option value="replace" id="u-mode-replace">整库替换（仅管理员，只保留本次导入记录）</option>
+            </select>
+          </div>
+          <div class="update-actions">
+            <button type="button" id="u-import-btn" class="btn solid">上传并写入型材库</button>
+            <button type="button" id="u-tpl-btn" class="btn">下载 CSV 新增模板</button>
+          </div>
+          <div id="u-import-status" class="status-box" role="status">尚未执行导入。</div>
+        </div>
+        <form id="manual-form" class="panel" autocomplete="off">
+          <div class="panel-title">2. 手工新增 / 修改单条型材</div>
+          <div class="form-grid">
+            <div><label for="u-code">型材编码 *</label><input id="u-code" required placeholder="如 MXC-A99001 或 DEMO-001"></div>
+            <div><label for="u-id">同码记录 ID（可选）</label><input id="u-id" placeholder="默认使用编码；同码可用 #2"></div>
+            <div><label for="u-mfr">厂家来源</label><input id="u-mfr" placeholder="默认：麦格米特"></div>
+            <div><label for="u-vseries">厂家系列（可选）</label><input id="u-vseries" placeholder="示例系列"></div>
+            <div><label for="u-w">截面宽 W (mm)</label><input type="number" id="u-w" min="0" step="0.01"></div>
+            <div><label for="u-h">截面高 H (mm)</label><input type="number" id="u-h" min="0" step="0.01"></div>
+            <div><label for="u-area">截面积 (mm²)</label><input type="number" id="u-area" min="0" step="0.01"></div>
+            <div>
+              <label for="u-meter">理论米重 (kg/m)</label>
+              <input type="number" id="u-meter" min="0" step="0.0001">
+              <div class="hint">填面积未填米重时按 2.7 g/cm³ 自动换算。</div>
+            </div>
+            <div><label for="u-fin">齿片厚度 (mm)</label><input type="number" id="u-fin" min="0" step="0.01"></div>
+            <div><label for="u-base">基板厚度 (mm)</label><input type="number" id="u-base" min="0" step="0.01"></div>
+            <div>
+              <label for="u-wave">波浪齿</label>
+              <select id="u-wave">
+                <option value="unknown">未确定</option>
+                <option value="yes">有</option>
+                <option value="no">无</option>
+              </select>
+            </div>
+            <div>
+              <label for="u-wavesource">判定来源</label>
+              <select id="u-wavesource">
+                <option value="manual">人工录入</option>
+                <option value="note">原图备注明确</option>
+                <option value="geometry">几何自动估算</option>
+              </select>
+            </div>
+            <div class="form-full"><label for="u-models">适用机种（空格或逗号分隔）</label><input id="u-models" placeholder="DEMO-R0001 DEMO-R0002"></div>
+            <div class="form-full"><label for="u-notes">备注</label><input id="u-notes" placeholder="供应商、模具、尺寸来源或复核说明"></div>
+            <div class="form-full"><label for="u-svg">SVG 截面预览（可选）</label><input type="file" id="u-svg" accept=".svg,image/svg+xml"></div>
+          </div>
+          <div class="update-actions">
+            <button type="submit" id="u-save-btn" class="btn solid">保存到服务端型材库</button>
+            <button type="button" id="u-clear-btn" class="btn">清空表单</button>
+          </div>
+        </form>
+      </div>
+      <div class="panel mt-16">
+        <div class="panel-title">3. 备份与导出</div>
+        <div class="update-actions">
+          <button type="button" id="u-export-json" class="btn">导出当前库 JSON 数据</button>
+          <button type="button" id="u-export-csv" class="btn">导出全库 31 列 CSV</button>
+        </div>
+        <div id="u-storage-status" class="status-box"></div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<!-- 浮动对比托盘 -->
+<div class="compare-tray" id="compare-tray" hidden>
+  <strong>对比篮：</strong>
+  <div id="compare-chips" class="inline-group"></div>
+  <div class="tray-actions">
+    <button type="button" id="compare-clear" class="btn small">清空</button>
+    <button type="button" id="compare-open" class="btn small solid">并排对比</button>
+  </div>
+</div>
+
+<!-- 详情弹窗 -->
+<dialog id="detail-dialog" class="hs-dialog wide" aria-labelledby="detail-title">
+  <div class="modal-head">
+    <h2 id="detail-title">型材详情</h2>
+    <button type="button" class="modal-close" data-close="detail-dialog" aria-label="关闭">×</button>
+  </div>
+  <div class="modal-body" id="detail-content"></div>
+</dialog>
+
+<!-- 并排对比弹窗 -->
+<dialog id="compare-dialog" class="hs-dialog extra-wide" aria-labelledby="compare-title">
+  <div class="modal-head">
+    <h2 id="compare-title">型材并排对比</h2>
+    <button type="button" class="modal-close" data-close="compare-dialog" aria-label="关闭">×</button>
+  </div>
+  <div class="modal-body" id="compare-content"></div>
+</dialog>
+
+<!-- 管理员权限后台弹窗 -->
+<dialog id="access-dialog" class="hs-dialog" aria-labelledby="access-title">
+  <div class="modal-head">
+    <h2 id="access-title">散热器型材库 · 访问权限管理</h2>
+    <button type="button" class="modal-close" data-close="access-dialog" aria-label="关闭">×</button>
+  </div>
+  <div class="modal-body">
+    <p class="hint mb-12">仅名单内的工号可查看型材库或通过 MCP 调用。固定管理员（3 位）受保护，不可停用或移出。单次批量操作最多支持 200 个工号。</p>
+    <div class="access-form panel">
+      <div class="form-grid">
+        <div class="form-full">
+          <label for="acl-users">工号（单个或多个，支持换行、空格或逗号分隔）</label>
+          <textarea id="acl-users" rows="3" placeholder="工号以 M 开头，后接 8 位数字，可用空格或换行分隔" spellcheck="false"></textarea>
+        </div>
+        <div>
+          <label for="acl-role">授权角色</label>
+          <select id="acl-role">
+            <option value="read">查看（搜索、匹配、对比、导出、MCP 只读）</option>
+            <option value="edit">维护（查看 + 在线导入与编辑型材）</option>
+          </select>
+        </div>
+        <div>
+          <label for="acl-note">备注（选填，如姓名或部门）</label>
+          <input type="text" id="acl-note" maxlength="80" placeholder="选填，不超过 80 字">
+        </div>
+      </div>
+      <div class="update-actions">
+        <button type="button" id="acl-add" class="btn solid small">新增 / 更新授权</button>
+        <button type="button" id="acl-disable" class="btn small">批量停用</button>
+        <button type="button" id="acl-restore" class="btn small">批量恢复</button>
+        <button type="button" id="acl-remove" class="btn small danger">批量移出名单</button>
+      </div>
+    </div>
+    <p id="acl-feedback" class="acl-feedback" role="status"></p>
+    <div class="toolbar mt-12">
+      <div class="inline-group">
+        <input type="search" id="acl-filter" placeholder="筛选工号或备注" class="acl-filter-input" aria-label="筛选授权工号">
+        <span id="acl-count" class="hint m-0"></span>
+      </div>
+      <div class="inline-group">
+        <button type="button" id="acl-sel-read" class="btn small" disabled>所选设为查看</button>
+        <button type="button" id="acl-sel-edit" class="btn small" disabled>所选设为维护</button>
+        <button type="button" id="acl-sel-remove" class="btn small danger" disabled>移出所选</button>
+      </div>
+    </div>
+    <div class="table-scroll mt-8">
+      <table class="data" id="acl-table">
+        <thead>
+          <tr>
+            <th class="col-chk"><input type="checkbox" id="acl-all" aria-label="全选可操作工号"></th>
+            <th>工号</th>
+            <th>权限级别</th>
+            <th>状态</th>
+            <th>备注</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="acl-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+</dialog>
+
+<div id="toast" class="hs-toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

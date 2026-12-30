@@ -117,6 +117,8 @@ HOME_URLS = {}
 for filename, content_type in {
     "home.js": "text/javascript", "home.css": "text/css",
     "home-brand.svg": "image/svg+xml", "home-orbit.mp4": "video/mp4",
+    "home-voyage.png": "image/png",
+    "maimi-icon.png": "image/png",
     "home-1.webp": "image/webp", "home-2.webp": "image/webp", "home-3.webp": "image/webp",
 }.items():
     payload = (THEME / filename).read_bytes()
@@ -124,6 +126,13 @@ for filename, content_type in {
     ASSETS[public_url] = (payload, content_type)
     HOME_URLS[filename] = public_url
     LANDING_HTML = LANDING_HTML.replace("{{" + filename + "}}", public_url)
+
+from .ai_platform import register as register_ai_platform
+from .ai_hr import router as hr_router
+
+AI_URLS = register_ai_platform(router, ASSETS, THEME, HOME_URLS, PREFIX)
+router.include_router(hr_router)
+
 PUBLIC_PATHS = frozenset(ASSETS)
 ETAGS = {url: '"' + sha256(body).hexdigest() + '"' for url, (body, _) in ASSETS.items()}
 

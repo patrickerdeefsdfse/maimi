@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#07110e">
+  <title>麦米 AI 平台 · MEGMEET</title>
+  <link rel="icon" type="image/png" href="{{maimi-icon.png}}">
+  <link rel="stylesheet" href="{{ai.css}}">
+  <link rel="stylesheet" href="{{departments.css}}">
+  <script defer src="{{ai.js}}"></script>
+</head>
+<body>
+<a class="skip" href="#departments">跳至部门入口</a>
+<svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <defs>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h18m-7-7 7 7-7 7"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M16 5a2 2 0 0 0-2-2H6a3 3 0 0 0-3 3v8q0 2 2 2"/></symbol>
+    <symbol id="box" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5v4"/></symbol>
+    <symbol id="review" viewBox="0 0 24 24"><path d="M14 3h3a2 2 0 0 1 2 2v4M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3M7 10h6m-6 4h1m10.5 4.5L22 22"/><rect x="8" y="2" width="6" height="4" rx="1.2"/><circle cx="15.5" cy="15.5" r="4.5"/></symbol>
+    <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2q4 3 8 3v6q0 7-8 11-8-4-8-11V5q4 0 8-3Z"/><path d="m8 12 3 3 5-6"/></symbol>
+  </defs>
+</svg>
+<header>
+  <nav class="wrap" aria-label="网站导航">
+    <a class="brand" href="/maimi/" aria-label="麦格米特 · 麦米首页"><img src="{{home-brand.svg}}" width="155" height="15" alt="MEGMEET"></a>
+    <a class="back" href="/maimi/"><svg class="icon" aria-hidden="true"><use href="#arrow"/></svg>返回首页</a>
+    <button type="button" id="theme" hidden aria-label="切换至白色背景" title="切换至白色背景">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path class="moon" d="M20.8 14.2A9 9 0 0 1 9.8 3.1a9 9 0 1 0 11 11.1Z"/>
+        <g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></g>
+      </svg>
+    </button>
+  </nav>
+</header>
+<main class="wrap" id="departments" tabindex="-1">
+  <div class="heading">
+    <h1><img src="{{maimi-icon.png}}" width="60" height="60" alt="">麦米 AI 平台</h1>
+    <p>按部门查阅资料、查看报表或使用提问模板。</p>
+  </div>
+  <div class="applications">
+  <section id="hr" class="app" aria-labelledby="hr-title">
+    <div class="overview">
+      <p class="department">HR <span></span> 人力资源</p>
+      <h2 id="hr-title">人力 BI</h2>
+      <p class="description">2026 年 1–11 月，共九个视图。<span>按原有授权范围查看报表。</span></p>
+      <a class="primary" href="{{entry.hr}}">进入人力 BI<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
+      <p class="access"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg>使用公司账号登录，无需另输看板密码。</p>
+    </div>
+    <svg class="org" viewBox="0 0 480 300" fill="none" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="glass" x1=".2" y1=".05" x2=".8" y2="1">
+          <stop stop-color="var(--facet)" stop-opacity=".82"/>
+          <stop offset=".54" stop-color="var(--facet)" stop-opacity=".26"/>
+          <stop offset="1" stop-color="var(--glint)" stop-opacity=".68"/>
+        </linearGradient>
+        <linearGradient id="rim">
+          <stop stop-color="var(--deep)"/><stop offset=".45" stop-color="var(--facet)"/>
+          <stop offset=".52" stop-color="var(--glint)"/><stop offset=".56" stop-color="var(--facet)"/>
+          <stop offset="1" stop-color="var(--deep)"/>
+        </linearGradient>
+        <linearGradient id="portrait" x1="0" y1=".3" x2=".92" y2=".85">
+          <stop stop-color="#eefff7"/><stop offset=".5" stop-color="#baffdb"/><stop offset="1" stop-color="#50d49b"/>
+        </linearGradient>
+        <pattern id="grid" width="60" height="34" patternUnits="userSpaceOnUse">
+          <path d="m0 0 60 34m0-34L0 34" stroke="currentColor" stroke-width=".55"/>
+        </pattern>
+        <radialGradient id="fade"><stop stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient>
+        <mask id="vignette"><ellipse cx="240" cy="168" rx="245" ry="132" fill="url(#fade)"/></mask>
+        <g id="block" stroke-linejoin="round">
+          <path d="M-59 0v10q0 4 7 8l43 23q9 5 18 0l43-23q7-4 7-8V0" fill="url(#rim)" stroke="var(--facet)" stroke-width=".8"/>
+          <path d="M-52-7-9-31q9-5 18 0L52-7q14 7 0 14L9 31q-9 5-18 0L-52 7q-14-7 0-14Z" fill="url(#glass)" stroke="var(--glint)" stroke-width="1.4"/>
+          <ellipse rx="29" ry="14" fill="var(--deep)" opacity=".55"/>
+          <ellipse rx="34" ry="17" stroke="var(--glint)" opacity=".68" stroke-dasharray="20 5 100 9"/>
+          <g fill="url(#portrait)" stroke="#dcffed" stroke-width="1">
+            <path d="M-21-3c0-10 8-16 21-16s21 6 21 16c0 7-42 7-42 0Z"/>
+            <circle cy="-36" r="13"/>
+          </g>
+        </g>
+        <path id="star" d="M0-9Q1-1 9 0 1 1 0 9-1 1-9 0-1-1 0-9Z" fill="currentColor"/>
+      </defs>
+      <rect width="480" height="300" fill="url(#grid)" mask="url(#vignette)" opacity=".51"/>
+      <g stroke="currentColor" stroke-linecap="round">
+        <ellipse cx="240" cy="170" rx="220" ry="96" stroke-dasharray="1 7" opacity=".58"/>
+        <path d="M55 117q50-41 146-43M278 75q108 3 149 45M37 207q35 45 155 58m101-1q111-10 151-60" opacity=".52"/>
+        <path d="m116 182 105-60q19-11 38 0l105 60M240 121v102" stroke-width="12" opacity=".14"/>
+        <path d="m116 182 105-60q19-11 38 0l105 60M240 121v102" stroke-width="2.5"/>
+        <path d="m116 182 105-60q19-11 38 0l105 60M240 121v102" stroke="var(--glint)" stroke-width="2.5" stroke-dasharray="3 9"/>
+      </g>
+      <use href="#block" transform="translate(240 85) scale(1.23)"/>
+      <use href="#block" transform="translate(107 186) scale(.86)"/>
+      <use href="#block" transform="translate(373 186) scale(.86)"/>
+      <use href="#block" transform="translate(240 227) scale(.95)"/>
+      <use href="#star" x="131" y="65"/><use href="#star" x="407" y="106"/>
+      <g fill="currentColor"><circle cx="57" cy="117" r="3"/><circle cx="316" cy="78" r="3"/><circle cx="102" cy="245" r="3"/><circle cx="397" cy="238" r="3"/></g>
+    </svg>
+  </section>
+  <section id="materials" class="app" aria-labelledby="materials-title">
+    <div class="overview">
+      <p class="department">部门协作</p>
+      <h2 id="materials-title">材料部品部数据库</h2>
+      <p class="description">器件选型、评审记录、优选资源<span>与供应商产品路线图。</span></p>
+      <a class="primary" href="{{entry.materials}}">进入数据库<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
+      <p class="access"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg>公司账号登录，仅限材料部品部成员。</p>
+    </div>
+    <svg class="org" viewBox="0 0 480 300" fill="none" aria-hidden="true" focusable="false">
+      <defs>
+        <g id="trace" stroke-linecap="round" stroke-width="3">
+          <path d="M0 0v-49h-51v-42M22 0v-106M44 0v-55h41v-31M66 0v-32h50v-28"/>
+          <g fill="var(--deep)">
+            <circle cx="-51" cy="-91" r="6"/><circle cx="22" cy="-106" r="6"/>
+            <circle cx="85" cy="-86" r="6"/><circle cx="116" cy="-60" r="6"/>
+          </g>
+        </g>
+        <path id="pin" stroke="url(#rim)" stroke-width="7" d="M-61-89v-20m20 20v-20m20 20v-20m21 20v-20m21 20v-20m20 20v-20m20 20v-20"/>
+      </defs>
+      <rect width="480" height="300" fill="url(#grid)" mask="url(#vignette)" opacity=".56"/>
+      <g transform="matrix(.8 .46 -.8 .46 240 158)" stroke="currentColor" stroke-linejoin="round">
+        <g opacity=".76">
+          <use href="#trace" x="-30" y="-90"/><use href="#trace" x="-30" y="-90" transform="rotate(90)"/>
+          <use href="#trace" x="-30" y="-90" transform="rotate(180)"/><use href="#trace" x="-30" y="-90" transform="rotate(270)"/>
+        </g>
+        <rect x="-96" y="-96" width="192" height="192" rx="20" fill="url(#rim)" stroke-width="2"/>
+        <use href="#pin"/><use href="#pin" transform="rotate(90)"/><use href="#pin" transform="rotate(180)"/><use href="#pin" transform="rotate(270)"/>
+        <rect x="-117" y="-117" width="192" height="192" rx="20" fill="var(--deep)" stroke-width="2"/>
+        <rect x="-117" y="-117" width="192" height="192" rx="20" fill="url(#glass)"/>
+        <rect x="-97" y="-97" width="152" height="152" rx="10" stroke-width="2" stroke-dasharray="5 8"/>
+        <rect x="-90" y="-90" width="114" height="114" rx="8" fill="url(#portrait)" stroke-width="2"/>
+        <g stroke="var(--deep)" stroke-width="6" opacity=".84">
+          <path d="M-64-64h23v23h-23zM-26-64h23v23h-23zM-64-26h23v23h-23zM-26-26h23v23h-23z"/>
+        </g>
+      </g>
+      <use href="#star" x="128" y="50"/><use href="#star" x="383" y="79"/>
+    </svg>
+  </section>
+  </div>
+  <div class="boards">
+  <section id="ce-board" class="board-card" aria-labelledby="ce-title">
+    <svg class="icon badge" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M3 4v16h18M7 16v-4m5 4V9m5 7v-3M6 8l5-4 5 5 5-6"/>
+    </svg>
+    <div class="board-info">
+      <h2 id="ce-title">CE 物料风险与进展看板</h2>
+      <p class="access">查询物料、跟进解决措施和结案进度。附件按授权查看。</p>
+    </div>
+    <svg class="trend" viewBox="0 0 280 62" fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="trend-fill" x1="0" y1="0" x2="0" y2="1">
+          <stop stop-color="currentColor" stop-opacity=".32"/>
+          <stop offset="1" stop-color="currentColor" stop-opacity="0"/>
+        </linearGradient>
+      </defs>
+      <path stroke="currentColor" opacity=".3" stroke-dasharray="3 5" d="M4 12h270M4 32h270M4 52h270"/>
+      <path fill="url(#trend-fill)" d="M4 47l34-12 34 6 34-16 34 5 34-15 34 10 34-5 31-12v54H4z"/>
+      <path stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M4 47l34-12 34 6 34-16 34 5 34-15 34 10 34-5 31-12"/>
+      <circle cx="273" cy="8" r="4" fill="currentColor"/>
+    </svg>
+    <a class="primary" href="{{entry.ce}}">进入看板<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
+  </section>
+  <section id="heatsink-board" class="board-card" aria-labelledby="heatsink-title">
+    <svg class="icon badge" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M3 19h18M4 19v-4h16v4M5 15V5m3.5 10V5m3.5 10V5m3.5 10V5M19 15V5"/>
+    </svg>
+    <div class="board-info">
+      <h2 id="heatsink-title">散热器型材库</h2>
+      <p class="access">尺寸与米重相似匹配、多厂家截面检索及铆脚参考。授权成员可见。</p>
+    </div>
+    <svg class="trend heatsink-fin" viewBox="0 0 220 62" fill="none" aria-hidden="true">
+      <rect x="8" y="42" width="204" height="12" rx="3" fill="currentColor" fill-opacity=".22" stroke="currentColor" stroke-width="1.6"/>
+      <path stroke="currentColor" stroke-width="4" stroke-linecap="round" d="M18 42V14M38 42V8M58 42V8M78 42V8M98 42V12M122 42V12M142 42V8M162 42V8M182 42V8M202 42V14" opacity=".78"/>
+      <path stroke="currentColor" stroke-dasharray="3 4" opacity=".35" d="M8 6h204"/>
+    </svg>
+    <a class="primary" href="{{entry.heatsink}}">进入型材库<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
+  </section>
+  </div>
+  <section class="guides" aria-label="部门提问模板">
+    <details id="supply" name="templates">
+      <summary>
+        <svg class="icon badge" aria-hidden="true"><use href="#box"/></svg>
+        <span class="topic">供应链<span>交期跟进、缺料梳理</span></span>
+        <span class="expand">提问模板<svg class="icon" aria-hidden="true"><use href="#down"/></svg></span>
+      </summary>
+      <div class="contents">
+        <article>
+          <h3>交期跟进</h3>
+          <p>请根据我提供的交期记录，按承诺日期列出已延期和即将到期的订单。逐项整理影响、待确认信息和下一步行动，再拟一段给供应商的跟进消息。缺少日期的订单请单独列出。</p>
+        </article>
+        <article>
+          <h3>缺料梳理</h3>
+          <p>请按物料和需求日期整理我提供的需求、库存与在途记录。分开列出已确认到货和待确认到货，标记可能影响排产的缺口。若单位或时间范围不一致，请先向我确认。</p>
+        </article>
+        <a href="/maimi/web/">前往网页版粘贴提问<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
+      </div>
+    </details>
+    <details id="ce" name="templates">
+      <summary>
+        <svg class="icon badge" aria-hidden="true"><use href="#review"/></svg>
+        <span class="topic">CE<span>问题复盘、行动跟踪</span></span>
+        <span class="expand">提问模板<svg class="icon" aria-hidden="true"><use href="#down"/></svg></span>
+      </summary>
+      <div class="contents">
+        <article>
+          <h3>问题复盘</h3>
+          <p>请根据我提供的记录，按时间梳理问题现象、影响范围、已采取的措施和验证结果。区分已确认事实与待验证的原因，并列出下一步需要补充的证据。</p>
+        </article>
+        <article>
+          <h3>行动跟踪</h3>
+          <p>请把以下讨论整理成行动清单，逐项列出任务、负责人、截止日期、验收标准和当前进展。没有明确约定的字段请写「待确认」，最后汇总下次会议需要决定的事项。</p>
+        </article>
+        <a href="/maimi/web/">前往网页版粘贴提问<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
+      </div>
+    </details>
+    <p class="note">提问模板不会自动读取业务数据。<span>请只补充已获授权的资料。</span></p>
+  </section>
+  <p class="live" role="status"></p>
+</main>
+</body>
+</html>

@@ -28,7 +28,27 @@ _BROWSER_ENTRIES = {
 
 
 def login_required(request: Request, detail: str) -> Response:
+    if (request.method == "GET" and request.url.path in ("/maimi/ai/hr/update/", "/maimi/ai/hr/permissions/")
+            and not request.url.query and not request.headers.get("authorization")
+            and request.headers.get("sec-fetch-mode", "navigate") == "navigate"
+            and "text/html" in request.headers.get("accept", "").lower()):
+        return Response(
+            '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>请先登录 · 人力 BI</title>'
+            '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            '<style>body{background:#07150f;color:#effff8;font:16px/1.7 system-ui;margin:15vh auto;'
+            'padding:24px;max-width:32rem}a{color:#65e5b5}h1{font-size:24px}</style>'
+            '<main><strong>麦米 · 人力 BI</strong><h1>请先登录公司账号</h1>'
+            '<p>在新窗口登录人力 BI 后，请返回这里刷新页面。仅授权管理员可以进入。</p>'
+            '<a href="/v1/iam/login?return_to=%2Fmaimi%2Fai%2Fhr%2F" target="_blank" rel="noopener noreferrer">'
+            '登录人力 BI ↗</a>　<a href="/maimi/ai/">返回 AI 平台</a></main></html>',
+            status_code=401, media_type="text/html", headers={
+                "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer",
+                "X-Content-Type-Options": "nosniff",
+                "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+            })
     destination = _BROWSER_ENTRIES.get(request.url.path)
+    if request.method == "GET" and request.url.path == "/maimi/ai/hr/" and not request.url.query:
+        destination = "/v1/iam/login?return_to=%2Fmaimi%2Fai%2Fhr%2F"
     if request.url.path in ("/maimi/admin", "/maimi/admin/"):
         view = "/maimi/admin/?" + request.url.query
         if view in ADMIN_RETURNS:
@@ -69,6 +89,11 @@ class PlatformAuthMiddleware(BaseHTTPMiddleware):
             from .personal_search import INTERNAL_PATHS as INTERNAL_SEARCH_PATHS
             from .personal_cloud_web import PUBLIC_WEB_PATHS
             from .distribution import public_download
+            from .mcp_platform import PATHS as MCP_PATHS
+            # Only these exact machine endpoints authenticate personal MCP grants.
+            # Configuration and all confirmation operations stay behind browser IAM.
+            if request.url.path in MCP_PATHS:
+                return await call_next(request)
             if public_download(request):
                 return await call_next(request)
             from .native_history import internal_route as history_internal_route

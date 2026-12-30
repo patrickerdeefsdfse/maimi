@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#07110e">
+  <title>CE 物料风险与进展看板 · 麦米 AI 平台</title>
+  <link rel="icon" type="image/png" href="{{maimi-icon.png}}">
+  <link rel="stylesheet" href="{{ai.css}}">
+  <link rel="stylesheet" href="{{ce.css}}">
+  <script defer src="{{ai.js}}"></script>
+  <script defer src="{{ce.js}}"></script>
+</head>
+<body>
+<a class="skip" href="#main">跳至物料看板</a>
+<svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <defs>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h18m-7-7 7 7-7 7"/></symbol>
+    <symbol id="lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2"/></symbol>
+    <symbol id="file" viewBox="0 0 24 24"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9ZM13 2v7h7M9 3h1m0 3h1m-2 3h1m0 3h1"/><rect x="9" y="14" width="3" height="4" rx="1"/></symbol>
+  </defs>
+</svg>
+<header>
+  <nav class="wrap" aria-label="网站导航">
+    <a class="brand" href="/maimi/" aria-label="麦格米特 · 麦米首页"><img src="{{home-brand.svg}}" width="155" height="15" alt="MEGMEET"></a>
+    <a class="back" href="/maimi/ai/"><svg class="icon" aria-hidden="true"><use href="#arrow"/></svg>AI 平台</a>
+    <button type="button" id="theme" hidden aria-label="切换至白色背景" title="切换至白色背景">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path class="moon" d="M20.8 14.2A9 9 0 0 1 9.8 3.1a9 9 0 1 0 11 11.1Z"/>
+        <g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></g>
+      </svg>
+    </button>
+  </nav>
+</header>
+<main class="wrap" id="main" tabindex="-1">
+  <div class="line lead">
+    <h1>CE 物料风险与进展看板</h1>
+    <div class="line" id="actions" hidden>
+      <span id="who" class="identity"></span>
+      <button id="permissions" hidden>权限管理</button>
+      <button id="settings" hidden>看板设置</button>
+      <button id="intake" hidden>补交资料</button>
+      <button id="files" hidden><svg class="icon" aria-hidden="true"><use href="#file"/></svg>附件目录</button>
+      <button id="add" class="solid" hidden>＋ 新增物料</button>
+    </div>
+  </div>
+  <section id="gate" role="status">
+    <svg class="icon badge" aria-hidden="true"><use href="#lock"/></svg>
+    <h2 id="gate-title">正在核对访问权限</h2>
+    <p id="gate-copy">登录公司账号后即可查看授权内容。</p>
+    <noscript>请启用 JavaScript 后重新打开本页。</noscript>
+    <a class="primary" id="login" href="/v1/iam/login?return_to=%2Fmaimi%2Fai%2Fce%2F" hidden>使用公司账号登录<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
+    <button type="button" id="retry" class="solid" hidden>重新检查</button>
+  </section>
+  <div id="desk" hidden>
+    <aside id="announcement" hidden></aside>
+    <section id="metrics" aria-label="全表概览，选择指标可筛选"></section>
+    <section class="panel" aria-label="物料总表">
+      <form id="search" autocomplete="off">
+        <div class="line searchbar">
+          <div class="query">
+            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 5 5"/></svg>
+            <input type="search" id="q" maxlength="200" aria-label="查询物料" placeholder="输入物料编码、型号或关键词">
+          </div>
+          <select id="column" aria-label="搜索范围"><option value="">全部列</option></select>
+          <select id="owner" aria-label="CE 责任人"><option value="">全部 CE 责任人</option></select>
+          <select id="risk" aria-label="风险等级"><option value="">全部风险等级</option></select>
+          <button class="solid" type="submit">查询</button>
+          <button type="button" id="clear">重置</button>
+        </div>
+        <div class="line quick">
+          <button type="button" id="passives">高风险非阻容</button>
+          <button type="button" id="today">今日新增</button>
+          <button type="button" id="material">指定物料</button>
+          <label><input id="high" type="checkbox">仅高风险</label>
+          <label><input id="exclude" type="checkbox">排除阻容</label>
+          <span id="help" class="subtle">也可以输入“今日新增”“高风险非阻容”或“物料编码 12345”。</span>
+        </div>
+      </form>
+      <div class="line tools">
+        <h2 id="table-title">物料总表</h2>
+        <span id="match" class="subtle" aria-live="polite"></span>
+        <div class="line options">
+          <button id="view">风险视图</button>
+          <button id="columns">选择列</button>
+          <button id="refresh">刷新</button>
+        </div>
+      </div>
+      <div id="notice" role="status"></div>
+      <p id="guide" class="subtle"></p>
+      <div id="viewport" tabindex="0" role="region" aria-labelledby="table-title" aria-describedby="guide">
+        <table id="grid" aria-labelledby="table-title"></table>
+        <p id="blank" hidden>没有匹配的物料，试试减少筛选条件。</p>
+      </div>
+      <div class="line pager">
+        <label>每页 <select id="size"><option>20</option><option>50</option><option>100</option></select> 条</label>
+        <div class="line">
+          <button type="button" id="prev">上一页</button>
+          <label><input type="number" id="page" min="1" aria-label="输入页码，按回车跳转"><span id="pages"></span></label>
+          <button type="button" id="next">下一页</button>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+<dialog id="modal" aria-labelledby="title">
+  <div class="line modal-head"><h2 id="title"></h2><button id="dismiss" aria-label="关闭" title="关闭">×</button></div>
+  <div id="body"></div>
+  <p id="feedback" role="alert"></p>
+  <div id="foot" class="line"></div>
+</dialog>
+<template id="intake-form">
+  <section class="intake">
+    <p>仅提交人和看板负责人可见。补交资料不会自动发布到总表或附件目录。</p>
+    <p class="subtle">检查范围为文件格式及保护状态，无法保证正文全部可读。企业保护原件请用已授权的公司终端打开。</p>
+    <div class="drop">
+      <input type="file" hidden accept=".zip,.pdf,.xlsx" aria-label="补交资料文件">
+      <button class="pick">选择文件或拖到这里</button>
+      <span class="subtle">完整 ZIP 包限 4 GiB，单份 PDF 或 XLSX 限 512 MiB。每次提交一份。</span>
+      <div class="transfer" hidden>
+        <strong></strong>
+        <progress max="100" value="0" aria-label="资料处理进度"></progress>
+        <div class="line"><span class="phase"></span><span class="fraction subtle"></span></div>
+        <div class="line"><button class="go solid">确认补交</button><button class="pause" hidden>暂停</button><button class="reset">移除选择</button></div>
+      </div>
+    </div>
+    <div class="line"><h3>我的待续传</h3><button class="reload">刷新记录</button></div>
+    <p class="subtle">选择原文件后自动核对续传位置。连续 7 天无进度的分片可能被清理。</p>
+    <div class="list incomplete"></div>
+    <h3>已补交资料</h3>
+    <div class="list submissions"></div>
+  </section>
+</template>
+</body>
+</html>

@@ -62,8 +62,10 @@ class PortalHome(unittest.IsolatedAsyncioTestCase):
                 self.assertIn('知识库', get.text)
                 self.assertIn('未配置', get.text)
                 self.assertNotIn('internal-service.invalid', get.text)
-                self.assertTrue({'/maimi/web/', '/maimi/download', '/maimi/admin/?view=monitor',
-                                 '/maimi/admin/?view=skills'} <= Links(get.text).targets)
+                links = Links(get.text).targets
+                self.assertTrue({'/maimi/web/', '/maimi/download', '/maimi/download?view=check',
+                                 '/maimi/admin/?view=skills'} <= links)
+                self.assertFalse({'/maimi/admin/', '/maimi/admin/?view=monitor'} & links)
         self.auth.assert_not_awaited()
 
     async def test_knowledge_link_uses_only_the_configured_browser_url(self):
@@ -99,7 +101,12 @@ class PortalHome(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(chunk.content, get.content[:2])
                     self.assertEqual(chunk.headers['content-range'], f'bytes 0-1/{len(get.content)}')
                 if ext in ('css', 'js'):
-                    self.assertIn(url, html)
+                    # During a rolling upgrade immutable URLs from the adjacent
+                    # release remain readable, but only one pair may execute.
+                    current = cosmic_entry.HOME_URLS['home.' + ext]
+                    self.assertIn(current, html)
+                    if url != current:
+                        self.assertNotIn(url, html)
                 seen.add(ext)
         self.assertTrue({'js', 'css', 'webp', 'mp4'} <= seen, seen)
         self.auth.assert_not_awaited()

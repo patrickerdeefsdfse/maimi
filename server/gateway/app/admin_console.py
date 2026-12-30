@@ -13,7 +13,10 @@ from .plugin_admin import ASSETS as PLUGIN_DIR, PROJECTS, employee_identity, loo
 from .plugin_distribution import list_for_employee
 from .portal_assets import ADMIN, MONITOR, PLUGIN, asset_response, version_links
 
+from . import mcp_platform
+
 router = APIRouter()
+router.include_router(mcp_platform.router)
 DIR = Path(__file__).with_name('admin_assets')
 HEADERS = {
     'Cache-Control': 'private, no-store',
@@ -22,11 +25,12 @@ HEADERS = {
     'Referrer-Policy': 'same-origin',
     'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
 }
-TITLES = {'monitor': '运行监控', 'logs': '日志与告警', 'skills': '技能与权限', 'system': '系统与版本'}
-EMPLOYEE_TITLES = {'monitor': '运行看板', 'skills': '插件中心'}
+TITLES = {'monitor': '运行监控', 'logs': '日志与告警', 'skills': '技能与权限', 'mcp': 'MCP 接入', 'system': '系统与版本'}
+EMPLOYEE_TITLES = {'monitor': '运行看板', 'skills': '插件中心', 'mcp': 'MCP 接入'}
 VIEW_CAPS = {'monitor': 'cluster_monitor', 'skills': 'plugin_admin'}
 SKILL_NAMES = {**BUNDLED, **READONLY_CONNECTORS, **{skill: PROJECTS[key] for key, skill in PROJECT_NAMES.items()}}
 ICONS = {
+    'mcp': '<path d="M8 7V3m8 4V3M5 7h14v3a7 7 0 0 1-7 7v4m0-4a7 7 0 0 1-7-7Z"/>',
     'monitor': '<path d="M3 12h4l2-6 4 12 2-6h6"/>',
     'logs': '<path d="M5 3h11l3 3v15H5zM8 9h7M8 13h8M8 17h5"/>',
     'skills': '<path d="m4 7 8-4 8 4v9l-8 5-8-5zM4 7l8 5 8-5M12 12v9"/>',
@@ -52,6 +56,8 @@ def existing_panel(view):
 
 
 def section(view):
+    if view == 'mcp':
+        return '<main>' + (DIR / 'mcp.html').read_text('utf8') + '</main>', ''
     if view not in ('monitor', 'skills'):
         return (DIR / (view + '.html')).read_text('utf8'), ''
     return existing_panel(view)
@@ -166,6 +172,9 @@ def console(request: Request, view: str = ''):
     if browser and view in VIEW_CAPS and not caps[VIEW_CAPS[view]]:
         panel = employee_skills(employee) if view == 'skills' else employee_monitor()
         return employee_page(request, view, EMPLOYEE_TITLES[view], panel)
+    if view == 'mcp' and not any(caps.values()) and browser:
+        body = (DIR / 'mcp.html').read_text('utf8')
+        return employee_page(request, view, 'MCP 接入', body + '<script defer src="/maimi/admin/assets/admin.js"></script>')
     if not any(caps.values()):
         if browser:
             return employee_page(request, view, '此页仅向管理员开放',
@@ -173,7 +182,7 @@ def console(request: Request, view: str = ''):
                                  '<p><a href="/maimi/">返回麦米首页</a></p>', 403)
         raise HTTPException(403, 'admin_access_required', headers={'Cache-Control':'no-store'})
     available = [tab for tab in TITLES
-                 if tab in ('logs', 'system') or caps[VIEW_CAPS[tab]]]
+                 if tab in ('logs', 'system', 'mcp') or caps[VIEW_CAPS[tab]]]
     if view and view not in available:
         raise HTTPException(403 if view in TITLES else 404, 'admin_view_unavailable')
     selected = view or ('monitor' if caps['cluster_monitor'] else 'skills')

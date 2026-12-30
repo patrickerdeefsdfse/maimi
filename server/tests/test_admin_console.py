@@ -68,7 +68,7 @@ class AdminViews(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result.status_code, 200)
                 sidebar = Sidebar()
                 sidebar.feed(result.text)
-                expected = {'logs','system'} | ({'skills'} if skills else set()) | ({'monitor'} if monitor else set())
+                expected = {'logs','system','mcp'} | ({'skills'} if skills else set()) | ({'monitor'} if monitor else set())
                 self.assertEqual(sidebar.tabs, expected)
                 self.assertEqual('value="audit"' in result.text, skills)
                 self.assertEqual('value="events"' in result.text, monitor)
