@@ -266,7 +266,7 @@
                 }
               }
             ],
-            "image": "docker.io/library/maimi-secured-personal-cloud-manager@sha256:6b6f4fe70381bafb27cfb9f0c0b2ea0ea299623d12a8343116ecee6eda41d749",
+            "image": "docker.io/library/maimi-secured-personal-cloud-manager@sha256:551b3a0c0ad3b9f1eec1a59048af6ea4314477013899c6252f284cdd9330e57b",
             "imagePullPolicy": "Never",
             "livenessProbe": {
               "exec": {
@@ -403,7 +403,7 @@
           {
             "configMap": {
               "defaultMode": 292,
-              "name": "maimi-task-execution-ad19e6f88aecc399"
+              "name": "maimi-task-execution-1d4a6ab5397f1eed"
             },
             "name": "config"
           },

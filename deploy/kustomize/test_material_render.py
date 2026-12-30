@@ -54,14 +54,14 @@ class MaterialRender(unittest.TestCase):
                 self.values[ident][path] = parent[index]
         gateway = objects[GATEWAY]['spec']['template']['spec']['containers'][0]
         self.values[GATEWAY].update({ORIGIN: EXAMPLE, MODE: 'sso_tokenkey',
-                                     BUILD: gateway['image'].split('@')[1][:19], BASELINE: '0.3.0-rc.4'})
+                                     BUILD: gateway['image'].split('@')[1][:19], BASELINE: '0.3.0-rc.5'})
         self.values[POLICY][CIDR] = '192.0.2.35/32'
         self.managers = {}
         for role, ident in SITE['MANAGERS'].items():
             pod = objects[ident]['spec']['template']['spec']
             name, = [v['configMap']['name'] for v in pod['volumes'] if v['name'] == 'config']
             cm = ident.split('/')[0] + '/ConfigMap/' + name
-            config = {'runtime': '0.3.0-rc.4', 'worker_image': 'example.invalid/worker@sha256:' +
+            config = {'runtime': '0.4.0-rc.1', 'worker_image': 'example.invalid/worker@sha256:' +
                       name.rsplit('-', 1)[-1] + 'a'*48}
             raw = json.dumps(config, indent=2) + '\n'
             self.values[cm]['/data'] = {'pool.json': '{}', 'image-admission.json': raw}
@@ -99,7 +99,7 @@ class MaterialRender(unittest.TestCase):
             'to': [{'ipBlock': {'cidr': '192.0.2.55/32'}}]})
 
     def test_stale_gateway_release_stops_before_output(self):
-        for key, value in [(BUILD, 'sha256:000000000000'), (BASELINE, '0.3.0-rc.3')]:
+        for key, value in [(BUILD, 'sha256:000000000000'), (BASELINE, '0.3.0-rc.4')]:
             with self.subTest(key=key), patch.dict(self.values[GATEWAY], {key: value}):
                 with self.assertRaisesRegex(ValueError, 'MAIMI_GATEWAY_BUILD|MAIMI_DSH_BASELINE'):
                     self.render()
@@ -111,7 +111,7 @@ class MaterialRender(unittest.TestCase):
             raw = data['image-admission.json']
             entry = json.loads(raw)
             for invalid, reason in [
-                (json.dumps(dict(entry, runtime='0.3.0-rc.3')), 'release runtime'),
+                (json.dumps(dict(entry, runtime='0.3.0-rc.5')), 'release runtime'),
                 (json.dumps(dict(entry, worker_image='example.invalid/worker@sha256:'+'0'*64)), 'active ConfigMap'),
                 (json.dumps(dict(entry, worker_image='example.invalid/worker:latest')), 'digest-pinned'),
                 ('not-json', 'invalid .* image admission'),

@@ -14,7 +14,8 @@ from pathlib import Path, PurePosixPath
 NAMESPACES = ('maimi-production', 'maimi-production-execution')
 EW_POLICY = 'maimi-production/NetworkPolicy/gateway-to-ew-readonly'
 GATEWAY = 'maimi-production/Deployment/gateway'
-DSH_RUNTIME = '0.3.0-rc.4'
+DSH_RUNTIME = '0.3.0-rc.5'
+CLOUD_DSH_RUNTIME = '0.4.0-rc.1'
 MANAGERS = {
     'chat': 'maimi-production/Deployment/personal-cloud-manager',
     'execution': 'maimi-production-execution/Deployment/execution-manager',
@@ -329,10 +330,11 @@ def check_release(source, values):
             admission = json.loads(raw)
         except (KeyError, TypeError, ValueError):
             raise ValueError(f'invalid {role} image admission') from None
-        if not isinstance(admission, dict) or admission.get('runtime') != DSH_RUNTIME:
+        if not isinstance(admission, dict) or admission.get('runtime') != CLOUD_DSH_RUNTIME:
             raise ValueError(f'{role} admission does not match release runtime')
         digest = image_digest(admission.get('worker_image'))
-        if name != f'maimi-native-{role}-{digest[:16]}':
+        prefix = 'maimi-native-chat-' if role == 'chat' else 'maimi-task-execution-'
+        if name != prefix + digest[:16]:
             raise ValueError(f'{role} worker image does not match active ConfigMap')
         expected = release_env(pod, 'manager', 'PERSONAL_CLOUD_K8S_IMAGE_ADMISSION_SHA256')
         if hashlib.sha256(raw.encode('utf8')).hexdigest() != expected:

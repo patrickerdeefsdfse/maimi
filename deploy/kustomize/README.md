@@ -4,11 +4,11 @@ The base lists the Deployments, Services, NetworkPolicies, PodDisruptionBudgets 
 
 Run `kubectl kustomize deploy/kustomize/overlays/fixture` on the build worker. The production overlay uses a private JSON values file with the resource names and JSON Pointer keys listed in `bindings.json`. These values include addresses, configuration payloads, environment settings and site-specific arguments. Constrain access to the file and rendered output to the deployment identity.
 
-## RC.4 deployment and model service DNS
+## Gateway and cloud worker deployment
 
-Keep the captured rollback values with their matching prior base. When the cluster still holds unreferenced RC.3 ConfigMaps, copy only the bindings listed for the new base into a separate private file. Check the diff first. Leave the rollback ConfigMaps in the cluster. The renderer rejects additional keys and verifies active admissions before creating output.
+Keep the captured rollback values with their matching prior base. When the cluster still holds unreferenced RC.4 ConfigMaps, copy only the bindings listed for the new base into a separate private file. Check the diff first. Leave the rollback ConfigMaps in the cluster. The renderer rejects additional keys and verifies active admissions before creating output.
 
-Use the current private settings for both manager ConfigMaps. Match each immutable ConfigMap name and worker digest to the corresponding chat or execution manager. In the gateway container, set `MAIMI_GATEWAY_BUILD` (environment index 77) to the image digest prefix and `MAIMI_DSH_BASELINE` (index 78) to `0.3.0-rc.4`. The runtime image and both manager admission records must agree before general release.
+Use the current private settings for both manager ConfigMaps. Match each immutable ConfigMap name and worker digest to the corresponding chat or execution manager. In the gateway container, set `MAIMI_GATEWAY_BUILD` (environment index 77) to the image digest prefix and `MAIMI_DSH_BASELINE` (index 78) to `0.3.0-rc.5`. Both active worker admissions require `0.4.0-rc.1`. Keep the gateway compatibility baseline at `0.3.0-rc.5`. Supply both new admission bindings and retain historical bindings for rollback.
 
 The gateway uses cluster DNS for the model service. Remove both legacy host alias pointers from private values and verify the DNS results from each gateway Pod. Supply the approved IPv4 /32 for the dedicated TCP 443 rule at `/spec/egress/12/to/0/ipBlock/cidr` in `maimi-production/NetworkPolicy/gateway`. During an address transition, capture the two-peer policy before rendering and keep both bindings until the replacement has been tested. Verify the rendered diff against the live policy so a routine rollout cannot silently drop the temporary peer. The resolver and the egress policy must be checked separately at each address change.
 
@@ -68,3 +68,9 @@ Omit the entire optional policy entry when existing egress already permits the a
 Older site values omit both new entries. In that case the renderer removes the new environment variable and excludes the optional policy. To disable an enabled site, remove the origin pointer and the optional policy entry together. Review the rendered diff and verify the variable is absent after rollout. Applying an overlay alone does not delete a previous policy. Withdraw only the matching policy after checking its recorded identity and confirming no replica needs it.
 
 Run `python3 -IB deploy/kustomize/test_material_render.py` for offline checks of old and new values, policy scope, capture redaction and rejected settings.
+
+### Gateway entry addresses and portal artwork
+
+Set MAIMI_ENTRY_PEERS from private deployment settings to the exact addresses of the one or two trusted entry proxies. An example for a test deployment is 192.0.2.121,192.0.2.122. With no configured peers the gateway counts the transport peer and ignores forwarded client addresses. The site build retains the previously approved pair as its private default. Changing the pair requires an explicit site review.
+
+Build the web client with render_client.py and --portal-assets pointing to the gateway portal_theme directory. The gateway build uses digest-addressed, same-origin artwork. Standalone worker builds keep embedded images. Publish immutable image and script URLs on both replicas before changing the HTML, and keep the preceding resources reachable during rollout.
