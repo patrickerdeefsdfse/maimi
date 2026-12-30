@@ -20,7 +20,9 @@ async function run(ctx,job,signal){
  const handle=ctx.subprocess.spawn({argv:[process.execPath,worker,JSON.stringify(job)],cwd:'/workspace',
   env:{LANG:'C.UTF-8',PATH:'/usr/local/bin:/usr/bin:/bin'},stdio:{stdin:'ignore',stdout:{maxBytes:65536},stderr:{maxBytes:2048}},graceMs:2000,signal});
  await handle.done;
- signal?.throwIfAborted();
+ // A completed render may already have staged files when its caller cancels.
+ // Recover the directory first so the independent cleanup below can run.
+ if(job.mode!=='renderImages')signal?.throwIfAborted();
  const reply=handle.collected.stdout.readFrom(0);
  if(reply.lossy)throw new OfficeKitError('invalid-output','Office result exceeded its metadata limit.');
  let data;
@@ -73,12 +75,19 @@ async function delegate(ctx,mode,request,signal){
   return result;
  }
  try{
+  signal?.throwIfAborted();
   need(Array.isArray(result.images)&&result.images.length>0&&result.images.length<=options.maxImages);
   const total=result.images.reduce((sum,image)=>sum+image.bytes,0);need(Number.isSafeInteger(total)&&total<=options.maxBytes);
   const images=[];
   for(const [i,image] of result.images.entries())images.push(await receiveImage(ctx,image,i,directory,options,signal));
   const {directory:staging,...metadata}=result;return {...metadata,images};
- }finally{if(!signal?.aborted)await run(ctx,{mode:'cleanup',directory,session:scope.root},signal).catch(()=>{});}
+ }finally{
+  const cleanup=AbortSignal.timeout(6000);
+  await Promise.race([
+   run(ctx,{mode:'cleanup',directory,session:scope.root},cleanup).catch(()=>{}),
+   new Promise(resolve=>cleanup.addEventListener('abort',()=>resolve(),{once:true})),
+  ]);
+ }
 }
 
 export const name='maimi-isolated-office-kit';

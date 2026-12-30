@@ -44,11 +44,13 @@ assert.equal(calls.length,4);
 '''
         subprocess.run([NODE, '-'], input=program.encode('utf-8'), check=True, timeout=20)
 
-    @skipUnless(CLIENT, 'Set MAIMI_TEST_CHAT_RENDERER to the locked 0.4.0-rc.1 Linux chat renderer')
+    @skipUnless(CLIENT, 'Set MAIMI_TEST_CHAT_RENDERER to a locked 0.4.0-rc.1/rc.2 Linux chat renderer')
     def test_locked_renderer_accepts_patch_and_renders_controls_only_on_sent_files(self):
         upstream = Path(CLIENT).read_bytes()
-        self.assertEqual(hashlib.sha256(upstream).hexdigest(), MODULE['RC401'])
+        original = hashlib.sha256(upstream).hexdigest()
+        self.assertIn(original, (MODULE['RC401'], MODULE['RC402']))
         body = MODULE['render'](upstream)
+        self.assertEqual(hashlib.sha256(body).hexdigest(), MODULE['SENT_RELEASES'][MODULE['RENDERERS'][original]])
         self.assertEqual(MODULE['render'](body), body)
         subprocess.run([NODE, '--check', '-'], input=body, check=True, timeout=20)
         raw = body.decode()

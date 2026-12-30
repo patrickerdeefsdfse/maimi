@@ -1,6 +1,6 @@
 // Standalone QA fixture used only with a synthetic /probe mount.
-// Run 0.3.0-rc.5 or 0.4.0-rc.1 creation, 0.4 upgrade and restart,
-// 0.3 rollback, then 0.4 re-upgrade in five fresh isolated containers.
+// Run 0.4.0-rc.1 or 0.4.0-rc.2 creation, RC.2 upgrade and restart,
+// RC.1 rollback, then RC.2 re-upgrade in five fresh isolated containers.
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import fs from 'node:fs/promises';
@@ -12,7 +12,7 @@ function reorderJson(v){
 }
 
 export async function prepare(phase) {
-  assert.ok(['rc1-create','rc5-create','rc1-upgrade','rc1-restart','rc5-rollback','rc1-reupgrade'].includes(phase));
+  assert.ok(['rc2-create','rc1-create','rc2-upgrade','rc2-restart','rc1-rollback','rc2-reupgrade'].includes(phase));
   const prev=phase.endsWith('-create')?null:JSON.parse(await fs.readFile('/probe/state.json','utf8'));
   return {
     prev, phase, state:reorderJson(prev?.state??{}), rev:prev?.rev??0, history:new Map(prev?.history??[]),
@@ -27,7 +27,7 @@ export async function prepare(phase) {
       const {state}=read();
       assert.equal(Object.keys(state.tables.workspaces).length,1);
       const [wid]=Object.keys(state.tables.workspaces);
-      if(phase.startsWith('rc1-')){
+      if(phase.startsWith('rc2-')){
        const envId=state.global._maimiWorkspaceV3.links[wid];
        const resources=[{kind:'dir',path:'/workspace'}];
        await assert.rejects(rpc('workspace/updateEnvironment',{request:{environmentId:envId,resources}}),/workspace\/cloud-fixed/);
@@ -63,7 +63,7 @@ export async function prepare(phase) {
       assert.ok(current.tables.workspaces[wid].sessionIds.includes(sid));
       assert.ok(!current.tables.workspaces[wid].defaultEnvironmentId);
       const eid=current.global._maimiWorkspaceV3?.links[wid];
-      if(phase.startsWith('rc1-')){
+      if(phase.startsWith('rc2-')){
        assert.ok(eid); assert.equal(current.global._maimiWorkspaceV3.environments[eid].resources[0].path,'/workspace');
        if(prev?.eid)assert.equal(eid,prev.eid);
       }

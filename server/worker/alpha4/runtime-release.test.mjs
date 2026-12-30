@@ -5,7 +5,7 @@ import {resolve} from 'node:path';
 import test from 'node:test';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 
-const release = '0.4.0-rc.1';
+const release = '0.4.0-rc.2';
 const root = process.env.MAIMI_TEST_DSH_ROOT || fileURLToPath(new URL('../dsh/', import.meta.url));
 const read = name => JSON.parse(readFileSync(resolve(root, name), 'utf8'));
 const lock = read('package-lock.json');

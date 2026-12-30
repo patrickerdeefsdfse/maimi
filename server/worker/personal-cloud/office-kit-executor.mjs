@@ -20,6 +20,33 @@ const retentionMs=3600000;
 const outputLimit=64*1024**2;
 
 function need(condition){if(!condition)throw Error('OFFICE_INPUT_INVALID');}
+function requireSource(condition){
+ if(!condition)throw Object.assign(Error('Office source changed.'),{code:'source-changed'});
+}
+export function checkOfficeSource(info,version,maxBytes=limit){
+ requireSource(info?.type==='file'&&info.version===version);
+ need(Number.isSafeInteger(info.size)&&info.size>0&&Number.isSafeInteger(maxBytes));
+ if(info.size>Math.min(limit,maxBytes))throw Object.assign(Error('Office source too large.'),{code:'input-too-large'});
+ return info;
+}
+// Read only the authorized size. A growing file must not expand a readFile buffer
+// beyond the native engine's input reservation before the final version check.
+export async function readOfficeBytes(handle,size,signal){
+ need(Number.isSafeInteger(size)&&size>0&&size<=limit);
+ signal.throwIfAborted();
+ const before=await handle.stat();
+ requireSource(before.isFile()&&before.size===size);
+ const bytes=Buffer.allocUnsafe(size);
+ for(let offset=0;offset<size;){
+  signal.throwIfAborted();
+  const {bytesRead}=await handle.read(bytes,offset,Math.min(size-offset,256*1024),offset);
+  requireSource(bytesRead>0);
+  offset+=bytesRead;
+ }
+ signal.throwIfAborted();
+ requireSource(identity(before)===identity(await handle.stat()));
+ return bytes;
+}
 export async function prune(root){
  const expiry=Date.now()-retentionMs;
  for(const dir of await readdir(root,{withFileTypes:true})){
@@ -181,28 +208,27 @@ async function run(job,signal){
   const target=inputStream?undefined:await ctx.fs.resolve(path,{cwd:workspace});
   async function check(){
    const info=await ctx.fs.stat(target,signal);
-   need(ctx.fs.processPath(target)===path&&info?.type==='file'&&info.version===version&&Number.isSafeInteger(info.size)&&info.size>0&&info.size<=limit);
-   return info;
+   need(ctx.fs.processPath(target)===path);
+   return checkOfficeSource(info,version);
   }
-  const info=inputStream?{size:job.bytes}:await check();
+  const info=inputStream?{type:'file',size:job.bytes,version}:await check();
   const source={key:JSON.stringify([session,path]),version,bytes:info.size,read:async(readSignal,maxBytes)=>{
+   checkOfficeSource(info,version,maxBytes);
    if(inputStream){
     const parts=[];let total=0;
     const cancel=()=>process.stdin.destroy();
     readSignal.throwIfAborted();
     readSignal.addEventListener('abort',cancel,{once:true});
     try{
-     for await(const chunk of process.stdin){readSignal.throwIfAborted();total+=chunk.length;need(total<=info.size&&total<=maxBytes);parts.push(chunk);}
+     for await(const chunk of process.stdin){readSignal.throwIfAborted();total+=chunk.length;requireSource(total<=info.size);parts.push(chunk);}
      readSignal.throwIfAborted();
     }finally{readSignal.removeEventListener('abort',cancel);}
-    need(total===info.size);return {bytes:Buffer.concat(parts,total),version};
+    requireSource(total===info.size);return {bytes:Buffer.concat(parts,total),version};
    }
    await check();
-   const handle=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW);
+   const handle=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
    try{
-    const before=await handle.stat();need(before.isFile()&&before.size===info.size&&before.size<=maxBytes);
-    const bytes=await handle.readFile({signal:readSignal});
-    const after=await handle.stat();need(before.size===after.size&&before.mtimeMs===after.mtimeMs&&bytes.length===before.size);
+    const bytes=await readOfficeBytes(handle,info.size,readSignal);
     await check();return {bytes,version};
    }finally{await handle.close();}
   }};

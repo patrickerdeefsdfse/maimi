@@ -9,6 +9,8 @@ UPSTREAM_SHA256 = "eef53e82b8cd584d2f0e543a4a93395f9d90df3bba1218891bd99d07d788d
 RELEASE_SHA256 = "61c1664bac123ebd3227f398e9b8d7480c3fdc062cfad7ca59039a4893eef604"
 
 RENDERERS = {
+    "d8d4e6783f61f727912cf0df6cd23642040188adce3935451853ee4c95371cd2":
+        "c07785f170c5a40f72f7a52c80a06bdf12986d87375ab0afaff146bdcfcbaea8",
     "06e144a1cec8444a52e6ecf34089c5d969e9e89e19f75074c6129c7ef31026ef":
         "7e7e3c3ed00a5a16bc11c87d0e281941633238920176213bbaa996d9d3b4b906",
     "e5d7810390247698b94119560f46708b095d2c3901925c7118b583634f322e7a":
@@ -36,6 +38,9 @@ blocks=withoutReviewMarkers;'''
 # tab, or an assistant-supplied text string.
 RC401 = "06e144a1cec8444a52e6ecf34089c5d969e9e89e19f75074c6129c7ef31026ef"
 RC401_SENT = "874c0ac8b60714e469caa5ebcc621f4eab8ff1975c31877d965059fdb2865efe"
+RC402 = "d8d4e6783f61f727912cf0df6cd23642040188adce3935451853ee4c95371cd2"
+RC402_SENT = "b90a283a68a5f1c019ae51c9e69ef3a30916822a08cec89abebcf32fa153aad5"
+SENT_RELEASES = {RENDERERS[RC401]: RC401_SENT, RENDERERS[RC402]: RC402_SENT}
 SENT_ACTIONS = r'''function maimiSentActions(ctx,sessionId,file){
  if(typeof sessionId!=="string"||!/^(?:session-)?[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(sessionId))return null;
  const hash=/^sha256:([a-f0-9]{64})$/.exec(file?.attachmentId)?.[1],name=file?.name;
@@ -73,11 +78,11 @@ def sent_cards(raw):
 
 def render(raw):
     digest = hashlib.sha256(raw).hexdigest()
-    if digest == RC401_SENT:
+    if digest in SENT_RELEASES.values():
         return raw
-    if digest == RENDERERS[RC401]:
+    if digest in SENT_RELEASES:
         result = sent_cards(raw)
-        if hashlib.sha256(result).hexdigest() != RC401_SENT:
+        if hashlib.sha256(result).hexdigest() != SENT_RELEASES[digest]:
             raise ValueError("Unexpected sent attachment controls")
         return result
     if digest in RENDERERS.values():
@@ -93,7 +98,7 @@ def render(raw):
     result = raw[:start] + region.replace(anchor, PROJECTION + anchor) + raw[end:]
     if hashlib.sha256(result).hexdigest() != RENDERERS[digest]:
         raise ValueError("Patched native chat differs from the qualified release")
-    return render(result) if digest == RC401 else result
+    return render(result) if RENDERERS[digest] in SENT_RELEASES else result
 
 
 def main():
