@@ -245,7 +245,7 @@
     node.scrollIntoView({block:'start'});
   }
   let services = [], pending = [], selected = '', client = 'dsh', ended = false;
-  let grantTimer, pendingTimer;
+  let grantTimer, pendingTimer, permanentEnabled = false;
   let token = '', eraseTimer, reviewTimer, reviewRound = 0, catalogRound = 0, busy = false;
   function clearToken() {
     token = '';
@@ -338,17 +338,18 @@
   function credentials(s, key) {
     clearTimeout(grantTimer);
     const grant = s.clients[key];
-    const isLive = () => grant.active && grant.expires > now();
+    const permanent = grant.permanent === true && grant.expires === null;
+    const isLive = () => grant.active && (permanent || grant.expires > now());
     const live = isLive();
     const area = el('div', null, 'mc-access'), status = hint();
     const create = button(live ? '重新生成令牌' : '生成个人令牌', () => change('issue'), 'mc-primary');
     const revoke = button('撤销授权', () => change('revoke'));
-    create.disabled = !s.allowed;
+    create.disabled = !s.allowed || (permanent && !permanentEnabled);
     revoke.hidden = !live;
-    const label = live ? '已授权至 ' + stamp(grant.expires) : '未授权';
+    const label = !live ? '未授权' : permanent ? '永久有效' : '临时授权至 ' + stamp(grant.expires);
     const caption = el('b', clients[key] + ' · ' + label);
     area.append(line(caption, create, revoke), status);
-    if (live) grantTimer = setTimeout(() => {
+    if (live && !permanent) grantTimer = setTimeout(() => {
       if (ended || !area.isConnected || grant !== s.clients[key]) return;
       clearToken();
       caption.textContent = clients[key] + ' · 授权已到期';
@@ -365,11 +366,17 @@
       busy = create.disabled = revoke.disabled = $('refresh').disabled = true;
       note(status, '正在更新授权…');
       try {
-        const data = await request(action, {service:s.id, client:key});
-        if (ended) return;
         const issuing = action === 'issue';
-        if (issuing ? !data.token || data.expires <= now() : !data.ok) throw Error('未确认授权结果，请刷新状态。');
-        s.clients[key] = {active:issuing, expires:data.expires || 0};
+        const body = {service:s.id, client:key};
+        if (issuing && permanentEnabled) body.permanent = true;
+        const data = await request(action, body);
+        if (ended) return;
+        const forever = data.permanent === true && data.expires === null;
+        if (issuing ? (!data.token || forever !== permanentEnabled || (!forever && !(data.expires > now()))) :
+            !data.ok) throw Error('未确认授权结果，请刷新状态。');
+        s.clients[key] = {active:issuing, permanent:forever, expires:issuing ? data.expires : 0};
+        pending = pending.filter(item => item.service !== s.id || item.client !== key);
+        listPending();
         showDetail(s);
         if (!issuing) {
           note($('grant-info'), '授权已撤销。');
@@ -382,14 +389,14 @@
         secret.append(line(el('b','令牌已生成'), copy('复制令牌', () => token, message),
           button('收起令牌', clearToken)), el('p','60 秒内复制到本人客户端。请勿发到对话或共享配置。'), message);
         $('grant-info').after(secret);
-        eraseTimer = setTimeout(clearToken, Math.min(60000, Math.max(0, (data.expires - now()) * 1000)));
+        eraseTimer = setTimeout(clearToken, forever ? 60000 : Math.min(60000, Math.max(0, (data.expires - now()) * 1000)));
         secret.querySelector('button').focus();
       } catch (err) {
         if (!ended) note(status, err.message, true);
       } finally {
         if (!ended) {
           busy = revoke.disabled = $('refresh').disabled = false;
-          create.disabled = !s.allowed;
+          create.disabled = !s.allowed || (permanent && !permanentEnabled);
         }
       }
     }
@@ -425,8 +432,18 @@
       tools.append(entry);
     }
     const setup = el('div', null, 'mc-setup');
+    const grant = s.clients[client];
     setup.append(el('h3','个人授权'), credentials(s, client),
-      el('p','令牌仅适用于当前平台和客户端，最长 8 小时。退出麦米或网页登录过期后失效。'));
+      el('p','令牌仅适用于本人在此平台和客户端的连接。每次调用均核对当前业务权限。'));
+    if (permanentEnabled || grant.permanent) {
+      setup.append(el('p','永久令牌在退出麦米后仍可使用。撤销或重新生成后，原令牌立即失效。请妥善保管。'));
+    }
+    if (!permanentEnabled && grant.permanent) {
+      setup.append(el('p','暂时无法重新生成永久令牌，当前授权仍可撤销。'));
+    } else if (!permanentEnabled || (grant.active && !grant.permanent)) {
+      setup.append(el('p','临时令牌最长有效 8 小时，退出麦米或网页登录过期后失效。' +
+        (permanentEnabled ? '请重新生成一次，并将个人凭据替换为永久令牌。' : '')));
+    }
     if (!s.allowed) setup.append(el('p', s.status === 'denied' ?
       '当前工号没有平台访问权限，暂时不能生成令牌。' : '暂时无法核对平台权限，请稍后刷新。', 'mc-error'));
     const key = 'MAIMI_' + s.id.toUpperCase();
@@ -628,6 +645,7 @@ function listPending() {
       const data = await request('catalog');
       if (ended || round !== catalogRound) return;
       services = data.services;
+      permanentEnabled = data.permanentEnabled === true;
       pending = data.pending || [];
       const first = services.find(s => s.id === selected) || services.find(s => s.allowed) || services[0];
       if (!first) throw Error('暂无可用接口。');

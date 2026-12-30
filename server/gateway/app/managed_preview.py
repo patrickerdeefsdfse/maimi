@@ -98,12 +98,14 @@ class ManagedPreview:
                 (self.actor.user_no, self.actor.account_no, self.actor.auth_session_id)):
             raise IAMFailure(401, 'personal_cloud_identity_changed')
 
-    async def chunks(self):
+    async def chunks(self, window=None):
         try:
+            wanted = self.info['bytes'] if window is None else window[1] - window[0]
             self.response = await managed_response(
-                self.owner, self.session, self.file_id, self.store, self.authorize, human=False)
+                self.owner, self.session, self.file_id, self.store, self.authorize, human=False,
+                preview_window=window)
             if (self.response.headers.get('x-maimi-sha256') != self.digest or
-                    self.response.headers.get('content-length') != str(self.info['bytes'])):
+                    self.response.headers.get('content-length') != str(wanted)):
                 raise IAMFailure(409, 'personal_cloud_file_changed')
             async for block in self.response.body_iterator:
                 yield block
@@ -118,18 +120,12 @@ class ManagedPreview:
         parts = []
         remaining = min(length, max(0, self.info['bytes'] - start))
         if remaining:
-            stream = self.chunks()
+            # Avoid re-reading all preceding blocks after the full integrity pass.
+            stream = self.chunks((start, start + remaining, self.info['bytes'], self.digest))
             try:
                 async for block in stream:
-                    if start >= len(block):
-                        start -= len(block)
-                        continue
-                    part = block[start:start + remaining]
-                    start = 0
-                    parts.append(part)
-                    remaining -= len(part)
-                    if not remaining:
-                        break
+                    parts.append(block)
+                    remaining -= len(block)
             finally:
                 await stream.aclose()
             if remaining:

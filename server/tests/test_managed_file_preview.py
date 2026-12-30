@@ -64,6 +64,46 @@ class PublishedPreviews(IsolatedAsyncioTestCase):
         method = 'workspaceFiles/' + method
         return await preview.preview_rpc(request(), ACTOR, method, envelope(method, params))
 
+    async def test_tail_read_uses_only_overlapping_blocks_after_integrity_pass(self):
+        from app import storage_api
+        size = storage_api.DOWNLOAD_BLOCK_BYTES
+        data = bytes(range(256)) * (size // 256 * 9) + b"EOF"
+        self.data(data)
+        calls = []
+        def read(owner, session, lease, *, block_hashes):
+            self.assertTrue(block_hashes)
+            self.assertEqual((owner, session), (OWNER, SID))
+            return [hashlib.sha256(data[i:i+size]).digest() for i in range(0, len(data), size)]
+        def block(owner, file_id, total, index, digest):
+            calls.append(index)
+            self.assertEqual((owner, file_id, total), (OWNER, FILE, len(data)))
+            part = data[index*size:(index+1)*size]
+            self.assertEqual(hashlib.sha256(part).digest(), digest)
+            return part
+        self.store.read_download.side_effect = read
+        self.store.blobs.download_block.side_effect = block
+        for offset, indices in ((9*size - 3, [8, 9]), (9*size, [9]), (len(data), [])):
+            calls.clear()
+            result = decode(await self.rpc("readBytes", **args(self.sent),
+                            options={"range": {"offset": offset, "length": 80}}))["value"]
+            self.assertEqual(result["data"], data[offset:])
+            self.assertTrue(result["eof"])
+            self.assertEqual(calls, indices)
+        self.assertEqual(self.store.read_download.call_count, 2)
+        self.assertEqual(self.store.abandon_download.call_count, 2)
+        self.store.finish_download.assert_not_called()
+
+    async def test_inspected_revision_must_match_at_lease_time(self):
+        for change in ({"expected_bytes": 999}, {"sha256": "0"*64}):
+            self.store.begin_download.return_value = {**self.record, **change}
+            result = decode(await self.rpc("readBytes", **args(self.sent),
+                            options={"range": {"offset": 1, "length": 4}}))
+            self.assertFalse(result["ok"])
+            self.assertEqual(result["error"]["code"], "workspace-file/unavailable")
+        self.store.read_download.assert_not_called()
+        self.assertEqual(self.store.abandon_download.call_count, 2)
+        self.store.finish_download.assert_not_called()
+
     async def test_real_browser_proxy_dispatches_without_starting_an_agent_command(self):
         async def dispatch(method, path, query, data):
             async def receive():

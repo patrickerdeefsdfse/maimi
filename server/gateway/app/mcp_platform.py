@@ -11,8 +11,8 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
-from . import iam_oauth, mcp_ce, mcp_heatsink, mcp_hr, mcp_materials, shared_redis, web_idle
-from .plugin_admin import employee_identity
+from . import iam_oauth, materials_store, mcp_ce, mcp_heatsink, mcp_hr, mcp_materials, shared_redis, web_idle
+from .plugin_admin import USER, employee_identity
 
 router = APIRouter(include_in_schema=False)
 ADMIN = '/maimi/admin/mcp'
@@ -30,15 +30,18 @@ HEADERS = {'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosn
            'Referrer-Policy': 'no-referrer', 'Vary': 'Authorization, Cookie'}
 VERSIONS = ('2025-11-25', '2025-06-18', '2025-03-26')
 PREFIX = 'megmeet:iam:mcp:'
-GRANT_TTL = 8 * 3600
+GRANTS = materials_store.ROOT.parent / '.mcp-grants-v2'
+LEGACY_LIMIT = 8 * 3600
 PREVIEW_TTL = 600
 REVIEW = dict(name='review_status', description='查询本人最近一次修改预览的确认结果。不能替用户确认。',
               inputSchema=dict(type='object', properties={'id': {'type':'string','pattern':'^[0-9a-f]{32}$'}},
                                required=['id'], additionalProperties=False),
               annotations=dict(readOnlyHint=True, destructiveHint=False, openWorldHint=False))
-# Claim the exact preview once. Check rotation and revoke in the same command.
+# New keys are rotated under the same cross-replica lock as this single-use claim.
+# For legacy keys, additionally check the grant in Redis in the same command.
 CONSUME = """
-if redis.call('GET',KEYS[1])~=ARGV[1] or redis.call('GET',KEYS[2])~=ARGV[2] then return 0 end
+if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end
+if KEYS[2] and redis.call('GET',KEYS[2])~=ARGV[2] then return 0 end
 return redis.call('DEL',KEYS[1])
 """
 
@@ -105,10 +108,8 @@ def slot(user, service, client):
     return sha(user + '/' + service + '/' + client)
 
 
-def active(cache, link):
-    if not link or link['expires'] <= time.time():
-        return False
-    session, idle = link['binding']
+def session_active(cache, binding):
+    session, idle = binding
     if not cache.exists(session):
         return False
     until = cache.get(idle)
@@ -118,6 +119,91 @@ def active(cache, link):
 def read_json(cache, key):
     data = cache.get(PREFIX + key)
     return json.loads(data) if data else None
+
+
+@contextmanager
+def grant_lock(sid):
+    from .db_pool import transaction
+    with transaction() as conn:
+        conn.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', (PREFIX + 'grant:' + sid,))
+        yield
+
+
+def grant_root():
+    try:
+        materials_store.check_file(GRANTS, 0o700)
+    except FileNotFoundError:
+        GRANTS.mkdir(mode=0o700, exist_ok=True)
+        materials_store.check_file(GRANTS, 0o700)
+    return GRANTS
+
+
+def issuance_enabled():
+    # Keep issuing session-bound keys until every replica can read mm2.
+    root = grant_root()
+    try:
+        switch = materials_store.read_doc(root / 'enabled.json', 128)
+    except FileNotFoundError:
+        return False
+    if switch.get('version') != 2 or type(switch.get('enabled')) is not bool:
+        raise ValueError('Invalid MCP issuance setting')
+    return switch['enabled']
+
+
+def grant_path(sid):
+    require(re.fullmatch('[0-9a-f]{64}', sid))
+    return grant_root() / (sid + '.json')
+
+
+def save_grant(cache, sid, link):
+    """Only store the verifier. A revocation tombstone shadows any restored legacy cache."""
+    path = grant_path(sid)
+    tmp = GRANTS / ('.pending-' + secrets.token_hex(16))
+    try:
+        with os.fdopen(os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'wb') as fp:
+            fp.write(encode(dict(version=2, slot=sid, grant=link)).encode())
+            fp.flush()
+            os.chmod(tmp, 0o400)
+            os.fsync(fp.fileno())
+        # Prior replicas and a rollback cannot use an older mm1 for this slot.
+        cache.delete(PREFIX + 'grant:' + sid)
+        cache.delete(PREFIX + 'review:' + sid)
+        if os.name == 'nt' and path.exists():
+            path.chmod(0o600)
+        os.replace(tmp, path)
+    finally:
+        if os.name == 'nt' and tmp.exists():
+            tmp.chmod(0o600)
+        tmp.unlink(missing_ok=True)
+
+
+def grant(cache, sid):
+    """Never promote Redis data. mm1 keeps both its original deadline and browser binding."""
+    path = grant_path(sid)
+    try:
+        record = materials_store.read_doc(path, 2048)
+    except FileNotFoundError:
+        raw = cache.get(PREFIX + 'grant:' + sid)
+        if not raw:
+            return None
+        link = json.loads(raw)
+        now = time.time()
+        if (type(link.get('expires')) is not int or not now < link['expires'] <= now + LEGACY_LIMIT
+                or not session_active(cache, link['binding'])):
+            return None
+    else:
+        if record.get('version') != 2 or record.get('slot') != sid:
+            raise ValueError('Invalid MCP grant record')
+        link = record['grant']
+        if link is None:
+            return None
+        if set(link) != {'user', 'service', 'client', 'digest', 'expires'} or link['expires'] is not None:
+            raise ValueError('Invalid MCP grant data')
+    if (not USER.fullmatch(link['user']) or link['service'] not in PLATFORMS or link['client'] not in CLIENTS
+            or not re.fullmatch('[0-9a-f]{64}', link['digest'])
+            or slot(link['user'], link['service'], link['client']) != sid):
+        raise ValueError('Invalid MCP grant scope')
+    return link
 
 
 def valid_ticket(ticket, link):
@@ -138,47 +224,60 @@ def catalog(user, cache):
         clients = {}
         for client in CLIENTS:
             sid = slot(user, service, client)
-            link = read_json(cache, 'grant:' + sid)
-            live = active(cache, link)
-            clients[client] = dict(active=live, expires=link['expires'] if live else 0)
-            if live and status == 'ready' and service not in ('hr', 'heatsink'):
+            link = grant(cache, sid)
+            clients[client] = dict(active=bool(link), expires=link['expires'] if link else 0,
+                                   permanent=bool(link and link['expires'] is None))
+            if link and status == 'ready' and service not in ('hr', 'heatsink'):
                 ticket = read_json(cache, 'review:' + sid)
                 if valid_ticket(ticket, link):
-                    pending.append(dict(id=ticket['id'], service=service, expires=ticket['expires']))
+                    pending.append(dict(id=ticket['id'], service=service, client=client, expires=ticket['expires']))
         services.append(dict(id=service, title=title, description=description, url=origin()+BASE+service,
                              tools=tools(service), allowed=status=='ready', status=status, clients=clients, configs=templates(service)))
-    return dict(services=services, pending=pending)
+    return dict(services=services, pending=pending, permanentEnabled=issuance_enabled())
 
 
 def manage(user, cache, action, data, session):
-    require(set(data) == {'service','client'})
+    require(set(data) == {'service','client'} or
+            (action == 'issue' and set(data) == {'service','client','permanent'} and data['permanent'] is True))
     service, client = data['service'], data['client']
     require(isinstance(service,str) and service in PLATFORMS and client in CLIENTS)
     sid = slot(user, service, client)
-    key = PREFIX + 'grant:' + sid
     if action == 'revoke':
-        cache.delete(key)
+        with grant_lock(sid):
+            if grant_path(sid).exists() or issuance_enabled():
+                save_grant(cache, sid, None)
+            else:
+                cache.delete(PREFIX + 'grant:' + sid)
+                cache.delete(PREFIX + 'review:' + sid)
         return dict(ok=True)
     require(action == 'issue')
     PLATFORMS[service][2].check_access(user)
-    token = 'mm1.' + sid + '.' + secrets.token_urlsafe(32)
-    expires = int(time.time()) + GRANT_TTL
-    link = dict(user=user, service=service, client=client, digest=sha(token),
-                expires=expires, binding=list(web_idle.keys(session)))
-    require(active(cache, link), 401, '请重新登录。')
-    require(cache.set(key, encode(link), ex=GRANT_TTL), 503, '连接服务暂不可用。')
-    return dict(token=token, expires=expires)
+    with grant_lock(sid):
+        binding = list(web_idle.keys(session))
+        require(session_active(cache, binding), 401, '请重新登录。')
+        permanent = issuance_enabled()
+        require(permanent == data.get('permanent', False), 409, '授权方式已更新，请刷新页面后重新生成。')
+        if not permanent:
+            require(not grant_path(sid).exists(), 409, '永久令牌签发暂停，请稍后刷新。')
+            token = 'mm1.' + sid + '.' + secrets.token_urlsafe(32)
+            expires = int(time.time()) + LEGACY_LIMIT
+            link = dict(user=user, service=service, client=client, digest=sha(token), expires=expires, binding=binding)
+            require(cache.set(PREFIX+'grant:'+sid, encode(link), ex=LEGACY_LIMIT), 503, '连接服务暂不可用。')
+            return dict(token=token, expires=expires, permanent=False)
+        token = 'mm2.' + sid + '.' + secrets.token_urlsafe(32)
+        save_grant(cache, sid, dict(user=user, service=service, client=client, digest=sha(token), expires=None))
+    return dict(token=token, expires=None, permanent=True)
 
 
 def authenticate(request, service, cache):
     headers = request.headers.getlist('authorization')
-    match = re.fullmatch(r'(?i:Bearer) (mm1\.([0-9a-f]{64})\.[a-zA-Z0-9_-]{43})', headers[0]) if len(headers)==1 else None
+    match = re.fullmatch(r'(?i:Bearer) (mm[12]\.([0-9a-f]{64})\.[a-zA-Z0-9_-]{43})', headers[0]) if len(headers)==1 else None
     msg = '请在麦米 MCP 接入页重新生成个人令牌。'
     require(match, 401, msg)
     token, sid = match.groups()
-    link = read_json(cache, 'grant:' + sid)
-    require(link and link['service']==service and secrets.compare_digest(link['digest'], sha(token))
-            and slot(link['user'],service,link['client'])==sid and active(cache, link), 401, msg)
+    link = grant(cache, sid)
+    require(link and link['service']==service and token.startswith('mm2.') == (link['expires'] is None)
+            and secrets.compare_digest(link['digest'], sha(token)), 401, msg)
     PLATFORMS[service][2].check_access(link['user'])
     return sid, link
 
@@ -187,13 +286,16 @@ def prepare(cache, sid, link, args, preview):
     if not preview.get('canApply', True):
         return dict(status='unchanged', preview=preview)
     identifier = secrets.token_hex(16)
-    ttl = min(PREVIEW_TTL, link['expires'] - int(time.time()))
+    now = int(time.time())
+    ttl = PREVIEW_TTL if link['expires'] is None else min(PREVIEW_TTL, link['expires'] - now)
     require(ttl>0, 401, '请重新连接。')
-    expires = int(time.time()) + ttl
+    expires = now + ttl
     ticket = dict(id=identifier, args=args, preview=preview, digest=link['digest'], expires=expires)
     raw = encode(ticket)
     require(len(raw.encode()) <= 384 * 1024, 413, '修改内容过多，请分批预览。')
-    require(cache.set(PREFIX+'review:'+sid, raw, ex=ttl), 503, '暂时无法建立预览。')
+    with grant_lock(sid):
+        require(grant(cache, sid) == link, 401, '授权已变化，请重新连接。')
+        require(cache.set(PREFIX+'review:'+sid, raw, ex=ttl), 503, '暂时无法建立预览。')
     return dict(id=identifier, status='pending', expires=expires, preview=preview,
                 review_url=origin()+PAGE+'#review-'+identifier,
                 message='尚未写入。请向用户展示确认链接，由本人在麦米核对并确认。再次预览将替换此链接。')
@@ -211,10 +313,8 @@ def review(cache, user, identifier, decision=None):
             ticket = json.loads(raw)
             if ticket['id'] != identifier:
                 continue
-            grant = PREFIX+'grant:'+sid
-            current = cache.get(grant)
-            link = json.loads(current) if current else None
-            if not valid_ticket(ticket, link) or not active(cache, link):
+            link = grant(cache, sid)
+            if not valid_ticket(ticket, link):
                 break
             api = PLATFORMS[service][2]
             api.check_access(user)
@@ -223,7 +323,13 @@ def review(cache, user, identifier, decision=None):
                 require(fresh==ticket['preview'], 409, '内容已变化，请重新生成预览。')
                 return dict(id=identifier, service=service, expires=ticket['expires'], preview=fresh)
             require(decision in ('approve','reject'))
-            require(cache.eval(CONSUME,2,key,grant,raw,current)==1, 409, '该预览已处理或更新。')
+            with grant_lock(sid):
+                require(valid_ticket(ticket, grant(cache,sid)), 409, '授权或预览已失效。')
+                if link['expires'] is None:
+                    claimed = cache.eval(CONSUME,1,key,raw)
+                else:
+                    claimed = cache.eval(CONSUME,2,key,PREFIX+'grant:'+sid,raw,encode(link))
+                require(claimed==1, 409, '该预览已处理或更新。')
             result = {}
             if decision=='approve':
                 result = api.apply_confirmed(user, ticket['args'], ticket['preview'])

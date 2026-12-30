@@ -1,8 +1,10 @@
 """Synthetic Streamable HTTP requests. No real credentials, storage or network."""
 import os
+import tempfile
 import time
 import unittest
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from fastapi import FastAPI, HTTPException
@@ -11,16 +13,18 @@ from httpx import ASGITransport, AsyncClient
 from app import admin_console, auth_middleware, mcp_platform as mcp
 
 ORIGIN = 'https://test.invalid'
-USER = 'M90000001'
+USER = ('M' + str(90_000_001))
 WRITE = {'origin':ORIGIN, 'X-Maimi-MCP':'1'}
 
 
 class Memory:
     def __init__(self):
         self.records = {}
+        self.ttls = {}
 
     def set(self,key,val,ex=None):
         self.records[key] = val
+        self.ttls[key] = ex
         return True
 
     def get(self,key):
@@ -32,9 +36,15 @@ class Memory:
     def delete(self,key):
         return self.records.pop(key,None) is not None
 
-    def eval(self,script,n,key,grant,raw,link):
-        assert script==mcp.CONSUME and n==2
-        return int(self.get(grant)==link and self.get(key)==raw and self.delete(key))
+    def eval(self,script,n,key,*args):
+        assert script==mcp.CONSUME and n in (1,2)
+        if n == 2:
+            grant,raw,link=args
+            if self.get(grant)!=link:
+                return 0
+        else:
+            raw,=args
+        return int(self.get(key)==raw and self.delete(key))
 
     @contextmanager
     def context(self):
@@ -46,6 +56,10 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.dict(os.environ,AUTH_MODE='iam_direct',IAM_IDENTITY_MODE='sso_tokenkey',
                                      MAIMI_DEPLOYMENT_MODE='production-ha', IAM_PUBLIC_ORIGIN=ORIGIN))
         self.cache = Memory()
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / 'grants'
+        self.enterContext(patch.object(mcp,'GRANTS',self.root))
+        self.enterContext(patch.object(mcp,'grant_lock',lambda sid: nullcontext()))
+        self.enable(True)
         self.session, self.idle = mcp.web_idle.keys('synthetic')
         self.cache.set(self.session,'active')
         self.enterContext(patch.object(mcp,'store',self.cache.context))
@@ -66,10 +80,24 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
                            cookies={mcp.iam_oauth.SESSION_COOKIE:'synthetic'}))
         self.host = await self.enterAsyncContext(AsyncClient(transport=ASGITransport(app=app),base_url=ORIGIN))
 
-    async def issue(self,service='ce',client='dsh'):
-        r = await self.browser.post(mcp.ADMIN+'/issue',json=dict(service=service,client=client),headers=WRITE)
+    def enable(self, value):
+        flag = mcp.grant_root() / 'enabled.json'
+        if flag.exists():
+            flag.chmod(0o600)
+            flag.unlink()
+        if value is not None:
+            flag.write_text(mcp.encode(dict(version=2, enabled=value)))
+            flag.chmod(0o400)
+
+    async def issue(self,service='ce',client='dsh',permanent=True):
+        body = dict(service=service,client=client)
+        if permanent:
+            body['permanent']=True
+        r = await self.browser.post(mcp.ADMIN+'/issue',json=body,headers=WRITE)
         self.assertEqual(r.status_code,200)
         self.assertIn('no-store',r.headers['cache-control'])
+        self.assertEqual(r.json()['permanent'],permanent)
+        self.assertEqual(r.json()['expires'] is None,permanent)
         return {'Authorization':'Bearer '+r.json()['token']}
 
     async def call(self,h,method='ping',params=None,service='ce'):
@@ -137,23 +165,122 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rpc.json()['result']['structuredContent'],{'months':[]})
         self.assertNotIn('review_status',str(mcp.tools('hr')))
 
-    async def test_permissions_and_browser_deadline_rechecked(self):
+    async def test_permanent_grant_survives_logout_and_cache_loss_but_not_lost_access(self):
         h=await self.issue()
         self.checks['ce'].side_effect=HTTPException(403,'denied')
         self.assertEqual((await self.call(h)).status_code,403)
         self.checks['ce'].side_effect=None
+        self.cache.set(self.idle,str(int(time.time())-1))
+        self.assertEqual((await self.call(h)).status_code,200)
+        r=await self.browser.post(mcp.ADMIN+'/issue',json=dict(service='ce',client='dsh',permanent=True),headers=WRITE)
+        self.assertEqual(r.status_code,401)
+        self.cache.records.clear()
+        with patch.object(mcp.time,'time',return_value=time.time()+5*365*86400):
+            self.assertEqual((await self.call(h)).status_code,200)
+        self.checks['ce'].side_effect=HTTPException(403,'denied')
+        self.assertEqual((await self.call(h)).status_code,403)
+
+    async def test_legacy_never_migrates_on_use_and_obeys_deadlines(self):
+        self.enable(None)
+        h=await self.issue(permanent=False)
+        self.enable(True)
+        self.assertEqual((await self.call(h)).status_code,200)
+        r=await self.browser.get(mcp.ADMIN+'/catalog')
+        self.assertTrue(r.json()['permanentEnabled'])
+        self.assertFalse(r.json()['services'][0]['clients']['dsh']['permanent'])
+        self.assertEqual((await self.browser.post(mcp.ADMIN+'/issue',headers=WRITE,
+                         json=dict(service='ce',client='dsh'))).status_code,409)
+        path=await self.preview(h)
+        self.assertEqual((await self.browser.post(path,headers=WRITE,json=dict(decision='reject'))).status_code,200)
+        with patch.object(mcp.time,'time',return_value=time.time()+mcp.LEGACY_LIMIT+1):
+            self.assertEqual((await self.call(h)).status_code,401)
         self.cache.set(self.idle,str(int(time.time())-1))
         self.assertEqual((await self.call(h)).status_code,401)
         self.cache.delete(self.idle)
         self.cache.delete(self.session)
         self.assertEqual((await self.call(h)).status_code,401)
 
+    async def test_rotation_revoke_and_redis_restore_never_revive_legacy(self):
+        self.enable(False)
+        old=await self.issue(permanent=False)
+        restored=dict(self.cache.records)
+        self.enable(True)
+        h=await self.issue()
+        self.assertEqual((await self.call(old)).status_code,401)
+        self.assertEqual(set(self.cache.records),{self.session})
+        self.cache.records.update(restored)
+        self.assertEqual((await self.call(old)).status_code,401)
+        self.enable(False)
+        self.assertEqual((await self.call(h)).status_code,200)
+        body=dict(service='ce',client='dsh')
+        self.assertEqual((await self.browser.post(mcp.ADMIN+'/issue',json=body,headers=WRITE)).status_code,409)
+        self.checks['ce'].side_effect=HTTPException(403,'denied')
+        self.assertEqual((await self.browser.post(mcp.ADMIN+'/revoke',json=body,headers=WRITE)).status_code,200)
+        self.checks['ce'].side_effect=None
+        self.cache.records.update(restored)
+        self.enable(True)
+        for key in (h,old):
+            self.assertEqual((await self.call(key)).status_code,401)
+
+    async def test_all_platforms_store_verifier_only_and_recheck_permissions(self):
+        handles=[]
+        for service in mcp.PLATFORMS:
+            for client in mcp.CLIENTS:
+                h=await self.issue(service,client)
+                token=h['Authorization'][7:]
+                path=mcp.grant_path(mcp.slot(USER,service,client))
+                saved=path.read_text()
+                self.assertIn(mcp.sha(token),saved)
+                for item in (token,token.split('.')[-1],self.session,'synthetic','binding'):
+                    self.assertNotIn(item,saved)
+                if os.name=='posix':
+                    self.assertEqual(path.stat().st_mode & 0o777,0o400)
+                handles.append((service,h))
+        self.cache.records.clear()
+        for service,h in handles:
+            self.assertEqual((await self.call(h,service=service)).status_code,200)
+            self.checks[service].side_effect=HTTPException(403,'denied')
+            self.assertEqual((await self.call(h,service=service)).status_code,403)
+            self.checks[service].side_effect=None
+
+    async def test_corruption_and_failed_writes_fail_closed(self):
+        h=await self.issue()
+        with patch.object(mcp.os,'replace',side_effect=OSError('temporary')):
+            r=await self.browser.post(mcp.ADMIN+'/issue',headers=WRITE,
+                 json=dict(service='ce',client='dsh',permanent=True))
+        self.assertEqual(r.status_code,503)
+        self.assertNotIn('token',r.text)
+        self.assertEqual(list(self.root.glob('.pending-*')),[])
+        self.assertEqual((await self.call(h)).status_code,200)
+        path=mcp.grant_path(mcp.slot(USER,'ce','dsh'))
+        path.chmod(0o600)
+        path.write_text('{}')
+        path.chmod(0o400)
+        self.assertEqual((await self.call(h)).status_code,503)
+
+    async def test_review_deadline_and_stale_in_flight_preview(self):
+        h=await self.issue()
+        path=await self.preview(h)
+        sid=mcp.slot(USER,'ce','dsh')
+        self.assertEqual(self.cache.ttls[mcp.PREFIX+'review:'+sid],600)
+        with patch.object(mcp.time,'time',return_value=time.time()+601):
+            self.assertEqual((await self.call(h)).status_code,200)
+            r=await self.browser.post(path,headers=WRITE,json=dict(decision='approve'))
+            self.assertEqual(r.status_code,404)
+        self.write.assert_not_called()
+        stale=mcp.grant(self.cache,sid)
+        new=await self.issue()
+        latest=await self.preview(new)
+        with self.assertRaises(HTTPException):
+            mcp.prepare(self.cache,sid,stale,{},self.ce.return_value)
+        self.assertEqual((await self.browser.get(latest)).status_code,200)
+
     async def test_review_bound_to_browser_and_exact_preview(self):
         h=await self.issue()
         path=await self.preview(h)
         self.write.assert_not_called()
         self.assertIn(path.split('/')[-1],(await self.browser.get(mcp.ADMIN+'/catalog')).text)
-        self.actor.return_value['user_no']='M90000002'
+        self.actor.return_value['user_no']=('M' + str(90_000_002))
         self.assertEqual((await self.browser.get(path)).status_code,404)
         self.actor.return_value['user_no']=USER
         self.assertEqual((await self.browser.get(path)).status_code,200)

@@ -17,6 +17,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from . import personal_cloud as cloud
 from .cloud_retention import _finish_thread
 from .file_spool import spool_status
+from .iam_oauth import IAMFailure
 from .storage_lifecycle import DOWNLOAD_BLOCK_BYTES, StorageError, default_store, identity, require,managed_output_path,workspace_request_id
 
 router = APIRouter()
@@ -286,7 +287,7 @@ def _download_range(headers, size, etag):
     return start, min(size, int(last) + 1) if last else size
 
 
-async def managed_response(owner, session, file_id, store, authorize, *, human, request_headers=None):
+async def managed_response(owner, session, file_id, store, authorize, *, human, request_headers=None, preview_window=None):
     lease = None
     settled = False
 
@@ -327,6 +328,15 @@ async def managed_response(owner, session, file_id, store, authorize, *, human, 
                 return Response(status_code=416, headers={**HEADERS, 'ETag': etag,
                     'Accept-Ranges': 'bytes', 'Content-Range': f'bytes */{size}'})
         first, stop = span or (0, size)
+        if preview_window is not None:
+            # This is an internal DSH read window, never a browser Range header.
+            # It is bound to an inspected file and cannot complete a human download.
+            first, stop, expected_size, expected_digest = preview_window
+            require(not human and request_headers is None, 'storage_query_invalid', 400)
+            if size != expected_size or lease['sha256'] != expected_digest:
+                raise IAMFailure(409, 'personal_cloud_file_changed')
+            require(type(first) is int and type(stop) is int and 0 <= first < stop <= size,
+                    'storage_query_invalid', 400)
         if size > DOWNLOAD_BLOCK_BYTES:
             # Verify the entire object before sending its first byte. Recheck each
             # block before delivery so even an out-of-band edit cannot reach a client.

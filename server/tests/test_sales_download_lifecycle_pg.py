@@ -51,8 +51,10 @@ class SalesDownloadTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         with connect() as db:
-            for file in sorted((ROOT / 'server/gateway/migrations').glob('*.sql')):
-                db.execute(file.read_text('utf8'))
+            # ManagedStreamTests may have initialized this same disposable database.
+            if db.execute("SELECT to_regclass('platform.storage_files') AS t").fetchone()['t'] is None:
+                for file in sorted((ROOT / 'server/gateway/migrations').glob('*.sql')):
+                    db.execute(file.read_text('utf8'))
 
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory(prefix='sales-review-blobs-')
@@ -179,7 +181,17 @@ class SalesDownloadTests(unittest.TestCase):
             self.assertIsNotNone(after['first_transfer_at']); self.assertEqual(after['content_expires_at'], before['content_expires_at'])
             self.assertEqual(self.store.inspect(self.owner, self.sid, original['file_id'])['expires_at'], source_expiry)
             self.assertEqual((await self.files.read(self.ctx, attachment['attachment_id'], 100))['data'], b'synthetic source')
-            history = await project.ProjectRuntime.history(self.runtime, self.access, {'history_job_ids': [recognize_job]})
+            # Sales history is opt-in. Completing the job or downloading its workbook
+            # must not make the row visible without the synthetic employee's grant.
+            from app.plugin_admin import VERSION
+            request = {'history_job_ids': [recognize_job]}
+            history = await project.ProjectRuntime.history(self.runtime, self.access, request)
+            self.assertEqual(history['history'], [])
+            self.sql('''INSERT INTO platform.enterprise_plugin_catalog(plugin_key,version,name,runner)
+                        VALUES('sales-orders',%s,'synthetic','synthetic') ON CONFLICT DO NOTHING''', (VERSION,))
+            self.sql('''INSERT INTO platform.enterprise_plugin_grants(plugin_key,version,user_no,enabled,decision_at)
+                        VALUES('sales-orders',%s,%s,true,clock_timestamp())''', (VERSION, self.user))
+            history = await project.ProjectRuntime.history(self.runtime, self.access, request)
             self.assertEqual(len(history['history']), 1); self.assertEqual(history['history'][0]['result']['project_result']['id'], recognized['project_result']['id'])
             self.assertTrue(await self.state.get(self.ctx, 'results'))
             # Continue through actual gateway review and version-bound preview.
@@ -212,6 +224,10 @@ class SalesDownloadTests(unittest.TestCase):
             xml_before = self.snapshot(xml_record['storage_id'], prepare_job); xml, _ = self.download(xml_record['storage_id'], desktop=True)
             self.assertIn(b'QA-DOWNLOAD', xml); self.assertEqual(self.snapshot(xml_record['storage_id'], prepare_job)['encrypted_result'], xml_before['encrypted_result'])
             self.assertEqual(orders.review(view['id'])['status'], 'prepared')
+            self.sql('''UPDATE platform.enterprise_plugin_grants SET enabled=false
+                        WHERE plugin_key='sales-orders' AND user_no=%s AND version=%s''', (self.user, VERSION))
+            hidden = await project.ProjectRuntime.history(self.runtime, self.access, {'history_job_ids': [recognize_job]})
+            self.assertEqual(hidden['history'], [])
             self.revoked = True
             with self.assertRaises(PermissionError): await self.files.read(self.ctx, attachment['attachment_id'], 100)
             with self.assertRaises(PermissionError): await self.state.get(self.ctx, 'results')

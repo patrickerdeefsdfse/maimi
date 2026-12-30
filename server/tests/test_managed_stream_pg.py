@@ -63,6 +63,33 @@ class ManagedStreamTests(unittest.IsolatedAsyncioTestCase):
                              media_type='application/octet-stream', data=b'A'*(storage.DOWNLOAD_BLOCK_BYTES+1))
         return row['file_id']
 
+    async def test_preview_window_and_resumed_download_preserve_retention(self):
+        boundary = storage.DOWNLOAD_BLOCK_BYTES
+        for prefix in (7, boundary * 2 - 2):
+            data = bytes(prefix) + b'ROW-11'
+            row = self.store.put(self.owner, self.sid, request_id=str(uuid4()), kind='ordinary',
+                                 name='two parts.bin', media_type='application/octet-stream', data=data)
+            fid = row['file_id']
+            digest = hashlib.sha256(data).hexdigest()
+            args = (self.owner, self.sid, fid, self.store, AsyncMock())
+            preview = await api.managed_response(*args, human=False,
+                preview_window=(prefix, len(data), len(data), digest))
+            self.assertEqual(b''.join([s async for s in preview.body_iterator]), b'ROW-11')
+            self.assertEqual(preview.headers['content-length'], '6')
+            self.assertNotIn('content-disposition', preview.headers)
+            parts = []
+            for span in (f'bytes=0-{prefix - 1}', f'bytes={prefix}-'):
+                response = await api.managed_response(*args, human=True, request_headers={'range':span})
+                self.assertEqual(response.status_code, 206)
+                parts.extend([s async for s in response.body_iterator])
+            self.assertEqual(hashlib.sha256(b''.join(parts)).hexdigest(), digest)
+            with connect() as db:
+                rows = db.execute("""SELECT d.completed_at, f.first_transfer_at
+                    FROM platform.storage_downloads d JOIN platform.storage_files f USING(file_id)
+                    WHERE d.file_id=%s""", (fid,)).fetchall()
+            self.assertEqual(len(rows), 3)
+            self.assertTrue(all(r['completed_at'] and not r['first_transfer_at'] for r in rows))
+
     async def test_cancelled_download_start_releases_committed_lease_before_stream(self):
         for mode in ('task', 'scope'):
             with self.subTest(mode=mode):
