@@ -309,3 +309,54 @@ class HeatsinkBoardTests(IsolatedAsyncioTestCase):
         self.assertEqual(result.status_code, 507)
         self.assertEqual(set((self.root / "objects").iterdir()), before)
         self.assertEqual(store._read_doc("assets")["revision"], 1)
+
+    async def test_merge_patch_retains_fields_and_zero_or_false(self):
+        headers = {"test-user": EDITOR, "X-Maimi-Heatsink": "1"}
+        data = store._read_doc("library")
+        row = data["profiles"][0]
+        row.update(cell=[0, 1, 2, 3], ref_codes=["R-1"], area_conf="high", vendor_seq=9,
+                   flags=["deprecated"], vendor_finish="anodized", meter_kg_m=1.5)
+        write_ro(self.root / "library.json", data)
+        result = await self.client.post("import", headers=headers, json={
+            "revision": 1, "profiles": [{"code": "A97001", "flags": [], "cell": None, "vendor_finish": "  ",
+                                          "wave_fin": "no", "has_fins": False, "vendor_seq": 0}]})
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(store.snapshot().by_id[row["id"]], dict(row, wave_fin="no", has_fins=False, vendor_seq=0))
+
+    async def test_merge_by_id_updates_derived_values_and_implicit_asset(self):
+        data = store._read_doc("library")
+        data["profiles"][0]["meter_kg_m"] = 0.351  # 130 mm2 at 2.7 g/cm3
+        write_ro(self.root / "library.json", data)
+        headers = {"test-user": EDITOR, "X-Maimi-Heatsink": "1"}
+        result = await self.client.post("import", headers=headers, json={
+            "revision": 1, "profiles": [{"id": "MXC-A97001", "w": "40", "area_mm2": 150}],
+            "svg_map": {"MXC-A97001.svg": "<svg/>"}})
+        self.assertEqual(result.status_code, 200)
+        row = store.snapshot().by_id["MXC-A97001"]
+        self.assertEqual((row["spec_w"], row["spec_h"], row["fill_ratio"]), (40, 30, 0.125))
+        self.assertEqual(row["meter_kg_m"], 0.405)
+        self.assertTrue(row["svg"].startswith("by-content/"))
+
+    async def test_merge_invalid_number_and_replace_do_not_conflate_modes(self):
+        headers = {"test-user": ADMIN1, "X-Maimi-Heatsink": "1"}
+        bad = await self.client.post("import", headers=headers, json={
+            "revision": 1, "profiles": [{"code": "A97001", "w": "bad"}]})
+        self.assertEqual(bad.status_code, 400)
+        result = await self.client.post("import", headers=headers, json={
+            "revision": 1, "mode": "replace", "profiles": [{"code": "A97001", "w": 4}]})
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(store.snapshot().profiles, [store.normalize_profile({"code": "A97001", "w": 4})])
+
+    async def test_space_guard_includes_index_objects_and_metadata_before_writing(self):
+        from types import SimpleNamespace
+        headers = {"test-user": EDITOR, "X-Maimi-Heatsink": "1"}
+        paths = [self.root / name for name in ("library.json", "assets.json")]
+        before = [f.read_bytes() for f in paths]
+        originals = set((self.root / "objects").iterdir())
+        with patch("shutil.disk_usage", return_value=SimpleNamespace(free=10 * 1024**3 + 10)):
+            for route, body in (("profile", {"profile": {"code": "B97011"}}),
+                                ("import", {"svg_map": {"MXC-A97001.svg": "<svg/>"}})):
+                result = await self.client.post(route, headers=headers, json={"revision": 1, **body})
+                self.assertEqual(result.status_code, 507)
+        self.assertEqual([f.read_bytes() for f in paths], before)
+        self.assertEqual(set((self.root / "objects").iterdir()), originals)

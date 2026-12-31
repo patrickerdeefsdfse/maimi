@@ -1328,6 +1328,7 @@
         row = [];
       } else cell += c;
     }
+    if (quoted) throw new Error('CSV 引号未闭合，请检查文件。');
     row.push(cell);
     if (row.some(v => v !== '')) rows.push(row);
     return rows;
@@ -1337,18 +1338,22 @@
     const rows = parseCsvText(text.replace(/^\uFEFF/, ''));
     if (rows.length < 2) return [];
     const heads = rows[0].map(x => x.trim());
+    const named = heads.filter(Boolean);
+    if (new Set(named).size !== named.length) throw new Error('CSV 包含重复列名，请检查文件。');
     return rows.slice(1).map(cols => {
-      const r = {};
+      if (cols.length > heads.length) throw new Error('CSV 数据列超出表头，请检查文件。');
+      const r = Object.create(null);
       heads.forEach((h, i) => { r[h] = cols[i] || ''; });
       const get = (...ns) => { for (const n of ns) if (r[n] != null && String(r[n]).trim() !== '') return r[n]; return ''; };
       const waveText = get('波浪齿');
       const wave = /^有/.test(waveText) ? 'yes' : /^无/.test(waveText) ? 'no' : 'unknown';
       const srcText = get('波浪齿判定来源');
       const blk = srcText.match(/标记块[（(]([^）)]+)[）)]/);
-      const src = blk ? 'vendor_block:' + blk[1] : srcText.includes('无标记') ? 'vendor_no_mark' :
-        srcText.includes('部分') ? 'note_partial' : srcText.includes('存疑') ? 'note_question' :
+      const src = blk ? 'vendor_block:' + blk[1] : /无(?:明确)?标记/.test(srcText) ? 'vendor_no_mark' :
+        /部分|局部/.test(srcText) ? 'note_partial' : /存疑|问号/.test(srcText) ? 'note_question' :
         srcText.includes('备注') ? 'note' : srcText.includes('几何') ? 'geometry' :
-        srcText.includes('无齿片') ? 'no_fins' : srcText.includes('人工') ? 'manual' : 'insufficient';
+        srcText.includes('无齿片') ? 'no_fins' : srcText.includes('人工') ? 'manual' :
+        srcText.includes('未分析') ? 'not_analyzed' : srcText.includes('数据不足') ? 'insufficient' : '';
       const thickText = get('厚度置信度');
       const thick = thickText.includes('实心') ? 'solid_overall' : thickText === '高' ? 'high' :
         thickText === '中' ? 'medium' : thickText === '低' ? 'low' : thickText === '无' ? 'none' :
@@ -1367,28 +1372,30 @@
       if (/尺寸待核/.test(risk)) flags.push('dim_uncertain');
       if (/面积\/米重不可靠/.test(risk)) flags.push('area_unreliable');
       if (/C类尽量不用/.test(risk)) flags.push('class_c_caution');
-      const mfr = get('厂家') || '麦格米特';
-      if (mfr !== '麦格米特') flags.push('vendor_profile');
-      const cx = parseFloat(get('原图CAD中心坐标X')), cy = parseFloat(get('原图CAD中心坐标Y'));
+      const mfr = get('厂家');
+      if (risk && mfr && mfr !== '麦格米特') flags.push('vendor_profile');
+      const cx = Number(get('原图CAD中心坐标X') || NaN), cy = Number(get('原图CAD中心坐标Y') || NaN);
       const asset = get('预览文件') || get('SVG文件名') || '';
       const isSvg = /\.svg$/i.test(asset);
-      return {
+      const patch = {
         code: get('型材编码'), id: get('记录ID') || undefined,
-        manufacturer: mfr, source_type: mfr === '麦格米特' ? 'internal' : 'vendor',
+        manufacturer: mfr,
         vendor_series: get('厂家系列') || '', source_file: get('来源图面') || '',
         vendor_material: get('材质') || null, vendor_finish: get('表面处理') || null,
         class_label: get('优选分类') || undefined, form_group: get('截面形态分组') || get('形态分组'),
         w: get('截面宽W(mm)'), h: get('截面高H(mm)'), spec_raw: get('原图规格标注') || get('原规格标注'),
-        dim_source: get('尺寸来源') || 'manual', area_mm2: get('截面积(mm²)'),
+        dim_source: get('尺寸来源'), area_mm2: get('截面积(mm²)'), area_conf: get('面积来源'),
         meter_kg_m: get('理论米重(kg/m)'), fin_thickness_mm: get('齿片厚度(mm)'),
-        base_thickness_mm: get('基板厚度(mm)'), thickness_conf: thick,
-        wave_fin: wave, wave_fin_source: src,
+        base_thickness_mm: get('基板厚度(mm)'), thickness_conf: thickText && thick,
+        wave_fin: waveText && wave, wave_fin_source: srcText && src,
         models: get('适用机种/关联物料编码') || get('适用机种'),
         suppliers: get('供应商编号'), recommend_codes: get('推荐/替代编码') || get('推荐/关联编码'),
-        notes: get('图纸备注') || get('备注'), flags,
+        notes: get('图纸备注') || get('备注'), flags: flags.length ? flags : undefined,
         cad_xy: (Number.isFinite(cx) && Number.isFinite(cy)) ? [cx, cy] : null,
         svg: isSvg ? asset : undefined, preview: (!isSvg && asset) ? asset : undefined,
       };
+      // Keep a sparse patch. The server applies defaults only to new records.
+      return Object.fromEntries(Object.entries(patch).filter(([, v]) => v != null && v !== ''));
     });
   }
 

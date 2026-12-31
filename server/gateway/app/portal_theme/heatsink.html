@@ -346,7 +346,7 @@
     <!-- 5. 更新型材（管理员/维护人员） -->
     <section id="tab-update" class="tab-pane" role="tabpanel">
       <div class="info-callout">
-        <strong>服务端共享维护：</strong>在此提交的批量导入或单条修改会直接写入公司共享型材库，并自动同步给所有授权成员。SVG 文件会在服务端执行安全清理后持久化。
+        <strong>服务端共享维护：</strong>在此提交的批量导入或单条修改会直接写入公司共享型材库，并自动同步给所有授权成员。合并更新时，未填列、空白、JSON 的 null 和空数组均保留原值，0 和 false 会写入。可在单条编辑中清空备注。
       </div>
       <div class="update-grid">
         <div class="panel">
@@ -357,9 +357,9 @@
             <div class="hint">支持平台导出的更新包 JSON、library.json、31 列或模板 CSV 与同名 SVG。CSV 始终按记录 ID 合并并保留厂家信息。</div>
           </div>
           <div class="mt-10">
-            <label for="u-mode">JSON 导入方式</label>
+            <label for="u-mode">导入方式（整库替换需 JSON）</label>
             <select id="u-mode">
-              <option value="merge">合并更新（同记录 ID 覆盖，其余保留）</option>
+              <option value="merge">合并更新（只更新填写的字段）</option>
               <option value="replace" id="u-mode-replace">整库替换（仅管理员，只保留本次导入记录）</option>
             </select>
           </div>
@@ -416,7 +416,7 @@
         <div class="panel-title">3. 备份与导出</div>
         <div class="update-actions">
           <button type="button" id="u-export-json" class="btn">导出当前库 JSON 数据</button>
-          <button type="button" id="u-export-csv" class="btn">导出全库 31 列 CSV</button>
+          <button type="button" id="u-export-csv" class="btn">导出全库 21 列 CSV</button>
         </div>
         <div id="u-storage-status" class="status-box"></div>
       </div>

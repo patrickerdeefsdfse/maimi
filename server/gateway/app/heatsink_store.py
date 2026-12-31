@@ -17,6 +17,7 @@ import math
 import os
 from pathlib import Path
 import re
+import shutil
 import stat
 from threading import Lock
 import xml.etree.ElementTree as ET
@@ -32,6 +33,7 @@ LIMITS = {
     "admins": 4096,
 }
 MAX_ASSET_BYTES = 8 * library.MIB
+MIN_FREE = 10 * 1024 * library.MIB
 MAX_PROFILES = 12000
 MAX_IMPORT_PROFILES = 5000
 MAX_IMPORT_ASSETS = 3000
@@ -697,6 +699,16 @@ def _publish(doc: dict, assets: dict, uploads: list[tuple[bytes, str, list[dict]
     if len(files) != before:
         assets["revision"] += 1
         index = _encode_doc("assets", assets)
+    # Same free-space floor as the materials library. Account for both atomic
+    # replacements, and only charge a content-addressed object once on retry.
+    needed = len(encoded) + (len(index) if index is not None else 0)
+    if pending:
+        objects = ROOT / "objects"
+        library.check_file(objects, 0o700)
+        needed += sum(len(raw) for digest, raw in pending.items()
+                      if not (objects / digest[:32]).exists())
+    if shutil.disk_usage(ROOT).free < MIN_FREE + needed:
+        library.reject(507, "共享盘剩余空间不足，型材库未更新，请联系管理员。")
     for raw in pending.values():
         _store_object(raw)
     if index is not None:
@@ -714,7 +726,7 @@ def _existing(doc: dict, rows: list[dict]) -> dict[str, dict]:
         by_code.setdefault(p["code"], set()).add(p["id"])
     for raw in rows:
         require(isinstance(raw, dict), "型材记录格式不正确。")
-        if not raw.get("id"):
+        if not str(raw.get("id") or "").strip():
             code = normalize_code(raw.get("code"))
             require(by_code.get(code, set()) <= {code} and
                     (code not in by_id or by_id[code]["code"] == code),
@@ -760,6 +772,51 @@ def upsert_profile(me: dict, payload: dict) -> dict:
                 revision=doc["revision"], record_count=len(doc["profiles"]))
 
 
+def _import_profile(raw: dict, existing: dict[str, dict]) -> dict:
+    """Merge only supplied values. A blank CSV or JSON cell never clears data."""
+    require(isinstance(raw, dict), "型材记录格式不正确。")
+    patch = {k: v for k, v in raw.items() if v is not None and v != []
+             and (not isinstance(v, str) or v.strip())}
+    require("id" not in patch or isinstance(patch["id"], str), "记录 ID 应为文本。")
+    pid = str(patch.get("id") or normalize_code(patch.get("code"))).strip().upper()
+    for field in ("svg", "preview"):
+        if field in patch:
+            require(bool(safe_asset_name(patch[field])), "图纸文件名无效。")
+    for field, length in (("cad_xy", 2), ("cell", 4)):
+        if field in patch:
+            coords = patch[field]
+            require(isinstance(coords, list) and len(coords) == length and
+                    all(_to_num(v) is not None for v in coords), "图纸坐标格式无效。")
+    old = existing.get(pid)
+    for key in ("w", "h", "spec_w", "spec_h", "area_mm2", "meter_kg_m", "fill_ratio",
+                "fin_thickness_mm", "base_thickness_mm"):
+        if key in patch:
+            value = _to_num(patch[key])
+            require(value is not None and value >= 0, "尺寸、面积和重量应填写非负数。")
+            patch[key] = value
+    if not old:
+        return normalize_profile(patch)
+    # Keep independent fields exactly as stored, including original CAD data.
+    merged = {**old, **patch}
+    refresh = set(patch)
+    for axis in ("w", "h"):
+        if merged.get(axis) != old.get(axis):
+            refresh.update(("spec_" + axis, "spec_raw", "fill_ratio"))
+    if merged.get("area_mm2") != old.get("area_mm2"):
+        refresh.add("fill_ratio")
+        if old.get("meter_kg_m") is None or (old.get("area_mm2") is not None and
+                old["meter_kg_m"] == round(old["area_mm2"] * 2.7 / 1000, 4)):
+            refresh.add("meter_kg_m")
+    if merged.get("manufacturer") != old.get("manufacturer"):
+        refresh.add("source_type")
+    if merged.get("code") != old.get("code") and normalize_code(merged["code"]) != old["code"]:
+        refresh.update(("series", "class_label"))
+    for key in refresh - patch.keys():
+        merged.pop(key, None)
+    result = normalize_profile(merged)
+    return {**old, **{key: result[key] for key in refresh if key in result}}
+
+
 def import_batch(me: dict, payload: dict) -> dict:
     allow(me["edit"], "仅管理员或获授权的维护人员可导入更新型材。")
     require(isinstance(payload, dict), "导入格式无效。")
@@ -781,21 +838,18 @@ def import_batch(me: dict, payload: dict) -> dict:
     require(bool(raw_profiles or raw_svgs or raw_images), "没有可导入的记录或预览图。")
 
     merged_map = {} if mode == "replace" else _existing(doc, raw_profiles)
-    normalized = [normalize_profile(r) for r in raw_profiles]
+    normalized = [_import_profile(r, merged_map) for r in raw_profiles]
     if mode == "replace":
         require(len(normalized) > 0, "整库替换至少需要包含 1 条型材记录。")
     require(len({p["id"] for p in normalized}) == len(normalized), "导入的记录 ID 重复，请逐条指定唯一 ID。")
 
     explicit: dict[tuple[str, str], list[dict]] = {}
     named_targets = set()
-    for p in normalized:
-        old = merged_map.get(p["id"])
+    for raw, p in zip(raw_profiles, normalized):
         for field in ("svg", "preview"):
-            if p[field]:
+            if safe_asset_name(raw.get(field)) and p.get(field):
                 explicit.setdefault((field, p[field]), []).append(p)
                 named_targets.add((field, p["id"]))
-            elif old:
-                p[field] = old.get(field)
         merged_map[p["id"]] = p
 
     next_profiles = list(merged_map.values())
