@@ -68,6 +68,31 @@ class Export(IsolatedAsyncioTestCase):
         self.assertEqual(len(rows), 201)
         self.assertEqual(rows, await self.export([r[0] for r in rows]))
 
+    async def test_multi_scope_labels_and_name_priority_remain_text(self):
+        base.write(self.acl / "multi-v1.enabled", b"1")
+        base.write(self.catalog, dict(managers=[base.A, base.B], scopes=dict(base.SCOPES, s02="=Label")))
+        base.write(self.acl / "names.json", {base.READER:"Original"})
+        base.write(self.performance / "names.json",
+                   {base.READER:"Other", base.OTHER:"=Example", base.WRITER:"Unassigned"})
+        label = "Group 1 / Unit"
+        child, = base.publish_departments(self, [label])
+        await self.edit((await self.state())["revision"], "add", [base.OTHER], scopes=["s02", child])
+        expected = [(base.READER, "Original", base.SCOPES["s01"]), (base.OTHER, "=Example", "=Label\n" + label)]
+        self.assertEqual(await self.export(None), expected)
+        self.assertEqual(await self.export([base.OTHER], user=base.B), expected[1:])
+        with patch.object(access, "_workbook", side_effect=lambda *_:
+                          base.write(self.performance / "names.json", {base.OTHER:"Changed"})):
+            await self.export(None, expect=409)
+
+    async def test_long_grant_does_not_silently_truncate_excel_cells(self):
+        labels = [f"Group 1 / {i}" + "文" * 460 for i in range(75)]
+        children = base.publish_departments(self, labels)
+        base.write(self.path, dict(serial=2, grants={base.READER:children}))
+        rows = await self.export(None)
+        self.assertGreater(len(rows), 1)
+        self.assertTrue(all(i == base.READER and len(cell) <= 32767 for i, _, cell in rows))
+        self.assertEqual("\n".join(cell for _, _, cell in rows).splitlines(), labels)
+
     async def test_export_requires_current_manager_and_origin(self):
         rev = (await self.state())["revision"]
         for user in (base.READER, base.WRITER, base.OTHER):

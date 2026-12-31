@@ -58,7 +58,8 @@ class Grants(IsolatedAsyncioTestCase):
         self.acl = base / "policy"
         self.report = base / "report"
         self.update = base / "updates"
-        for path in (self.acl, self.acl / "history", self.report, self.update):
+        self.performance = base / "performance"
+        for path in (self.acl, self.acl / "history", self.report, self.update, self.performance):
             path.mkdir(mode=0o700)
         self.path = self.acl / "access.json"
         self.catalog = self.acl / "catalog.json"
@@ -71,6 +72,7 @@ class Grants(IsolatedAsyncioTestCase):
         ctx.enter_context(patch.object(access, "ROOT", self.acl))
         ctx.enter_context(patch.object(ai_hr, "ROOT", self.report))
         ctx.enter_context(patch.object(hr_refresh, "ROOT", self.update))
+        ctx.enter_context(patch.object(access.performance_publish, "ROOT", self.performance))
         # Stand-in for both replicas using the same transaction-scoped advisory lock.
         gate = threading.Lock()
         ctx.enter_context(patch.object(access,"locked",lambda:gate))
@@ -109,7 +111,9 @@ class Grants(IsolatedAsyncioTestCase):
         return response.json()
 
     async def edit(self, revision, action, employees, scope="", *, user=A, replica=0, expect=200, **extra):
-        body=dict(revision=revision,action=action,employees=employees,scope=scope,**extra)
+        body=dict(revision=revision,action=action,employees=employees,**extra)
+        if "scopes" not in body or scope != "":
+            body["scope"] = scope
         response=await self.clients[replica].post(access.PREFIX+"apply",json=body,headers={**HEADER,"fixture":user})
         self.assertIn("no-store",response.headers["cache-control"])
         if expect is None:
@@ -134,7 +138,8 @@ class Grants(IsolatedAsyncioTestCase):
             await self.view(user,403)
             state=await self.state(user)
             self.assertEqual([s["id"] for s in state["scopes"]],list(SCOPES))
-            self.assertEqual(set(state),{"grants","scopes","revision"})
+            self.assertEqual(set(state),{"grants","scopes","revision","multiEnabled"})
+            self.assertFalse(state["multiEnabled"])
         for user in (READER,WRITER,OTHER):
             await self.state(user,expect=403)
             await self.edit(state["revision"],"add",[OTHER],"s03",user=user,expect=403)
@@ -234,7 +239,7 @@ class Grants(IsolatedAsyncioTestCase):
     async def test_admin_names_project_only_granted_people_and_never_grant_access(self):
         write(self.acl/"names.json", {READER:"示例甲", OTHER:"示例乙"})
         state = await self.state()
-        self.assertEqual(state["grants"], [dict(employee=READER, scope="s01", name="示例甲")])
+        self.assertEqual(state["grants"], [dict(employee=READER, scope="s01", scopes=["s01"], name="示例甲")])
         await self.view(OTHER, 403)
         await self.state(READER, expect=403)
         await self.edit(state["revision"], "add", [OTHER], "s02", name="伪造", expect=400)
@@ -246,6 +251,93 @@ class Grants(IsolatedAsyncioTestCase):
         write(self.acl/"names.json", {READER:READER})
         await self.state(expect=503)
         self.assertEqual(await self.view(READER), "first-s01")
+
+    async def test_optional_performance_names_are_private_fallback_only(self):
+        write(self.performance / "names.json", {READER:"备用甲", OTHER:"备用乙", B:"备用丙"})
+        write(self.performance / "policy.json", {"grants": {OTHER: {"admin": True}}})
+        state = await self.state()
+        self.assertEqual([g["name"] for g in state["grants"]], ["备用甲"])
+        self.assertNotIn("备用乙", str(state))
+        self.assertEqual(access.choices(OTHER), {})
+        await self.state(OTHER, expect=403)
+        await self.view(OTHER, 403)
+        write(self.acl / "names.json", {READER:"原甲"})
+        granted = await self.edit(state["revision"], "add", [OTHER, WRITER], "s02")
+        self.assertEqual({g["employee"]:g["name"] for g in granted["grants"]},
+                         {READER:"原甲", OTHER:"备用乙", WRITER:""})
+        self.assertEqual(granted, await self.state(user=B, replica=1))
+        self.assertNotIn("name", self.path.read_text())
+        write(self.performance / "names.json", {OTHER: OTHER})
+        await self.state(expect=503)
+        self.assertEqual(await self.view(OTHER), "first-s02")
+
+    async def test_multi_rollout_accepts_exact_marker_only_and_preserves_legacy_strings(self):
+        marker = self.acl / "multi-v1.enabled"
+        revision = (await self.state())["revision"]
+        await self.edit(revision, "add", [OTHER], scopes=["s01", "s02"], expect=409)
+        for invalid in (b"", b"1\n", b"0", b"true", b" 1"):
+            write(marker, invalid)
+            self.assertFalse((await self.state())["multiEnabled"])
+            await self.edit(revision, "change", [READER], scopes=["s02", "s03"], expect=409)
+        added = await self.edit(revision, "add", [OTHER], scopes=["s02"])
+        self.assertEqual(json.loads(self.path.read_bytes())["grants"], {READER:"s01", OTHER:"s02"})
+        write(marker, b"1")
+        self.assertTrue((await self.state())["multiEnabled"])
+        prior = self.path.read_bytes()
+        with patch.object(access, "_multi_enabled", side_effect=[True, False]):
+            await self.edit(added["revision"], "change", [READER], scopes=["s03","s04"], expect=409)
+        self.assertEqual(self.path.read_bytes(), prior)
+
+    async def test_multi_person_batch_lifecycle_preserves_scope_order_and_current_pins(self):
+        marker = self.acl / "multi-v1.enabled"
+        write(marker, b"1")
+        child_label = "Group 2 / Unit"
+        child, = publish_departments(self, [child_label])
+        baseline = await self.state()
+        scopes = [child, "s04", "s01"]
+        fresh = await self.edit(baseline["revision"], "add", IDS, scopes=scopes)
+        self.assertEqual(fresh, await self.state(B, 1))
+        self.assertEqual(fresh["grants"][-1]["scopes"], scopes)
+        self.assertEqual(json.loads(self.path.read_bytes())["grants"][IDS[0]], scopes)
+        pins = ai_hr._manifest()["scopes"]
+        self.assertEqual(access.resolve(pins)[READER], pins["s01"])
+        self.assertEqual(access.resolve(pins)[IDS[-1]], tuple(pins[key] for key in scopes))
+        self.assertEqual(access.choices(READER), {"s01": (SCOPES["s01"], pins["s01"])})
+        self.assertEqual(access.choices(IDS[-1]), {
+            child: (child_label, pins[child]), "s04": (SCOPES["s04"], pins["s04"]),
+            "s01": (SCOPES["s01"], pins["s01"])})
+        self.assertEqual(access.choices(OTHER), {})
+        self.assertEqual(access.choices(None), {})
+        self.assertEqual(await self.edit(fresh["revision"], "change", IDS, scopes=scopes), fresh)
+        changed = await self.edit(fresh["revision"], "change", IDS, scopes=["s03","s04"], user=B, replica=1)
+        self.publish("new")
+        new_pins = ai_hr._manifest()["scopes"]
+        self.assertEqual(access.resolve(new_pins)[IDS[0]], (new_pins["s03"], new_pins["s04"]))
+        write(marker, b"0")
+        self.assertEqual(list(access.choices(IDS[0])), ["s03", "s04"])
+        single = await self.edit(changed["revision"], "change", [IDS[0]], "s35")
+        self.assertEqual(access.resolve(new_pins)[IDS[0]], new_pins["s35"])
+        removed = await self.edit(single["revision"], "remove", IDS, scopes=[])
+        self.assertEqual(removed["grants"], baseline["grants"])
+        self.assertEqual(access.choices(IDS[0]), {})
+
+    async def test_multi_rejects_duplicates_malformed_and_cross_scope_batches(self):
+        write(self.acl / "multi-v1.enabled", b"1")
+        before = self.path.read_bytes()
+        revision = (await self.state())["revision"]
+        for bad in (None, [], "s02", [True], [None], [["s02"]], ["s01","s01"], ["s01","manager"]):
+            await self.edit(revision, "add", [OTHER], scopes=bad, expect=400)
+        await self.edit(revision, "add", [OTHER], "s01", scopes=["s02"], expect=400)
+        await self.edit(revision, "add", [OTHER], ["s02"], expect=400)
+        await self.edit(revision, "remove", [READER], scopes=["s01"], expect=400)
+        await self.edit(revision, "add", [READER,OTHER], scopes=["s01","s02"], expect=409)
+        await self.edit(revision, "change", [READER,OTHER], scopes=["s01","s02"], expect=409)
+        self.assertEqual(self.path.read_bytes(), before)
+        for bad in ([], ["s01"], ["s01","s01"], ["s01","missing"], ["s01",["s02"]]):
+            write(self.path, dict(serial=2, grants={READER:bad}))
+            await self.state(expect=503)
+            with self.assertRaises(ValueError):
+                access.choices(READER)
 
     async def test_child_requires_matching_published_generation_and_preserves_original_grants(self):
         labels = ["Group 1 / 测试组", "Group 2 / 测试组"]

@@ -33,6 +33,10 @@ TOOLS = [
         "end": {**_MONTH_SCHEMA, "description": "截止月份，格式 YYYY-MM"},
     }),
 ]
+for _item in TOOLS:
+    _item["inputSchema"]["properties"]["view_id"] = dict(
+        type="string", pattern="^" + ai_hr.VIEW_ID.pattern + "$",
+        description="多个已授权范围时，先调用 hr_open 获取可选范围，再传对应 view_id。每次只统计一个范围。")
 _SCHEMAS = {t["name"]: t["inputSchema"]["properties"] for t in TOOLS}
 _SCOPE = b'<script type="application/json" id="maimi-hr-scope">'
 _UNAVAILABLE = "人力看板暂时不可用，请稍后重试。"
@@ -126,19 +130,32 @@ def _output(labels, counts, i):
 
 
 def call(user: str, name: str, args: dict) -> dict:
-    pin = _scope(user)
+    grant = pin = _scope(user)
     if (not isinstance(name, str) or name not in _SCHEMAS or not isinstance(args, dict)
             or not args.keys() <= _SCHEMAS[name].keys()
-            or any(not isinstance(v, str) or not re.fullmatch(_MONTH, v) for v in args.values())):
+            or any(not isinstance(v, str) or not re.fullmatch(
+                ai_hr.VIEW_ID if k == "view_id" else _MONTH, v) for k, v in args.items())):
         raise HTTPException(400, "请检查工具和月份，月份格式为 YYYY-MM。")
     try:
         origin = iam_oauth._url(os.environ["IAM_PUBLIC_ORIGIN"], dev=False, origin_only=True)
         result = dict(url=origin + ai_hr.REPORT_PATH, scope="本人当前获授权的查看范围")
+        args = dict(args)
+        selected = args.pop("view_id", None)
+        if isinstance(grant, tuple) or selected:
+            views = ai_hr.viewer_choices(user, grant)
+            if not selected:
+                result["views"] = [dict(view_id=k, label=v[0]) for k, v in views.items()]
+                result["scope"] = "请选择一个已授权范围并传入 view_id，避免上下级部门重复统计。"
+                return result
+            if selected not in views:
+                raise HTTPException(403, "当前账号未获该查看范围。")
+            result["scope"], pin = views[selected]
+            result["url"] += "?view=" + selected
         if name == "hr_open":
             return result
         with _REPORT_LOCK:
             labels, counts = _aggregate(pin)
-        if _scope(user) != pin:
+        if _scope(user) != grant:
             raise HTTPException(409, "查看范围或报表已经更新，请重新查询。")
         if any(value not in labels for value in args.values()):
             raise HTTPException(400, f"请在 {labels[0]} 至 {labels[-1]} 之间选择月份。")

@@ -48,7 +48,35 @@ button.text{padding-inline:4px;border-color:transparent;background:transparent}
 :focus-visible{outline:3px solid #119f73;outline-offset:3px}
 .tools{padding:21px 24px 14px}
 .tools select{max-width:38%;text-overflow:ellipsis}
-#scope-filter{width:34%}
+#scope-filter{width:34%;display:flex;align-items:center;justify-content:space-between;text-align:left;gap:8px}
+#scope-filter:after{content:'⌄';font-size:18px;line-height:1}
+#scope-filter span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#scope-filter[aria-pressed=true]{background:var(--pale);border-color:var(--green)}
+#active-scopes{margin:0 24px 14px}
+.scope-list,.scope-tags{display:flex;gap:5px;flex-wrap:wrap;align-items:center;min-width:0;overflow-wrap:anywhere}
+.scope-list>span,.scope-tags>button{display:inline-flex;align-items:center;justify-content:space-between;gap:6px;max-width:100%;background:var(--pale);border:1px solid #cce9d9;border-radius:7px;padding:3px 8px;color:#104e38;font-size:14px;line-height:1.45;text-align:left;white-space:normal;font-weight:500;overflow-wrap:anywhere}
+.scope-tags>button{min-height:32px}
+.scope-tags>button:after{content:'×';color:var(--green);font-size:17px;flex:none}
+.scope-tags{max-height:105px;overflow:auto;padding:4px}
+.scope-tags:empty{display:none}
+.scope-search{display:flex;gap:8px;align-items:center;margin-top:7px}
+.scope-search input[type=search]{width:100%;min-width:0}
+.scope-search .text{font-size:14px}
+.scope-options{border:1px solid var(--line);border-radius:10px;margin-top:8px;overflow:auto;max-height:min(28dvh,255px);overscroll-behavior:contain;scrollbar-gutter:stable}
+#scope-dialog .scope-options{max-height:min(48dvh,470px)}
+.scope-options .group{padding:5px 12px;font-size:13px;font-weight:600;color:var(--text);background:#f4f8f6;position:sticky;top:0;z-index:1}
+.scope-options .option{display:flex;align-items:center;gap:10px;font-weight:400;cursor:pointer;padding:8px 12px;min-height:42px;margin:0;overflow-wrap:anywhere;scroll-margin-top:32px}
+.scope-options .option:has(:checked){background:var(--pale);color:var(--green);font-weight:600}
+.scope-options .option:hover{background:#f0f8f4}
+.scope-options .option:focus-within{box-shadow:inset 0 0 0 2px var(--green)}
+.scope-options .nothing{padding:14px;color:var(--text)}
+#scope-dialog .hint{margin-top:7px}
+#known-people{max-height:76px;overflow:auto;overflow-wrap:anywhere;margin-top:4px;font-size:14px}
+#replacement{margin-top:12px;font-size:14px;padding:8px 12px;border-radius:7px;background:#fff5de;color:#78440b}
+#confirm .scope-list>span{padding:2px 5px;font-size:13px}
+#confirm th:nth-child(2){width:18%}
+#target-row{margin-top:12px}
+#dialog .actions,#scope-dialog .actions{z-index:2}
 .batch{flex-wrap:wrap;background:#f8fbf9;border-block:1px solid var(--line);padding:10px 24px;gap:10px;font-size:14px}
 #selection{font-weight:600}
 #scope-count{margin-left:auto}
@@ -79,8 +107,8 @@ dialog{width:min(580px,94vw);max-width:none;max-height:92dvh;overflow:auto;borde
 dialog::backdrop{background:rgba(6,33,23,.44)}
 body:has(dialog[open]){overflow:hidden}
 form{padding:22px 24px 0}
-#editor label{font-weight:600;display:block;margin-top:17px}
-#editor select,#editor textarea,#target-query{width:100%;margin-top:6px}
+#editor>label,#target-row>label{font-weight:600;display:block;margin-top:17px}
+#editor textarea{width:100%;margin-top:6px}
 #target-choice{overflow-wrap:anywhere}
 textarea{resize:vertical;display:block;min-height:100px}
 #editor .hint,#confirm .hint{margin-top:7px}
@@ -119,7 +147,17 @@ textarea{resize:vertical;display:block;min-height:100px}
  #grid thead th:nth-child(1){width:36px}
  #grid thead th:nth-child(2){width:95px}
  #grid thead th:nth-child(3){width:19%}
- #grid td:nth-child(5),#grid th:nth-child(5){display:none}
+ #grid thead th:nth-child(5){width:52px}
+ #grid td:nth-child(5){text-align:center}
+ #grid td button{padding:2px;min-height:36px}
+ #grid td button+button{margin-left:0}
+ #active-scopes{margin-inline:10px}
+ .scope-list>span{font-size:13px;padding:2px 4px}
+ #grid tbody td:nth-child(2){font-size:13px}
+ #changes td:first-child{white-space:normal}
+ .scope-tags{max-height:84px}
+ #confirm .scope-list>span{font-size:12px}
+ #grid thead th:nth-child(3){width:15%}
  #scope-filter{width:100%}
  #grid tr>*{padding-inline:6px}
  .hint,.counter{font-size:13px}
@@ -153,8 +191,9 @@ textarea{resize:vertical;display:block;min-height:100px}
       <select id="level" aria-label="按范围层级筛选" hidden>
         <option value="">全部层级</option><option value="s">综合及一级</option><option value="d">二级部门</option>
       </select>
-      <select id="scope-filter" aria-label="按查看范围筛选"></select>
+      <button type="button" id="scope-filter" aria-label="按查看范围筛选" aria-haspopup="dialog"><span>全部查看范围</span></button>
     </div>
+    <div id="active-scopes" class="scope-tags" aria-label="当前范围筛选" hidden></div>
     <div class="row batch">
       <span id="selection" aria-live="polite"></span>
       <button type="button" class="text" id="clear" hidden>清空选择</button>
@@ -193,6 +232,23 @@ textarea{resize:vertical;display:block;min-height:100px}
     </div>
   </form>
 </dialog>
+<dialog id="scope-dialog" aria-labelledby="scope-title">
+  <form id="scope-form" autocomplete="off">
+    <h2 id="scope-title">按查看范围筛选</h2>
+    <p class="hint">符合任一所选范围即可显示。不选范围时显示当前层级的全部人员。</p>
+    <div class="scope-search">
+      <input type="search" id="filter-query" placeholder="搜索部门或查看范围" aria-label="查找筛选范围" autocomplete="off">
+      <button type="button" id="filter-clear" class="text">清空范围</button>
+    </div>
+    <p class="hint" id="filter-choice" role="status"></p>
+    <div class="scope-tags" id="filter-tags" aria-label="已选筛选范围"></div>
+    <div class="scope-options" id="filter" role="group" aria-label="筛选范围" aria-describedby="filter-choice"></div>
+    <div class="actions">
+      <button type="button" id="filter-cancel">取消</button>
+      <button type="submit" class="primary">应用筛选</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="dialog" aria-labelledby="title">
   <form id="form" autocomplete="off">
     <h2 id="title"></h2>
@@ -201,11 +257,17 @@ textarea{resize:vertical;display:block;min-height:100px}
       <textarea id="ids" rows="4" required maxlength="12000" spellcheck="false" autocapitalize="characters" placeholder="输入或粘贴一组工号" aria-describedby="hint"></textarea>
       <p class="hint" id="hint">工号由 M 和 8 位数字组成。支持逗号、空格、分号及换行，每次最多 200 人，自动去重。</p>
       <p id="counts" aria-live="polite"></p>
+      <div id="known-people" aria-label="已匹配姓名" hidden></div>
+      <p id="replacement" hidden>批量更改会用所选范围替换每个人原有的全部范围。请在下一步逐人核对。</p>
       <div id="target-row">
-        <label for="target">新的查看范围</label>
-        <input type="search" id="target-query" placeholder="按一级或二级部门名称查找" aria-label="查找新的查看范围" autocomplete="off">
-        <select id="target" aria-describedby="target-choice"></select>
+        <label for="target-query" id="target-label">新的查看范围</label>
+        <div class="scope-search">
+          <input type="search" id="target-query" placeholder="按一级或二级部门名称查找" aria-label="查找新的查看范围" autocomplete="off">
+          <button type="button" id="target-clear" class="text">清空范围</button>
+        </div>
         <p class="hint" id="target-choice" role="status"></p>
+        <div class="scope-tags" id="target-tags" aria-label="已选授权范围"></div>
+        <div class="scope-options" id="target" role="group" aria-label="可授权的查看范围" aria-describedby="target-choice"></div>
       </div>
     </div>
     <div id="confirm" hidden>
@@ -227,7 +289,10 @@ textarea{resize:vertical;display:block;min-height:100px}
   const $=id=>document.getElementById(id);
   const names={add:'新增授权',change:'更改范围',remove:'移除授权'};
   const max=200;
-  const chosen=new Set();
+  const chosen=new Set(),filters=new Set(),draft=new Set(),targets=new Set();
+  let multiEnabled=false;
+  const allScopes=ids=>[...scopes.keys()].filter(id=>ids.has(id));
+  const sameScopes=(values,selection)=>values.length===selection.size&&values.every(id=>selection.has(id));
   const employee=/^M[0-9]{8}$/;
   let revision='', scopes=new Map(), grants=new Map(), people=new Map(), visible=[];
   let busy=false, action='', batch=null;
@@ -243,6 +308,10 @@ textarea{resize:vertical;display:block;min-height:100px}
   }
   function resetEditor(){
     batch=null;
+    targets.clear();
+    $('target-tags').replaceChildren();
+    $('known-people').textContent='';
+    $('replacement').hidden=$('known-people').hidden=true;
     $('ids').value='';
     $('target-query').value='';
     $('target-choice').textContent='';
@@ -257,7 +326,11 @@ textarea{resize:vertical;display:block;min-height:100px}
     $('export-dialog').close();
     $('desk').hidden=$('add').hidden=$('export').hidden=true;
     $('gate').hidden=false;
-    $('scope-filter').replaceChildren();
+    $('scope-dialog').close();
+    clearPicker();
+    filters.clear();
+    multiEnabled=false;
+    filterSummary();
     $('level').value='';
     $('query').value='';
     $('list').replaceChildren();
@@ -274,43 +347,133 @@ textarea{resize:vertical;display:block;min-height:100px}
     for(const id of ['refresh','add','retry','apply','back','cancel','export-close','export-start'])$(id).disabled=value;
     $('export').disabled=value||!grants.size;
   }
-  function selectOptions(field,first,level='',query=''){
-    field.replaceChildren(new Option(first,''));
-    const groups=new Map();
-    for(const [id,name] of scopes){
-      if((level&&!id.startsWith(level))||!name.toUpperCase().includes(query))continue;
-      const label=id.startsWith('d')?'二级部门 · '+name.split(' / ')[0]:'综合及一级';
-      if(!groups.has(label)){
-        const group=node('optgroup');
-        group.label=label;
-        groups.set(label,group);
-        field.append(group);
-      }
-      groups.get(label).append(new Option(name,id));
+  function scopeList(ids){
+    const wrap=node('div');
+    wrap.className='scope-list';
+    for(const id of ids)wrap.append(node('span',scopes.get(id)));
+    return wrap;
+  }
+  function tags(box,selection,onRemove){
+    const fragment=document.createDocumentFragment();
+    for(const id of allScopes(selection)){
+      const title=scopes.get(id);
+      const btn=node('button',title);
+      btn.type='button';
+      btn.setAttribute('aria-label','移除范围 '+title);
+      btn.onclick=()=>{selection.delete(id);onRemove()};
+      fragment.append(btn);
     }
-    return field.options.length-1;
+    box.replaceChildren(fragment);
   }
-  function findTarget(){
-    const count=selectOptions($('target'),'请选择查看范围','',$('target-query').value.trim().toUpperCase());
-    $('target-choice').textContent=count?'可选 '+count+' 个范围，请核对完整部门路径。':'没有匹配的范围，请修改关键词。';
+  function filterSummary(){
+    const labels=allScopes(filters).map(id=>scopes.get(id));
+    const button=$('scope-filter');
+    button.firstElementChild.textContent=labels.length===0?'全部查看范围':labels.length===1?labels[0]:'已选 '+labels.length+' 个范围';
+    button.title=labels.join('、')||'全部查看范围';
+    button.setAttribute('aria-pressed',String(filters.size>0));
+    tags($('active-scopes'),filters,()=>{filterSummary();draw();button.focus()});
+    $('active-scopes').hidden=!filters.size;
   }
-  $('target-query').oninput=findTarget;
-  $('target').onchange=()=>{$('target-choice').textContent=scopes.get($('target').value)||'请选择查看范围。'};
+  function clearPicker(){
+    draft.clear();
+    $('filter-query').value='';
+    $('filter-choice').textContent='';
+    $('filter-tags').replaceChildren();
+    $('filter').replaceChildren();
+  }
+  function picker(name){
+    const filtering=name==='filter';
+    const multi=filtering||multiEnabled;
+    const selection=filtering?draft:targets;
+    const level=filtering?$('level').value:'';
+    const box=$(name),query=$(name+'-query');
+    const terms=query.value.trim().toUpperCase().split(/\s+/);
+    const groups=new Map(),inputs=new Map();
+    for(const [id,label] of scopes){
+      if(!id.startsWith(level)||!terms.every(term=>label.toUpperCase().includes(term)))continue;
+      const group=id.startsWith('d')?'二级部门 · '+label.split(' / ')[0]:'综合及一级';
+      if(!groups.has(group))groups.set(group,[]);
+      groups.get(group).push([id,label]);
+    }
+    function sync(){
+      tags($(name+'-tags'),selection,()=>{sync();query.focus()});
+      for(const [id,input] of inputs)input.checked=selection.has(id);
+      $(name+'-clear').disabled=!selection.size;
+      $(name+'-choice').textContent='已选 '+selection.size+' 个范围 · 匹配 '+inputs.size+' 个'+
+        (!multi?'。当前仅支持单选。':filtering?'':'。可多选，搜索后保留已选范围。');
+    }
+    const fragment=document.createDocumentFragment();
+    for(const [group,rows] of groups){
+      const title=node('div',group);
+      title.className='group';
+      fragment.append(title);
+      for(const [id,label] of rows){
+        const option=node('label'),input=node('input');
+        option.className='option';
+        input.type=multi?'checkbox':'radio';
+        if(!multi)input.name='single-scope';
+        input.value=id;
+        input.onchange=()=>{
+          if(!multi)selection.clear();
+          if(input.checked)selection.add(id);else selection.delete(id);
+          sync();
+        };
+        inputs.set(id,input);
+        option.append(input,node('span',label));
+        fragment.append(option);
+      }
+    }
+    if(!inputs.size){
+      const empty=node('p','未找到匹配的范围，请调整关键词。');
+      empty.className='nothing';
+      fragment.append(empty);
+    }
+    box.replaceChildren(fragment);
+    box.scrollTop=0;
+    $(name+'-clear').onclick=()=>{selection.clear();sync();query.focus()};
+    sync();
+  }
+  for(const name of ['target','filter']){
+    const query=$(name+'-query');
+    query.oninput=()=>picker(name);
+    query.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)e.preventDefault()};
+  }
+  $('scope-filter').onclick=()=>{
+    if(busy||!revision)return;
+    clearPicker();
+    for(const id of filters)draft.add(id);
+    picker('filter');
+    $('scope-dialog').showModal();
+    $('filter-query').focus();
+  };
+  $('filter-cancel').onclick=()=>$('scope-dialog').close();
+  $('scope-dialog').onclose=clearPicker;
+  $('scope-form').onsubmit=e=>{
+    e.preventDefault();
+    if(busy||!revision)return;
+    filters.clear();
+    for(const id of draft)filters.add(id);
+    $('scope-dialog').close();
+    filterSummary();draw();
+  };
   function showState(data,keepFilter=false){
     const query=keepFilter?$('query').value:'';
-    const scope=keepFilter?$('scope-filter').value:'';
     const level=keepFilter?$('level').value:'';
     if(!data||!(/^[a-f0-9]{64}$/i.test(data.revision))||!Array.isArray(data.scopes)||!Array.isArray(data.grants))throw Error();
     const nextScopes=new Map(),nextGrants=new Map(),nextPeople=new Map();
     for(const x of data.scopes){
-      if(!x||!x.id||typeof x.name!=='string'||nextScopes.has(x.id))throw Error();
+      if(!x||typeof x.id!=='string'||!x.id||typeof x.name!=='string'||nextScopes.has(x.id))throw Error();
       nextScopes.set(x.id,x.name);
     }
     for(const x of data.grants){
-      if(!x||!employee.test(x.employee)||!nextScopes.has(x.scope)||nextGrants.has(x.employee))throw Error();
-      nextGrants.set(x.employee,x.scope);
+      if(!x||!employee.test(x.employee)||nextGrants.has(x.employee))throw Error();
+      const assigned=x.scopes===undefined?[x.scope]:x.scopes;
+      if(!Array.isArray(assigned)||!assigned.length||new Set(assigned).size!==assigned.length||
+         !assigned.every(value=>nextScopes.has(value)))throw Error();
+      nextGrants.set(x.employee,assigned);
       nextPeople.set(x.employee,typeof x.name==='string'?x.name:'');
     }
+    multiEnabled=data.multiEnabled===true;
     revision=data.revision;
     scopes=nextScopes;
     grants=nextGrants;
@@ -319,9 +482,9 @@ textarea{resize:vertical;display:block;min-height:100px}
     const children=[...scopes.keys()].filter(id=>id.startsWith('d')).length;
     $('level').hidden=!children;
     $('level').value=children?level:'';
-    selectOptions($('scope-filter'),'全部查看范围',$('level').value);
+    for(const id of filters)if(!keepFilter||!scopes.has(id)||!id.startsWith($('level').value))filters.delete(id);
+    filterSummary();
     $('query').value=query;
-    if(scope&&scopes.has(scope))$('scope-filter').value=scope;
     $('scope-count').textContent=scopes.size+' 个范围'+(children?'，含 '+children+' 个二级部门':'');
     $('gate').hidden=true;
     $('desk').hidden=$('add').hidden=$('export').hidden=false;
@@ -368,11 +531,13 @@ textarea{resize:vertical;display:block;min-height:100px}
     $('total').textContent='当前 '+visible.length+' 人，共授权 '+grants.size+' 人';
   }
   function draw(){
-    const filter=$('scope-filter').value;
     const level=$('level').value;
     const q=$('query').value.trim().toUpperCase();
-    visible=[...grants.keys()].filter(id=>grants.get(id).startsWith(level)&&(!filter||grants.get(id)===filter)&&
-      (!q||id.includes(q)||people.get(id).toUpperCase().includes(q)||scopes.get(grants.get(id)).toUpperCase().includes(q)));
+    visible=[...grants.keys()].filter(id=>{
+      const assigned=grants.get(id);
+      return assigned.some(scope=>scope.startsWith(level)&&(!filters.size||filters.has(scope)))&&
+        (!q||id.includes(q)||people.get(id).toUpperCase().includes(q)||assigned.some(s=>scopes.get(s).toUpperCase().includes(q)));
+    });
     const frag=document.createDocumentFragment();
     for(const employee of visible){
       const tr=node('tr'),box=node('input'),icon=node('td'),label=node('label');
@@ -400,17 +565,19 @@ textarea{resize:vertical;display:block;min-height:100px}
         btn.onclick=()=>openEditor(key,[employee]);
         commands.append(btn);
       }
-      tr.append(icon,code,node('td',people.get(employee)),node('td',scopes.get(grants.get(employee))),commands);
+      const current=node('td');
+      current.append(scopeList(grants.get(employee)));
+      tr.append(icon,code,node('td',people.get(employee)),current,commands);
       frag.append(tr);
     }
     $('list').replaceChildren(frag);
     $('empty').hidden=visible.length>0;
     summary();
   }
-  $('query').oninput=$('scope-filter').onchange=draw;
+  $('query').oninput=draw;
   $('level').onchange=()=>{
-    selectOptions($('scope-filter'),'全部查看范围',$('level').value);
-    draw();
+    for(const id of filters)if(!id.startsWith($('level').value))filters.delete(id);
+    filterSummary();draw();
   };
   $('all').onchange=()=>{
     announce();
@@ -434,7 +601,7 @@ textarea{resize:vertical;display:block;min-height:100px}
     if(busy||!revision||!grants.size)return;
     announce();
     const counts={selected:chosen.size,filtered:visible.length,all:grants.size};
-    const filtering=$('scope-filter').value||$('query').value.trim();
+    const filtering=filters.size||$('level').value||$('query').value.trim();
     for(const radio of exportForm.elements.range){
       const count=counts[radio.value];
       $(radio.value+'-count').textContent=count+' 人';
@@ -497,6 +664,10 @@ textarea{resize:vertical;display:block;min-height:100px}
     const raw=$('ids').value.toUpperCase().split(/[\s,，、;；]+/).filter(Boolean);
     const list=[...new Set(raw)];
     $('counts').textContent='去重后 '+list.length+' 人'+(raw.length>list.length?'，已忽略重复项 '+(raw.length-list.length)+' 个':'');
+    const known=list.filter(id=>people.get(id)).slice(0,max);
+    $('known-people').textContent=known.map(id=>id+' · '+people.get(id)).join('、');
+    $('known-people').hidden=!known.length;
+    $('replacement').hidden=action!=='change'||list.length<2;
     return list;
   }
   function edit(){
@@ -514,41 +685,50 @@ textarea{resize:vertical;display:block;min-height:100px}
     action=mode;
     $('title').textContent=names[action];
     $('ids').value=ids.join('\n');
-    findTarget();
     $('target-row').hidden=mode==='remove';
-    $('target').disabled=mode==='remove';
-    $('target').required=mode!=='remove';
+    if(mode!=='remove'){
+      if(mode==='change'&&ids.length){
+        const first=new Set(grants.get(ids[0]));
+        if(ids.every(id=>sameScopes(grants.get(id),first)))for(const value of first)targets.add(value);
+      }
+      $('target-label').textContent=mode==='change'?'更改后的全部查看范围':'查看范围';
+      picker('target');
+    }
     edit();
     $('dialog').showModal();
-    (ids.length&&mode!=='remove'?$('target'):$('ids')).focus();
+    (ids.length&&mode!=='remove'?$('target-query'):$('ids')).focus();
   }
   $('ids').oninput=readIds;
   for(const mode of Object.keys(names))$(mode).onclick=()=>openEditor(mode,mode==='add'?[]:[...chosen]);
   function preview(){
     issue();
-    const ids=readIds(),scope=action==='remove'?'':$('target').value;
+    const ids=readIds(),assigned=action==='remove'?[]:allScopes(targets);
     if(!ids.length||ids.length>max)return issue('请输入 1 至 200 个不同的工号。');
     const count=ids.filter(id=>!employee.test(id)).length;
     if(count)return issue('有 '+count+' 个工号格式错误，请使用 M 和 8 位数字。');
     const wrong=ids.filter(id=>action==='add'?grants.has(id):!grants.has(id));
     if(wrong.length)return issue(wrong.slice(0,4).join('、')+(wrong.length>4?' 等':'')+
         (action==='add'?'已有授权，请使用更改范围。':'尚未授权，请先核对清单。'));
-    if(action!=='remove'&&!scopes.has(scope))return issue('请选择查看范围。');
-    const employees=ids.filter(id=>action!=='change'||grants.get(id)!==scope);
-    if(!employees.length)return issue('所选成员已在该范围内，无需变更。');
-    batch={revision,action,employees,scope};
+    if(action!=='remove'&&!assigned.length)return issue('请至少选择一个查看范围。');
+    if(assigned.length>1&&!multiEnabled)return issue('当前仅支持单选，无法提交多个范围。');
+    const employees=ids.filter(id=>action!=='change'||!sameScopes(grants.get(id),targets));
+    if(!employees.length)return issue('所选成员的范围均未改变，无需提交。');
+    batch={revision,action,employees,...(assigned.length>1?{scopes:assigned}:{scope:assigned[0]||''})};
     const frag=document.createDocumentFragment();
     for(const id of employees){
-      const tr=node('tr');
-      tr.append(node('td',id),node('td',people.get(id)),
-        node('td',scopes.get(grants.get(id))||'未授权'),node('td',scopes.get(scope)||'移除授权'));
+      const tr=node('tr'),before=node('td'),after=node('td');
+      before.append(grants.has(id)?scopeList(grants.get(id)):'未授权');
+      after.append(assigned.length?scopeList(assigned):'移除授权');
+      tr.append(node('td',id),node('td',people.get(id)||''),before,after);
       frag.append(tr);
     }
     $('preview').replaceChildren(frag);
     $('editor').hidden=true;
     $('confirm').hidden=$('back').hidden=false;
     const skipped=ids.length-employees.length;
-    $('confirm-label').textContent='请核对 '+employees.length+' 人的查看权限。'+(skipped?'已略过 '+skipped+' 人，范围未变。':'');
+    $('confirm-label').textContent='请核对 '+employees.length+' 人的查看权限。'+
+      (action==='change'?'所选范围将替换每位成员原有的全部范围。':'')+
+      (skipped?'已略过 '+skipped+' 人，范围未变。':'');
     $('apply').textContent='确认'+(action==='remove'?'移除':action==='change'?'更改':'新增')+' '+employees.length+' 人';
     $('apply').classList.toggle('danger',action==='remove');
     $('dialog').scrollTop=0;

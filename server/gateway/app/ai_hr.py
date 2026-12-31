@@ -5,6 +5,7 @@ public application. The restricted document has its own opaque browser origin.
 """
 import gzip
 import hashlib
+from html import escape
 import io
 import json
 import os
@@ -109,9 +110,40 @@ def _message(code, title, detail):
     return Response(html, status_code=code, headers=HEADERS, media_type="text/html")
 
 
+VIEW_ID = re.compile(r"(?:s[0-9]{2}|d[0-9a-f]{16})")
+
+
+def _menu(views, head):
+    items = "".join(f'<a href="?view={k}">{escape(label)}<span aria-hidden="true">→</span></a>'
+                    for k, (label, _) in views.items())
+    html = ('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>选择查看范围 · 人力 BI</title>'
+            '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            '<style>*{box-sizing:border-box}body{background:#f3f8f6;color:#102f26;font:16px/1.6 system-ui;'
+            'margin:7vh auto;padding:16px;max-width:760px}header{color:#007558;font-weight:700}'
+            'h1{font-size:28px;margin-bottom:0}p{color:#48685b;margin:6px 0 24px}'
+            'a{display:flex;justify-content:space-between;gap:12px;align-items:center;color:#045b46;'
+            'background:white;border:1px solid #c8ded4;text-decoration:none;border-radius:12px;'
+            'padding:14px 18px;margin:10px 0;overflow-wrap:anywhere}a:focus,a:hover{background:#e4f7ed}'
+            'nav{margin-top:32px}span{font-size:20px}</style><header>MEGMEET　/　人力 BI</header>'
+            '<main><h1>选择查看范围</h1><p>各范围单独展示。查看后，使用浏览器返回键切换到其他范围。</p>'
+            + items + '<nav><a href="/maimi/ai/">返回 AI 平台</a></nav></main></html>').encode()
+    return Response(b"" if head else html, media_type="text/html", headers={**HEADERS, "Content-Length": str(len(html))})
+
+
+def viewer_choices(user, grant):
+    from .hr_permissions import choices
+    views = choices(user)
+    if (not views or not all(VIEW_ID.fullmatch(key) for key in views)
+            or tuple(item[1] for item in views.values()) != (grant if isinstance(grant, tuple) else (grant,))):
+        raise ValueError("Authorization changed")
+    return views
+
+
 @router.api_route(REPORT_PATH, methods=["GET", "HEAD"], include_in_schema=False)
 def dashboard(request: Request):
-    if os.getenv("MAIMI_DEPLOYMENT_MODE") != "production-ha" or request.scope.get("query_string"):
+    query = request.scope.get("query_string", b"")
+    view = re.fullmatch(rb"view=(s[0-9]{2}|d[0-9a-f]{16})", query)
+    if os.getenv("MAIMI_DEPLOYMENT_MODE") != "production-ha" or (query and not view):
         return Response(status_code=404, headers=HEADERS)
     actor = getattr(request.state, "user", None)
     if not isinstance(actor, dict):
@@ -128,8 +160,18 @@ def dashboard(request: Request):
         pin = _grants().get(user)
         if not pin:
             return denied
+        if isinstance(pin, tuple) or view:
+            views = viewer_choices(user, pin)
+            if not view:
+                return _menu(views, request.method == "HEAD")
+            selected = view[1].decode()
+            if selected not in views:
+                return denied
+            pin = views[selected][1]
         compressed = accepts_gzip(request.headers.get("accept-encoding", ""))
         payload = _report(pin, compressed)
+        if view and viewer_choices(user, _grants().get(user)) != views:
+            return denied
     except (OSError, ValueError, RuntimeError, KeyError, TypeError, EOFError):
         return _message(503, "人力看板暂时无法打开", "请稍后重试，或联系人力行政中心。")
     headers = {**HEADERS, "Content-Length": str(len(payload))}

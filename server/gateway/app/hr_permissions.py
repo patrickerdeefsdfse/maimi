@@ -14,7 +14,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
-from . import ai_hr, hr_refresh as api, iam_oauth
+from . import ai_hr, hr_refresh as api, iam_oauth, performance_publish
 
 router = APIRouter(include_in_schema=False)
 ROOT = Path("/mnt/maimi-objects/.hr-access-v1")
@@ -23,6 +23,7 @@ SCOPES = frozenset(f"s{i:02d}" for i in range(1, 36))
 DEPARTMENT = re.compile(r"d[a-f0-9]{16}")
 CONFLICT = "权限已变更，请刷新后核对，再重新提交。"
 DENIED = "仅指定的 HR 权限管理员可访问。"
+MULTI_PENDING = "多范围授权暂未启用，请稍后刷新再试。单个范围仍可正常授权。"
 PAGE = Path(__file__).with_name("portal_theme") / "hr_permissions.html"
 EXCEL = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 _EXPORT = BoundedSemaphore(1)
@@ -56,18 +57,36 @@ def _catalog():
     return c
 
 
-def _names():
-    # Optional private HR projection, never an authority for granting access.
-    try:
-        raw = _read("names.json", 4*1024*1024)
-    except FileNotFoundError:
-        return {}
+def _name_map(raw):
     names = api._object(raw)
     require(isinstance(names, dict) and all(
         ai_hr.EMPLOYEE.fullmatch(k) and isinstance(v, str) and 0 < len(v) <= 128
         and v.isprintable() and v.strip() == v and not ai_hr.EMPLOYEE.fullmatch(v)
         for k, v in names.items()))
     return names
+
+
+def _names():
+    # These optional, private projections are for display only. A performance
+    # assignment never grants BI rights, and a BI name wins on disagreement.
+    try:
+        names = _name_map(_read("names.json", 4*1024*1024))
+    except FileNotFoundError:
+        names = {}
+    try:
+        raw = performance_publish.read(performance_publish.ROOT / "names.json", 4*1024*1024)
+    except FileNotFoundError:
+        return names
+    return {**_name_map(raw), **names}
+
+
+def _multi_enabled():
+    # Older replicas can read only string grants. Require the deployment
+    # marker for new multi-grants, never for single grants or revocations.
+    try:
+        return _read("multi-v1.enabled", 1) == b"1"
+    except (OSError, ValueError, RuntimeError):
+        return False
 
 
 def _departments(scopes):
@@ -87,11 +106,26 @@ def _departments(scopes):
     return departments
 
 
-def _labels():
+def _snapshot():
     manifest = ai_hr._manifest()
     require(set(manifest) == {"version", "scopes"} and type(manifest["version"]) is int
             and manifest["version"] == 2)
-    return {**_catalog()["scopes"], **_departments(manifest["scopes"])}
+    labels = {**_catalog()["scopes"], **_departments(manifest["scopes"])}
+    return labels, manifest["scopes"]
+
+
+def _labels():
+    return _snapshot()[0]
+
+
+def _scope_ids(value):
+    return [value] if isinstance(value, str) else value
+
+
+def _valid_ids(ids, allowed, minimum):
+    return (isinstance(ids, list) and minimum <= len(ids) <= len(allowed)
+            and all(isinstance(key, str) and key in allowed for key in ids)
+            and len(ids) == len(set(ids)))
 
 
 def _acl(allowed=None):
@@ -101,8 +135,9 @@ def _acl(allowed=None):
     state = api._object(raw)
     require(set(state) == {"serial", "grants"} and type(state["serial"]) is int and state["serial"] >= 1)
     grants = state["grants"]
-    require(isinstance(grants, dict) and all(ai_hr.EMPLOYEE.fullmatch(k) and v in allowed
-                                           for k, v in grants.items()))
+    require(isinstance(grants, dict) and all(
+        ai_hr.EMPLOYEE.fullmatch(k) and (v in allowed if isinstance(v, str) else _valid_ids(v, allowed, 2))
+        for k, v in grants.items()))
     return state, sha256(raw).hexdigest()
 
 
@@ -110,7 +145,17 @@ def resolve(scopes):
     """The data publisher writes only chart digests. It cannot restore old grants."""
     _departments(scopes)
     grants = _acl(scopes)[0]["grants"]
-    return {employee: scopes[scope] for employee, scope in grants.items()}
+    return {employee: scopes[value] if isinstance(value, str) else tuple(scopes[s] for s in value)
+            for employee, value in grants.items()}
+
+
+def choices(user):
+    """Return only the authenticated user's scope labels and current immutable digests."""
+    if not isinstance(user, str) or not ai_hr.EMPLOYEE.fullmatch(user):
+        return {}
+    labels, pins = _snapshot()
+    value = _acl(labels)[0]["grants"].get(user, [])
+    return {key: (labels[key], pins[key]) for key in _scope_ids(value)}
 
 
 def _manager(request, actor):
@@ -146,16 +191,19 @@ def locked():
 
 def _view(doc, revision, labels, names):
     keys = sorted(SCOPES) + sorted(labels.keys() - SCOPES, key=labels.get)
+    grants = []
+    for employee, value in sorted(doc["grants"].items()):
+        selected = _scope_ids(value)
+        grants.append(dict(employee=employee, name=names.get(employee, ""), scope=selected[0], scopes=selected))
     return dict(revision=revision, scopes=[dict(id=k, name=labels[k]) for k in keys],
-                grants=[dict(employee=k, name=names.get(k, ""), scope=v)
-                        for k, v in sorted(doc["grants"].items())])
+                grants=grants, multiEnabled=_multi_enabled())
 
 
 def _encode(doc):
     return json.dumps(doc, separators=(",", ":"), sort_keys=True).encode()
 
 
-def _commit(doc, user, before, labels):
+def _commit(doc, user, before, labels, *, multi=False):
     body = _encode(doc)
     if len(body) > 2*1024*1024:
         api.reject(413, "权限人数超过当前容量。")
@@ -179,6 +227,8 @@ def _commit(doc, user, before, labels):
                 os.fsync(f.fileno())
         if _labels() != labels or _acl(labels)[1] != before:
             api.reject(409, CONFLICT)
+        if multi and not _multi_enabled():
+            api.reject(409, MULTI_PENDING)
         os.replace(stage, ROOT / "access.json")
     finally:
         stage.unlink(missing_ok=True)
@@ -189,18 +239,31 @@ def _edit(raw, user):
     labels = _labels()
     try:
         payload = api._object(raw)
-        action, ids, scope = (payload[k] for k in ("action", "employees", "scope"))
-        require(set(payload) == {"revision", "action", "employees", "scope"}
-                and action in ("add", "change", "remove") and isinstance(scope, str)
-                and (scope == "" if action == "remove" else scope in labels)
+        action, ids = payload["action"], payload["employees"]
+        field = "scopes" if "scopes" in payload else "scope"
+        require(set(payload) == {"revision", "action", "employees", field}
+                and action in ("add", "change", "remove")
                 and isinstance(ids, list) and 1 <= len(ids) <= 200
                 and all(isinstance(i, str) and ai_hr.EMPLOYEE.fullmatch(i) for i in ids)
                 and len(set(ids)) == len(ids))
+        value = payload[field]
+        if action == "remove":
+            require(value == ([] if field == "scopes" else ""))
+            scope = None
+        elif field == "scope":
+            require(isinstance(value, str) and value in labels)
+            scope = value
+        else:
+            require(_valid_ids(value, labels, 1))
+            scope = value[0] if len(value) == 1 else value
     except (TypeError, ValueError, KeyError, RecursionError, OverflowError):
         api.reject(400, "请检查工号、查看范围和操作，每批最多 200 个不同工号。")
     state, revision = _acl(labels)
     if payload["revision"] != revision:
         api.reject(409, CONFLICT)
+    multi = isinstance(scope, list)
+    if multi and not _multi_enabled():
+        api.reject(409, MULTI_PENDING)
     grants = state["grants"]
     if action == "add" and any(i in grants for i in ids):
         api.reject(409, "包含已授权工号，本批未保存。已有权限请使用修改。")
@@ -215,10 +278,25 @@ def _edit(raw, user):
         else:
             grants[i] = scope
     state["serial"] += 1
-    return _view(state, _commit(state, user, revision, labels), labels, names)
+    return _view(state, _commit(state, user, revision, labels, multi=multi), labels, names)
 
 
-def _workbook(rows, labels):
+def _scope_cells(value, labels):
+    # Leave room for Excel's per-cell limits. Repeat the employee on continuation
+    # rows rather than allowing a writer to truncate long department lists.
+    lines, length = [], 0
+    for key in _scope_ids(value):
+        label = labels[key]
+        size = len(label.encode("utf-16-le")) // 2
+        if lines and (len(lines) >= 254 or length + size + 1 > 32767):
+            yield "\n".join(lines)
+            lines, length = [], 0
+        length += size + bool(lines)
+        lines.append(label)
+    yield "\n".join(lines)
+
+
+def _workbook(rows):
     from openpyxl import Workbook
     from openpyxl.cell import WriteOnlyCell
     from openpyxl.styles import Alignment, Font, PatternFill
@@ -246,7 +324,7 @@ def _workbook(rows, labels):
 
     sheet.append([cell("工号", True), cell("姓名", True), cell("当前查看范围", True)])
     for employee, name, scope in rows:
-        sheet.append([cell(employee), cell(name) if name else None, cell(labels[scope])])
+        sheet.append([cell(employee), cell(name) if name else None, cell(scope)])
     buffer = BytesIO()
     book.save(buffer)
     return buffer.getvalue()
@@ -274,8 +352,9 @@ def _export(req, actor, raw):
         if not grants:
             api.reject(400, "暂无可导出的查看权限。")
         names = _names()
-        rows = [(i, names.get(i, ""), grants[i]) for i in sorted(grants if ids is None else ids)]
-        data = _workbook(rows, labels)
+        rows = [(i, names.get(i, ""), cell) for i in sorted(grants if ids is None else ids)
+                for cell in _scope_cells(grants[i], labels)]
+        data = _workbook(rows)
         _manager(req, actor)
         if revision != _acl(labels)[1] or labels != _labels() or names != _names():
             api.reject(409, CONFLICT)
