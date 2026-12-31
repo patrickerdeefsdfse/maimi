@@ -1,4 +1,4 @@
-"""Bing runs with no site packages in a child, even when the gateway has dependencies."""
+"""The standalone public page reader needs no gateway dependencies."""
 import json
 import os
 from pathlib import Path
@@ -7,18 +7,18 @@ import sys
 import unittest
 
 
-class SearchChildTests(unittest.TestCase):
-    def test_standalone_child_rejects_empty_query_before_dns(self):
-        program = Path(__file__).resolve().parents[1] / 'gateway' / 'app' / 'connector_search_bing.py'
+class ReaderChildTests(unittest.TestCase):
+    def test_standalone_reader_rejects_loopback_before_dns(self):
+        program = Path(__file__).resolve().parents[1] / 'gateway' / 'app' / 'connector_web_reader.py'
         environment = {'PATH': os.defpath}
         if os.name == 'nt':
             environment['SYSTEMROOT'] = os.environ['SYSTEMROOT']
         result = subprocess.run(
             [sys.executable, '-I', '-S', '-B', str(program)],
-            input=b'{"query":"","count":1}',
+            input=b'https://127.0.0.1/',
             capture_output=True,
             env=environment,
             timeout=5,
             check=True,
         )
-        self.assertEqual(json.loads(result.stdout), {'error': 'connector_arguments_invalid', 'status': 400})
+        self.assertEqual(json.loads(result.stdout), {'error': 'web_url_denied'})

@@ -22,7 +22,6 @@ _INTERNAL = {
     '/internal/personal-cloud/model/v1/session': 'worker_model_setup',
     '/internal/personal-cloud/model/v1/vision-capability': 'worker_model_setup',
     '/internal/personal-cloud/search/messages': 'worker_search',
-    '/internal/personal-cloud/search/bing': 'worker_search',
 }
 _ROOT_ASSETS = frozenset((
     '/manifest.webmanifest', '/favicon.svg', '/favicon-dark.svg', '/apple-touch-icon.png',

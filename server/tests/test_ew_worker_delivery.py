@@ -19,7 +19,9 @@ class WorkerDelivery(unittest.TestCase):
         overlay = {path for stmt in stage.body
                    if isinstance(stmt, ast.For) and isinstance(stmt.target, ast.Name)
                    and stmt.target.id == "relative" for path in ast.literal_eval(stmt.iter)}
-        common = ("dsh/toolkit/connector-failure.mjs", "dsh/toolkit/adapter/index.mjs")
+        common = ("dsh/toolkit/connector-failure.mjs", "dsh/toolkit/adapter/index.mjs",
+                  "personal-cloud/official-search-provider.mjs", "personal-cloud/search-host.mjs",
+                  "personal-cloud/search-loopback.mjs", "personal-cloud/search-permits.mjs")
         self.assertTrue(set(common) <= overlay)
         # The Dockerfile copies the outputs bridge for both roles after the overlay.
         shared = (*common, "personal-cloud/outputs-bridge.mjs")

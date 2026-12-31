@@ -173,16 +173,15 @@ function render(v){
  if(production){
   table('production-hosts',V.hostsRows(v));table('production-observers',V.observerRows(v));
   table('production-network',Object.entries(v.hosts || {}).flatMap(([role,h])=>{
-    const mem=h.redis_memory || {}, probe=h.search_egress || {};
-    if (h.status!=='observed' || (!mem.status && !probe.status)) return [];
+    const mem=h.redis_memory || {};
+    if (h.status!=='observed' || !mem.status) return [];
     const pct=mem.status==='observed' && Number.isFinite(mem.used_percent) ? mem.used_percent : null;
     const water=pct===null?'—':pct.toFixed(1)+'% · '+(pct>=90?'高水位':pct>=70?'预警':'正常');
-    const net=({reachable:'可达',available:'可达',unreachable:'不可达',unavailable:'未能确认'})[probe.status] || '—';
     const aof=mem.aof || {};
     const write=aof.status==='disabled'?'未启用':aof.status==='observed'
       ? valueLabel(aof.bytes,'bytes')+' · '+(({ok:'写入正常',error:'写入失败'})[aof.write_state] || '写入状态未确认')
       : '—';
-    return [[role,mem.status==='observed'?V.bytes(mem.used_bytes)+' / '+V.bytes(mem.limit_bytes):'—',water,write,net,V.timestamp(probe.checked_at)]];
+    return [[role,mem.status==='observed'?V.bytes(mem.used_bytes)+' / '+V.bytes(mem.limit_bytes):'—',water,write]];
   }));
   table('production-nas',['A1','A2','C'].map(role=>{const h=v.hosts?.[role]??{},n=h.status==='observed'?h.nas??{}:{};return [role,n.status==='observed'?'已挂载并采集':V.label(n.status??'unavailable'),n.source??'未知',V.bytes(n.available_bytes)+' / '+V.bytes(n.total_bytes),typeof n.inodes_available==='number'?n.inodes_available:'未知'];}));
   table('production-entry',Object.entries(v.entry_observers??{}).flatMap(([role,entries])=>Object.entries(entries).map(([name,e])=>[role,name,({placeholder_ready:'仍为负载均衡测试页',unqualified:'应用健康契约待确认',available:'检查通过',application_ready:'应用依赖就绪',unavailable:'未完成检查',unhealthy:'检查未通过'})[e.status]??'未知',e.dns==='passed'?'解析通过':e.dns==='explicit_address_not_dns_test'?'指定地址，未测 DNS':e.dns==='failed'?'解析失败':'未检查',e.tls_verified?'证书校验通过':e.tls==='not_applicable_private_http'?'内部 HTTP':'未完成证书验证',Number.isFinite(e.certificate_days_remaining)?e.certificate_days_remaining+' 天':'—',V.reasons[e.reason]??e.reason??'—'])));

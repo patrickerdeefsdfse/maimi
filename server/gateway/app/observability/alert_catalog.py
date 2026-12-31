@@ -15,9 +15,6 @@ GUIDES = {
     'HARD_FAILURE_RECOVERY_NOT_ACCEPTED': (
         '集群断电或网络分区后的业务接续尚未验收',
         '查看最近的故障切换演练记录，确认应用与数据恢复结果。'),
-    'SECONDARY_SEARCH_EGRESS_UNREACHABLE': (
-        '备用搜索的 HTTPS 出口探测失败',
-        '核对该主机最近一次备用搜索探测和出口策略；此项仅反映备用搜索。'),
     'REDIS_MEMORY_UNAVAILABLE': (
         'Redis 内存采样暂不可用', '检查该节点采集器的连接状态与采样时间。'),
     'REDIS_MEMORY_HIGH': (

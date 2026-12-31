@@ -26,7 +26,6 @@ from .builtin_skill_grants import READONLY_CONNECTORS, granted_readonly_connecto
 from .request_trace import current as request_trace, remember
 from .iam_oauth import IAMFailure
 from .connector_web_reader import WebReadFailure, public_url, read_public_page_async
-from .connector_search_bing import search_bing
 
 PROTOCOL = "megmeet-connectors-v1"
 VERSION = "1.0.0"
@@ -151,7 +150,7 @@ class ConnectorService:
     def __init__(self, store, cipher, transport=None, page_reader=read_public_page_async):
         self.store, self.cipher, self.page_reader = store, cipher, page_reader
         from .connector_official_search import ManagedSearch
-        self.managed_search = ManagedSearch(transport=transport, bing=search_bing)
+        self.managed_search = ManagedSearch(transport=transport)
 
     def seal(self, owner, value):
         return self.cipher.encrypt(json.dumps({"owner": owner, "value": value}, separators=(",", ":")).encode()).decode()

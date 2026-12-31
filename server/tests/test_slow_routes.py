@@ -78,7 +78,6 @@ class Routes(unittest.TestCase):
     def test_fixed_labels_and_exclusions(self):
         paths = {
             '/internal/personal-cloud/search/messages': 'worker_search',
-            '/internal/personal-cloud/search/bing': 'worker_search',
             '/internal/personal-cloud/model/v1/chat/completions': 'worker_model',
             '/internal/personal-cloud/model/v1/vision-capability': 'worker_model_setup',
             '/v1/personal-model/chat/completions': 'model',
@@ -100,6 +99,8 @@ class Routes(unittest.TestCase):
         }
         for path, kind in paths.items():
             self.assertEqual(http.route_kind(path), kind, path)
+        self.assertEqual({path for path, kind in http._INTERNAL.items() if kind == 'worker_search'},
+                         {'/internal/personal-cloud/search/messages'})
 
     def test_private_values_cannot_be_counters(self):
         meter = http.Histogram()

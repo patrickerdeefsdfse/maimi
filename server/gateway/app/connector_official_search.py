@@ -9,22 +9,16 @@ from .desktop_auth import TrustedActor, validate_trusted_actor
 from .iam_oauth import IAMFailure
 from . import personal_model_proxy as models
 from .personal_search import (SearchFailure, fail, observe_official_result, official_messages,
-                              public_url, QUERY_PREFIX, SEARCH_MODEL)
+                              QUERY_PREFIX, SEARCH_CODES, SEARCH_MODEL)
 
-FALLBACK_CODES = frozenset((
-    'SEARCH_MODEL_UNAVAILABLE_FOR_ACCOUNT', 'SEARCH_UPSTREAM_UNSUPPORTED',
-    'SEARCH_UPSTREAM_UNAVAILABLE', 'SEARCH_RESPONSE_INVALID', 'SEARCH_TIMEOUT',
-    'SEARCH_BUSY', 'SEARCH_NO_RESULT',
-))
 LOGGER = logging.getLogger('megmeet.managed-search')
 
 
-def observation(provider, code='NONE', status=0):
+def observation(code, status=0):
     # Fixed enums only: no identities, queries, credentials or provider text.
-    provider = provider if provider in ('deepseek-official', 'bing') else 'unknown'
-    code = code if code in FALLBACK_CODES | {'NONE', 'SEARCH_AUTH_REQUIRED', 'SEARCH_SCOPE_REVOKED', 'SEARCH_BING_FAILED'} else 'SEARCH_FAILED'
+    code = code if code in SEARCH_CODES else 'SEARCH_FAILED'
     status = status if type(status) is int and 100 <= status <= 599 else 0
-    LOGGER.warning('MEGMEET_MANAGED_SEARCH provider=%s code=%s upstream_status=%s', provider, code, status)
+    LOGGER.warning('MEGMEET_MANAGED_SEARCH provider=deepseek-official code=%s upstream_status=%s', code, status)
 
 
 def official_sources(value, count):
@@ -49,9 +43,9 @@ def official_sources(value, count):
 
 
 class ManagedSearch:
-    def __init__(self, *, broker_factory=models.get_broker, transport=None, bing=None,
-                 parallel=4, official_timeout=60, total_timeout=85, watch_interval=0.5):
-        self.broker_factory, self.transport, self.bing = broker_factory, transport, bing
+    def __init__(self, *, broker_factory=models.get_broker, transport=None,
+                 parallel=4, official_timeout=60, total_timeout=65, watch_interval=0.5):
+        self.broker_factory, self.transport = broker_factory, transport
         self.gate = asyncio.Semaphore(parallel)
         self.official_timeout, self.total_timeout, self.watch_interval = official_timeout, total_timeout, watch_interval
 
@@ -100,52 +94,24 @@ class ManagedSearch:
                                else '部分检索未完成，已保留成功取得的来源。')
                 return {'query': args['query'], 'sources': sources, 'truncated': truncated or partial,
                         'untrusted_external_content': True, 'search_provider': 'deepseek-official',
-                        'fallback_reason': None, 'search_warnings': value.get('search_warnings', []),
+                        'search_warnings': value.get('search_warnings', []),
                         'search_notice': notice}
             except SearchFailure as exc:
-                reason, status = exc.code, getattr(exc, 'upstream_status', 0)
-                if reason not in FALLBACK_CODES:
-                    observation('deepseek-official', reason, status)
-                    raise
-            except IAMFailure as exc:
-                if getattr(exc, 'status', 0) < 500:
-                    fail('SEARCH_AUTH_REQUIRED', 401)
-                reason, status = 'SEARCH_UPSTREAM_UNAVAILABLE', 0
-            except (TimeoutError, httpx.TimeoutException):
-                reason, status = 'SEARCH_TIMEOUT', 0
-            except httpx.HTTPError:
-                reason, status = 'SEARCH_UPSTREAM_UNAVAILABLE', 0
-            except (ValueError, TypeError, KeyError, AttributeError):
-                reason, status = 'SEARCH_RESPONSE_INVALID', 0
-            observation('deepseek-official', reason, status)
-            await validate(actor)
-            try:
-                if not self.bing:
-                    fail('SEARCH_BING_FAILED')
-                value = await self.bing(dict(args))
-                if not isinstance(value, dict) or not isinstance(value.get('sources'), list):
-                    fail('SEARCH_BING_FAILED')
-                sources, seen = [], set()
-                for entry in value['sources']:
-                    if not isinstance(entry, dict) or not public_url(entry.get('url')) or entry['url'] in seen:
-                        continue
-                    seen.add(entry['url'])
-                    source = {'url': entry['url']}
-                    for key, limit in (('title', 300), ('snippet', 2000)):
-                        if isinstance(entry.get(key), str): source[key] = entry[key][:limit]
-                    sources.append(source)
-                if not sources:
-                    fail('SEARCH_BING_FAILED')
-                observation('bing')
-                return {'query': args['query'], 'sources': sources[:args['count']],
-                        'truncated': len(sources) > args['count'], 'untrusted_external_content': True,
-                        'search_provider': 'bing', 'fallback_reason': reason,
-                        'search_notice': 'DeepSeek 官方联网搜索暂不可用，本次结果来自 Bing。'}
-            except asyncio.CancelledError:
+                observation(exc.code, exc.upstream_status)
                 raise
-            except Exception:
-                observation('bing', 'SEARCH_BING_FAILED')
-                fail('SEARCH_BING_FAILED')
+            except IAMFailure as exc:
+                if exc.status >= 500:
+                    reason, status = 'SEARCH_UPSTREAM_UNAVAILABLE', 503
+                else:
+                    reason, status = 'SEARCH_AUTH_REQUIRED', 401
+            except (TimeoutError, httpx.TimeoutException):
+                reason, status = 'SEARCH_TIMEOUT', 504
+            except httpx.HTTPError:
+                reason, status = 'SEARCH_UPSTREAM_UNAVAILABLE', 502
+            except (ValueError, TypeError, KeyError, AttributeError):
+                reason, status = 'SEARCH_RESPONSE_INVALID', 502
+            observation(reason)
+            fail(reason, status)
 
         acquired = False
         work = guard = None
@@ -165,8 +131,7 @@ class ManagedSearch:
                     fail('SEARCH_SCOPE_REVOKED', 403)
                 result = await work
                 await validate(actor)
-                if result['search_provider'] == 'deepseek-official':
-                    observe_official_result(result['search_warnings'], len(result['sources']), managed=True)
+                observe_official_result(result['search_warnings'], len(result['sources']), managed=True)
                 return result
         except TimeoutError:
             fail('SEARCH_TIMEOUT', 504)

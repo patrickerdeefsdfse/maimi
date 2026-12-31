@@ -2,12 +2,9 @@
 // choose a task. The captured task/lease/generation is held until search ends.
 import { timingSafeEqual } from 'node:crypto';
 import { createSearchPermits, deny, TICKET } from './search-permits.mjs';
-import { createSearchLoopback } from './search-loopback.mjs';
+import { createSearchLoopback, safeSearchCode } from './search-loopback.mjs';
 
 const MTT=/^mtt_[A-Za-z0-9_-]{43}$/;
-const SAFE=new Set(['SEARCH_AUTH_REQUIRED','SEARCH_SCOPE_REVOKED','SEARCH_SELECTION_CHANGED','SEARCH_NOT_SELECTED',
- 'SEARCH_MODEL_UNAVAILABLE_FOR_ACCOUNT','SEARCH_UPSTREAM_UNSUPPORTED','SEARCH_UPSTREAM_UNAVAILABLE','SEARCH_RESPONSE_INVALID',
- 'SEARCH_TIMEOUT','SEARCH_BUSY','SEARCH_REQUEST_INVALID','SEARCH_REPLAY','SEARCH_NO_RESULT','SEARCH_BING_FAILED']);
 const matches=(left,right)=>typeof left==='string'&&Buffer.byteLength(left)===Buffer.byteLength(right)&&timingSafeEqual(Buffer.from(left),Buffer.from(right));
 async function boundedJson(stream,maximum=8192){let size=0;const parts=[];for await(const part of stream||[]){size+=part.byteLength;if(size>maximum)deny('SEARCH_REQUEST_INVALID',413);parts.push(Buffer.from(part));}try{return JSON.parse(Buffer.concat(parts).toString('utf8'));}catch{deny('SEARCH_REQUEST_INVALID',400);}}
 
@@ -17,13 +14,12 @@ export function createSearchHost({consumeToolTicket,resolveScope,validateTask,ro
  const permits=createSearchPermits({resolveTask:resolveScope,authorize:validateTask,
   onRelease:permit=>{const grant=grants.get(permit.id);if(grant){grants.delete(permit.id);grant.signal?.removeEventListener('abort',grant.abort);grant.finish();}}});
  const loopback=createSearchLoopback({permits,remote:async(operation,body,{lease,signal})=>{
-   const path=operation==='messages'?'messages':operation==='fallback'?'bing':null;
-   if(!path)deny('SEARCH_REQUEST_INVALID',400);
+   if(operation!=='messages')deny('SEARCH_REQUEST_INVALID',400);
    let response;
-   try{response=await fetchImpl(new URL('/internal/personal-cloud/search/'+path,modelBase),{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+lease,'Content-Type':'application/json'},body:JSON.stringify(body),signal});}
+   try{response=await fetchImpl(new URL('/internal/personal-cloud/search/messages',modelBase),{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+lease,'Content-Type':'application/json'},body:JSON.stringify(body),signal});}
    catch(error){if(signal.aborted)deny('SEARCH_SCOPE_REVOKED');deny(error?.name==='TimeoutError'?'SEARCH_TIMEOUT':'SEARCH_UPSTREAM_UNAVAILABLE',502);}
    let value;try{value=await boundedJson(response.body,512*1024);}catch{deny('SEARCH_RESPONSE_INVALID',502);}
-   if(!response.ok)deny(SAFE.has(value?.code)?value.code:'SEARCH_SCOPE_REVOKED',response.status);
+   if(!response.ok)deny(safeSearchCode(value?.code),response.status);
    return value;
  }});
  async function handle(req,res){
@@ -45,7 +41,7 @@ export function createSearchHost({consumeToolTicket,resolveScope,validateTask,ro
    held.signal?.addEventListener('abort',held.abort,{once:true});
    if(held.signal?.aborted){permits.release(credential);deny('SEARCH_SCOPE_REVOKED');}
    reply(200,{ticket:credential});
-  }catch(error){if(credential)permits.release(credential);reply(Number.isInteger(error?.status)?error.status:403,{code:SAFE.has(error?.code)?error.code:'SEARCH_SCOPE_REVOKED'});}
+  }catch(error){if(credential)permits.release(credential);reply(Number.isInteger(error?.status)?error.status:403,{code:safeSearchCode(error?.code)});}
   finally{grant?.finish?.();}
  }
  return {handle,callback:(body,context)=>permits.callback(body,context),revokeTask:task=>permits.revokeTask(task),get busy(){return permits.busy;}};

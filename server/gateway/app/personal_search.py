@@ -24,8 +24,8 @@ from . import personal_cloud as cloud
 from . import personal_model_proxy as models
 from .iam_oauth import IAMFailure
 
-PREFIX = '/internal/personal-cloud/search/'
-INTERNAL_PATHS = frozenset(PREFIX + name for name in ('messages', 'bing'))
+MESSAGES_PATH = '/internal/personal-cloud/search/messages'
+INTERNAL_PATHS = frozenset((MESSAGES_PATH,))
 SID = re.compile(r'(?:session-)?[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}', re.I)
 TICKET = re.compile(r'mst_[A-Za-z0-9_-]{43}')
 QUERY_PREFIX = 'Perform a web search for the query: '
@@ -192,18 +192,18 @@ SEARCH_TOOL_ERRORS = {
     'request_too_large': ('TOOL_INPUT_INVALID', 'SEARCH_RESPONSE_INVALID', 502),
 }
 
-NATIVE_CODES = frozenset((
+SEARCH_CODES = frozenset((
     'NONE', 'SEARCH_REQUEST_INVALID', 'SEARCH_AUTH_REQUIRED', 'SEARCH_SCOPE_REVOKED',
     'SEARCH_MODEL_UNAVAILABLE_FOR_ACCOUNT', 'SEARCH_UPSTREAM_UNSUPPORTED',
     'SEARCH_UPSTREAM_UNAVAILABLE', 'SEARCH_RESPONSE_INVALID', 'SEARCH_TIMEOUT',
-    'SEARCH_BUSY', 'SEARCH_NO_RESULT', 'SEARCH_UNAVAILABLE', 'SEARCH_BING_FAILED',
+    'SEARCH_BUSY', 'SEARCH_NO_RESULT', 'SEARCH_UNAVAILABLE',
 ))
 
 
 def native_observation(code, upstream_status=0):
     # Request terminal observation also covers failures before provider dispatch.
     # Occurrences can overlap the upstream observation; these are not request IDs.
-    safe = code if isinstance(code, str) and code in NATIVE_CODES else 'SEARCH_UNAVAILABLE'
+    safe = code if isinstance(code, str) and code in SEARCH_CODES else 'SEARCH_UNAVAILABLE'
     status = upstream_status if type(upstream_status) is int and 100 <= upstream_status <= 599 else 0
     logging.getLogger('megmeet.managed-search').warning(
         'MEGMEET_OFFICIAL_SEARCH code=%s upstream_status=%s', safe, status)
@@ -226,8 +226,7 @@ def observe_official_result(warnings, source_count, *, managed=False):
 
 
 def search_detail(reason, upstream_status=200):
-    # A second fixed-enum marker refines failures without changing the existing
-    # worker fallback contract or copying upstream error bodies into logs.
+    # Only fixed reasons may enter logs, never upstream error bodies.
     reason = reason if reason in SEARCH_DETAIL_REASONS else 'ENVELOPE_INVALID'
     status = upstream_status if type(upstream_status) is int and 100 <= upstream_status <= 599 else 0
     logging.getLogger('megmeet.managed-search').warning(
@@ -445,10 +444,10 @@ async def official_messages(actor, body, *, actor_validator, broker_factory=mode
 
 
 class PersonalSearch:
-    def __init__(self, *, authority=None, broker_factory=models.get_broker, budget=None, bing=None,
+    def __init__(self, *, authority=None, broker_factory=models.get_broker, budget=None,
                  transport=None, parallel=4, total_timeout=65):
         self.authority = authority or WorkerAuthority()
-        self.broker_factory, self.budget, self.bing, self.transport = broker_factory, budget, bing, transport
+        self.broker_factory, self.budget, self.transport = broker_factory, budget, transport
         self.gate, self.total_timeout = asyncio.Semaphore(parallel), total_timeout
 
     async def guarded(self, access, operation):
@@ -469,15 +468,11 @@ class PersonalSearch:
             work.cancel(); guard.cancel()
             await asyncio.gather(work, guard, return_exceptions=True)
 
-    async def dispatch(self, lease, envelope, operation):
-        if operation not in ('messages', 'bing') or not fields(envelope, ('native_session_id', 'invocation_id', 'body')):
+    async def dispatch(self, lease, envelope):
+        if not fields(envelope, ('native_session_id', 'invocation_id', 'body')):
             fail('SEARCH_REQUEST_INVALID', 400)
         body = envelope['body']
-        if operation == 'messages':
-            validate_search(body)
-        elif (not fields(body, ('query', 'count')) or not isinstance(body['query'], str) or not body['query'].strip()
-              or len(body['query']) > 400 or type(body['count']) is not int or not 1 <= body['count'] <= 10):
-            fail('SEARCH_REQUEST_INVALID', 400)
+        validate_search(body)
         acquired = False
         try:
             async with asyncio.timeout(self.total_timeout):
@@ -490,28 +485,6 @@ class PersonalSearch:
                 await self.authority.verify(access)
                 if self.budget:
                     await self.budget(access.actor.user_no)
-                if operation == 'bing':
-                    if not self.bing:
-                        fail('SEARCH_BING_FAILED')
-                    async def read_bing():
-                        try:
-                            value = await self.bing(body)
-                        except (SearchFailure, asyncio.CancelledError):
-                            raise
-                        except Exception:
-                            fail('SEARCH_BING_FAILED')
-                        if not isinstance(value, dict) or not isinstance(value.get('sources'), list):
-                            fail('SEARCH_BING_FAILED')
-                        sources = []
-                        for entry in value['sources'][:body['count']]:
-                            if not isinstance(entry, dict) or not public_url(entry.get('url')):
-                                continue
-                            saved = {'url': entry['url']}
-                            for key, limit in (('title', 300), ('snippet', 2000)):
-                                if isinstance(entry.get(key), str): saved[key] = entry[key][:limit]
-                            sources.append(saved)
-                        return {'sources': sources, 'truncated': len(value['sources']) > body['count']}
-                    return await self.guarded(access, read_bing)
                 async def validate(actor):
                     await self.authority.verify(access)
                     if actor != access.actor: fail('SEARCH_AUTH_REQUIRED', 401)
@@ -547,37 +520,33 @@ def service():
     global _service
     if _service is None:
         from .enterprise_connectors import service as connectors
-        from .connector_search_bing import search_bing
-        _service = PersonalSearch(budget=connectors().store.budget, bing=search_bing)
+        _service = PersonalSearch(budget=connectors().store.budget)
     return _service
 
 
-@router.post(PREFIX + '{operation}')
-async def search(request: Request, operation: str):
+@router.post(MESSAGES_PATH)
+async def search(request: Request):
     try:
-        if request.url.path not in INTERNAL_PATHS:
-            fail('SEARCH_REQUEST_INVALID', 404)
         header = request.headers.get('authorization', '')
         lease = header[7:] if header.startswith('Bearer ') else ''
         raw = bytearray()
         async for chunk in request.stream():
             raw.extend(chunk)
             if len(raw) > 8192: fail('SEARCH_REQUEST_INVALID', 413)
-        result = await service().dispatch(lease, json.loads(raw), operation)
-        if operation == 'messages':
-            sources = sum(len(block['content']) for block in result.get('content', [])
-                          if block.get('type') == 'web_search_tool_result')
-            if sources:
-                observe_official_result(result.get('search_warnings', []), sources)
-            else:
-                native_observation('SEARCH_NO_RESULT', 200)
+        result = await service().dispatch(lease, json.loads(raw))
+        sources = sum(len(block['content']) for block in result.get('content', [])
+                      if block.get('type') == 'web_search_tool_result')
+        if sources:
+            observe_official_result(result.get('search_warnings', []), sources)
+        else:
+            native_observation('SEARCH_NO_RESULT', 200)
         return JSONResponse(result, headers=HEADERS)
     except SearchFailure as exc:
-        if operation == 'messages': native_observation(exc.code, exc.upstream_status)
+        native_observation(exc.code, exc.upstream_status)
         return JSONResponse({'code': exc.code, 'error': {'message': exc.code}}, status_code=exc.status, headers=HEADERS)
     except (ValueError, TypeError):
-        if operation == 'messages': native_observation('SEARCH_REQUEST_INVALID')
+        native_observation('SEARCH_REQUEST_INVALID')
         return JSONResponse({'code': 'SEARCH_REQUEST_INVALID'}, status_code=400, headers=HEADERS)
     except Exception:
-        if operation == 'messages': native_observation('SEARCH_UNAVAILABLE')
+        native_observation('SEARCH_UNAVAILABLE')
         return JSONResponse({'code': 'SEARCH_UNAVAILABLE'}, status_code=503, headers=HEADERS)

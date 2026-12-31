@@ -37,9 +37,11 @@ def checksum(path):
 
 def source_digests(source, role):
     digests = {target: checksum(source / path) for target, path in ROLE_FILES[role].items()}
-    # Both workers import the same response adapter. An inherited copy from a
-    # prior image may have a different export surface than the current worker.
+    # Both roles share the response adapter and the native search bridge.
+    # Reject stale modules inherited from either parent image.
     for relative in ("dsh/toolkit/connector-failure.mjs", "dsh/toolkit/adapter/index.mjs",
+                     "personal-cloud/official-search-provider.mjs", "personal-cloud/search-host.mjs",
+                     "personal-cloud/search-loopback.mjs", "personal-cloud/search-permits.mjs",
                      "personal-cloud/outputs-bridge.mjs"):
         digests[relative] = checksum(source / relative)
     for skill in (source / "dsh/toolkit/skills").glob("*/SKILL.md"):

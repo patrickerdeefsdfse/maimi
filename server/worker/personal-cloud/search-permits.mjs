@@ -37,7 +37,7 @@ export function createSearchPermits({ resolveTask, authorize, now = Date.now, li
     const id = 'mst_' + randomBytes(32).toString('base64url');
     const permit = { id, scope: Object.freeze({ ...scope }), task, lease: task.lease,
       deadline: now() + 90000, controller: new AbortController(),
-      messagesUsed: false, fallbackUsed: false, lastCode: null, allowFallback: false };
+      messagesUsed: false, lastCode: null };
     permits.set(id, permit);
     permit.timer = setTimeout(() => release(id), 90000); permit.timer.unref?.();
     try { await verify(permit); return id; } catch (error) { release(id); throw error; }

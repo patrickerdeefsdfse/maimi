@@ -61,7 +61,7 @@ async def read_public_page_async(value: str) -> dict:
                     process.kill()
                 except ProcessLookupError:
                     pass
-                # Bing imports the synchronous reader in a stdlib-only child.
+                # Keep the synchronous reader usable in a stdlib-only child.
                 from anyio import CancelScope
                 with CancelScope(shield=True):
                     await process.wait()

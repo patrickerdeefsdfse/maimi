@@ -36,24 +36,39 @@ exec(compile(module,'maimi_ops_health.py','exec'),ns)
 def fixture(used):
     return ns['diagnostic_alerts']({'B1':{'status':'observed','redis_memory':{'status':'observed','used_bytes':used,'used_percent':used,'limit_bytes':100}}})
 assert not fixture(69) and fixture(70)[0]['severity']=='warning' and fixture(90)[0]['severity']=='critical'
-store('maimi_ops_health.py',module)
 head=" if role in ('B1','B2'):result['postgres']=observed(postgres)"
-replace('host_collect.py',head,head+"""
- from maimi_ops_health import redis_memory, search_egress
- try:
-  if role in ('B1','B2'):
+updated=head+"""
+ if role in ('B1','B2'):
+  from maimi_ops_health import redis_memory
+  try:
    result['redis_memory']=redis_memory(HOSTS[role][1])
-  else:
-   result['search_egress']=search_egress()
- except Exception:
-  result['redis_memory' if role in ('B1','B2') else 'search_egress']={'status':'unavailable'}
-""",hostsum)
+  except Exception:
+   result['redis_memory']={'status':'unavailable'}
+"""
+# Replace only the exact previously installed round4 hook. Install a missing
+# module before its first use, but retire the old caller before an upgrade.
+host=(code/'host_collect.py').read_bytes()
+before=head
+if head.encode()+b"\n from maimi_ops_health import redis_memory" in host:
+    start=host.index(head.encode())+len(head)
+    previous=host[start:start+310]
+    if hashlib.sha256(previous).hexdigest()!='9c59fdefa8e414b1c125b1a8256fb4302e221a97369bdb93f9e671534eb439ca':
+        raise RuntimeError('unrecognized host monitor hook')
+    before+=previous.decode()
+if not (code/'maimi_ops_health.py').exists():
+    store('maimi_ops_health.py',module)
+replace('host_collect.py',before,updated,hostsum)
+store('maimi_ops_health.py',module)
 if role in ('A1','A2'):
     hook=" out['alerts']=alerts(out)"
     replace('aggregate.py',hook,hook+"\n from maimi_ops_health import diagnostic_alerts\n out['alerts'].extend(diagnostic_alerts(out['hosts']))",aggsum)
 def run(*args):return subprocess.check_output(args,stderr=subprocess.PIPE,timeout=45)
 run('systemctl','start','maimi-monitor-host.service')
 sample=json.loads((root/'host.json').read_bytes())
-result=sample.get('redis_memory') or sample.get('search_egress')
-assert result and result.get('status') in ('reachable','unreachable','observed','unavailable')
+assert sample.get('role')==role
+result=sample.get('redis_memory')
+if role in ('B1','B2'):
+    assert result and result.get('status') in ('observed','unavailable')
+else:
+    assert result is None
 print(json.dumps(dict(sample=result,applied_sha=hashlib.sha256(module).hexdigest(),threshold_tests=3)))

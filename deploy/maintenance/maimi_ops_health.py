@@ -5,8 +5,6 @@ import os
 from pathlib import Path
 import socket
 import ssl
-import subprocess
-import time
 
 
 def redis_memory(address):
@@ -55,43 +53,16 @@ def redis_aof(fields):
             'write_state':{b'ok':'ok', b'err':'error'}.get(status,'unknown')}
 
 
-def search_egress():
-    # Five-minute independent expiry prevents every monitor tick from opening a connection.
-    cache=Path(os.environ.get("MAIMI_MONITOR_STATE", "/data/maimi-production/monitoring"))/"secondary-search-egress.json"
-    try:
-        sample=json.loads(cache.read_bytes())
-        if 0 <= time.time()-sample["checked_at"] < 300 and sample["status"] in ("reachable","unreachable"):
-            return sample
-    except (OSError,ValueError,KeyError,TypeError):
-        pass
-    result=subprocess.run(["curl","-q","--silent","--head","--noproxy","*","--proto","=https","--connect-timeout","2","--max-time","3",
-                           "--output","/dev/null","--write-out","%{http_code}","https://cn.bing.com/"],
-                          capture_output=True,timeout=5)
-    ok=result.returncode==0 and result.stdout.isdigit() and int(result.stdout)>=100
-    sample={"status":"reachable" if ok else "unreachable","checked_at":time.time(),"scope":"secondary_search_host_https"}
-    from tempfile import NamedTemporaryFile
-    try:
-        with NamedTemporaryFile(mode="w",dir=cache.parent,prefix=".maimi-egress-",delete=False) as tmp:
-            json.dump(sample,tmp)
-        os.replace(tmp.name,cache)
-    except OSError:
-        pass
-    return sample
-
-
 def diagnostic_alerts(hosts):
     out=[]
-    for role in ("A1","A2","C","B1","B2"):
+    for role in ("B1","B2"):
         host=hosts.get(role,{})
         if host.get("status")!="observed":
             continue
-        if role in ("B1","B2"):
-            m=host.get("redis_memory",{})
-            if m.get("status")!="observed":
-                out.append(dict(code="REDIS_MEMORY_UNAVAILABLE",scope=role,severity="warning",message="Redis 内存用量暂时无法采集"))
-            elif m["used_bytes"]*100 >= 70*m["limit_bytes"]:
-                out.append(dict(code="REDIS_MEMORY_HIGH",scope=role,severity="critical" if m["used_bytes"]*100>=90*m["limit_bytes"] else "warning",
-                                percent=m["used_percent"],message="Redis 会话缓存已使用至少 70% 的内存额度"))
-        elif host.get("search_egress",{}).get("status")=="unreachable":
-            out.append(dict(code="SECONDARY_SEARCH_EGRESS_UNREACHABLE",scope=role,severity="warning",message="备用公网检索的主机 HTTPS 出口不可达"))
+        m=host.get("redis_memory",{})
+        if m.get("status")!="observed":
+            out.append(dict(code="REDIS_MEMORY_UNAVAILABLE",scope=role,severity="warning",message="Redis 内存用量暂时无法采集"))
+        elif m["used_bytes"]*100 >= 70*m["limit_bytes"]:
+            out.append(dict(code="REDIS_MEMORY_HIGH",scope=role,severity="critical" if m["used_bytes"]*100>=90*m["limit_bytes"] else "warning",
+                            percent=m["used_percent"],message="Redis 会话缓存已使用至少 70% 的内存额度"))
     return out

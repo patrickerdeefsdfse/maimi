@@ -27,11 +27,11 @@ export function createOfficialFirstSearch({ DeepSeekSearchProvider, endpoint, ac
       signal.throwIfAborted();
       const ticket = await acquireScope();
       if (!TICKET.test(ticket || '')) stop('SEARCH_NATIVE_SCOPE_REQUIRED');
-      const call = async (operation, body) => {
+      const decision = async () => {
         signal.throwIfAborted();
-        const response = await fetchImpl(base.href + '/' + operation, { method: 'POST', redirect: 'error',
+        const response = await fetchImpl(base.href + '/decision', { method: 'POST', redirect: 'error',
           headers: { Authorization: 'Bearer ' + ticket, 'Content-Type': 'application/json' },
-          body: JSON.stringify(body), signal });
+          body: '{}', signal });
         const value = await json(response); signal.throwIfAborted();
         if (!response.ok) stop(value.code || 'WEB_UNAVAILABLE');
         return value;
@@ -43,24 +43,19 @@ export function createOfficialFirstSearch({ DeepSeekSearchProvider, endpoint, ac
         let result;
         try {
           result = await official.search(request, signal);
-          signal.throwIfAborted();
-          // Scope revalidation is required even if the provider parsed a 200.
-          await call('decision', {});
-          if (!Array.isArray(result.sources) || result.sources.length === 0) throw Error('SEARCH_EMPTY_SOURCES');
-          recordOutcome({ provider: 'deepseek-official', fallback: false });
-          return { ...result, content: '搜索服务：DeepSeek 官方搜索。', sources: result.sources.slice(0, request.maxResults ?? 5),
-            truncated: result.truncated || result.sources.length > (request.maxResults ?? 5) };
-        } catch (error) {
-          signal.throwIfAborted();
-          // No parsing of arbitrary upstream error text and no credential retry.
-          // The private bridge, not the model, authoritatively allows fallback.
-          const decision = await call('decision', {});
-          if (decision.fallback_allowed !== true) stop(decision.code || 'WEB_UNAVAILABLE');
-          const result = await call('fallback', { query: request.query, count: request.maxResults ?? 5 });
-          recordOutcome({ provider: 'bing-public', fallback: true, reason: decision.code });
-          if (!Array.isArray(result.sources) || !result.sources.length) stop('SEARCH_BING_FAILED');
-          return { ...result, content: '搜索服务：Bing（备用检索；官方搜索当前不可用）。' };
+        } catch {
+          // Only the private bridge may supply a failure code. Never expose
+          // arbitrary provider error text or retry a signed-in request.
+          const { code } = await decision();
+          stop(code || 'SEARCH_NO_RESULT');
         }
+        // Scope revalidation is required even if the provider parsed a 200.
+        const { code } = await decision();
+        if (code) stop(code);
+        if (!Array.isArray(result?.sources) || result.sources.length === 0) stop('SEARCH_NO_RESULT');
+        recordOutcome({ provider: 'deepseek-official' });
+        return { ...result, content: '搜索服务：DeepSeek 官方搜索。', sources: result.sources.slice(0, request.maxResults ?? 5),
+          truncated: result.truncated || result.sources.length > (request.maxResults ?? 5) };
       } finally { await releaseScope(ticket); }
     } };
 }
