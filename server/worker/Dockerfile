@@ -26,7 +26,8 @@ COPY --chown=0:0 personal-cloud/execution-agent.mjs execution-overrides/personal
 COPY --chown=0:0 personal-cloud/outputs-bridge.mjs personal-cloud/task-files.mjs personal-cloud/execution-rpc-core.mjs personal-cloud/office-kit-executor.mjs /opt/personal-cloud/
 COPY --chown=0:0 dsh/company-ppt-template/skills/company-ppt-template/scripts/company_ppt.py /opt/dsh/company-ppt-template/skills/company-ppt-template/scripts/company_ppt.py
 COPY --chown=0:0 execution-overrides/dsh/toolkit/session-tools.mjs /opt/dsh/toolkit/session-tools.mjs
-RUN --network=none --mount=type=bind,source=.,target=/build-src,readonly python3 -IB /build-src/alpha4/verify-role-files.py execution
+RUN --network=none --mount=type=bind,source=.,target=/build-src,readonly python3 -IB /build-src/alpha4/office_table_text.py /opt/dsh && \
+    python3 -IB /build-src/alpha4/verify-role-files.py execution
 RUN --network=none --mount=type=tmpfs,target=/tmp --mount=type=tmpfs,target=/workspace \
     --mount=type=bind,source=alpha4/execution-fixture.mjs,target=/execution-fixture.mjs,readonly \
     --mount=type=bind,source=alpha4/enterprise-discovery-check.mjs,target=/enterprise-discovery.mjs,readonly \

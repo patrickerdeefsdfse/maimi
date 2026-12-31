@@ -58,6 +58,11 @@ try{
   const setup=`from pathlib import Path
 import openpyxl,docx
 d=docx.Document();d.add_paragraph('Synthetic office receipt');d.save('/workspace/synthetic.docx')
+d=docx.Document();d.add_paragraph("TABLE-START")
+t=d.add_table(2,2)
+t.cell(0,0).text="Apple";t.cell(0,1).text="7"
+t.cell(1,0).text="橙子";t.cell(1,1).text="4"
+d.add_paragraph("TABLE-END");d.save('/workspace/synthetic-table.docx')
 w=openpyxl.Workbook();w.active['A1']='unique workbook receipt';w.save('/workspace/synthetic.xlsx')
 Path('/workspace/synthetic.txt').write_text('synthetic file receipt')`;
   await run(['/opt/office/venv/bin/python','-IBc',setup]);
@@ -75,6 +80,16 @@ Path('/workspace/synthetic.txt').write_text('synthetic file receipt')`;
   const signature=await rpc('fs.readByteRange',{target:pdfTarget,offset:0,length:5});
   assert.equal(Buffer.from(signature.base64,'base64').toString(),'%PDF-');
   const row=await rpc('document.read',{file_path:pdf.value.path});assert.ok(JSON.stringify(row).includes('Synthetic office receipt'));
+  const table=await rpc('fs.resolve',{path:'/workspace/synthetic-table.docx'});
+  const initial=await rpc('fs.stat',{target:table});
+  const textJob={mode:'convertTo',session,path:table.displayPath,extension:'docx',version:initial.version,options:{format:'txt'}};
+  const text=JSON.parse(await run([process.execPath,'/opt/personal-cloud/office-kit-executor.mjs',JSON.stringify(textJob)]));
+  assert.ok(text.ok&&text.value.bytes>0&&text.value.bytes<4096);
+  const textTarget=await rpc('fs.resolve',{path:text.value.path});
+  const bytes=await rpc('fs.readByteRange',{target:textTarget,offset:0,length:text.value.bytes});
+  assert.deepEqual(Buffer.from(bytes.base64,'base64').toString('utf8').trim().split(/[\r\n]+/u),['TABLE-START','Apple\t7','橙子\t4','TABLE-END']);
+  assert.equal((await rpc('fs.stat',{target:table})).version,initial.version);
+  console.log('EXECUTION_TABLE_TEXT_OK');
   assert.ok(await control('/__cloud/idle-release'));assert.ok(await control('/__cloud/idle-resume'));
   console.log('EXECUTION_FIXTURE_OK authenticated-ready scoped-text docx xlsx pdf native-convert drain resume');
 }finally{
