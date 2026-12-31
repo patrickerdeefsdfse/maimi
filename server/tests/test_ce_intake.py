@@ -138,6 +138,15 @@ class CeIntakeTests(IsolatedAsyncioTestCase):
         for path, before in self.live.items():
             self.assertEqual(path.read_bytes(), before)
 
+    async def test_changed_original_is_not_returned_with_wrong_digest(self):
+        key = await self.submit("更正.pdf", PDF)
+        row = store.find(store.load()["files"], key)
+        path = store.object_path(row["object"])
+        path.chmod(0o600)
+        path.write_bytes(b"X" * len(PDF))
+        path.chmod(0o400)
+        await self.request("download/" + key, status=503)
+
     async def test_resume_replay_retry_and_complete_once(self):
         data = PDF + b"z" * store.CHUNK
         meta = descriptor("大文件.pdf", data)

@@ -83,6 +83,24 @@ def read_doc(path, limit=16*MIB):
     return json.loads(path.read_bytes())
 
 
+def open_verified(path, entry):
+    """Check an immutable object before returning any bytes or a cache validator."""
+    info = check_file(path, 0o400)
+    if info.st_size != entry["size"]:
+        raise ValueError
+    fp = path.open("rb")
+    try:
+        if not os.path.samestat(info, os.fstat(fp.fileno())):
+            raise ValueError
+        if hashlib.file_digest(fp, "sha256").hexdigest() != entry["sha256"]:
+            raise ValueError
+        fp.seek(0)
+        return fp
+    except BaseException:
+        fp.close()
+        raise
+
+
 def object_path(key):
     if not isinstance(key, str) or not re.fullmatch("[0-9a-f]{32}", key):
         miss()

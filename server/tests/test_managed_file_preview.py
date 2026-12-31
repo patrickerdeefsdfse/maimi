@@ -255,6 +255,39 @@ class PublishedPreviews(IsolatedAsyncioTestCase):
         self.assertEqual(body['error']['code'], 'workspace-file/not-text')
         self.store.finish_download.assert_not_called()
 
+    async def test_windows_unicode_export_preview_keeps_original_bytes(self):
+        for codec in ('utf-16-le', 'utf-16-be', 'utf-8'):
+            with self.subTest(codec=codec):
+                original = ('\ufeff物料,数量\r\n苹果,7\r橙子,4\n\n合计,11').encode(codec)
+                self.data(original)
+                location = self.sent.rsplit('/', 1)[0] + '/中文 导出.csv'
+                for offset, limit, expected in [(1, 2, (2, '物料,数量\n苹果,7', False)),
+                                                (3, 2, (2, '橙子,4\n', False)),
+                                                (5, 1, (1, '合计,11', True)),
+                                                (6, 1, (0, '', True))]:
+                    page = decode(await self.rpc('read', **args(location),
+                                                 range={'offset': offset, 'limit': limit}))['value']
+                    self.assertEqual((page['lines'], page['text'], page['eof']), expected)
+                    self.assertEqual(page['bytes'], len(original))
+                raw = decode(await self.rpc('readBytes', **args(location)))['value']
+                self.assertEqual(raw['data'], original)
+        self.store.finish_download.assert_not_called()
+
+    async def test_no_encoding_guess_or_lossy_text_for_corrupt_data(self):
+        for raw in [b'\xff\xfeX', b'\xfe\xff\xd8\x00', b'\xff\xfe\x00\x00',
+                    b'a\x00b\x00', b'\xff\x00', b'\xef\xbb\xbf\x00']:
+            self.data(raw)
+            result = decode(await self.rpc('read', **args(self.sent)))
+            self.assertEqual(result['error']['code'], 'workspace-file/not-text')
+        self.store.finish_download.assert_not_called()
+
+    async def test_blank_rows_and_limit_keep_line_counts(self):
+        self.data(b'\r' * 12000)
+        for offset, count, done in [(1, 5000, False), (10001, 2000, True), (2**53-1, 0, True)]:
+            page = decode(await self.rpc('read', **args(self.path), range={'offset': offset}))['value']
+            self.assertEqual((page['lines'], page['eof']), (count, done))
+            self.assertEqual(page['text'], '\n' * max(0, count-1))
+
     async def test_markdown_image_uses_published_bytes_and_checks_format(self):
         self.data(b'\x89PNG\r\n\x1a\nfixture')
         req = request({'path': OUTPUT + '图表.png'}, 'GET')

@@ -145,6 +145,19 @@ class CeBoardTests(IsolatedAsyncioTestCase):
         self.assertEqual(row["revision"], 2)
         self.assertEqual(row["values"][10], "甲" if responses[0].is_success else "乙")
 
+    async def test_renamed_columns_require_fresh_rows_but_not_announcement_updates(self):
+        page = await self.get()
+        headers = page["headers"]
+        headers[10] = "新含义"
+        await self.post("settings", dict(revision=1, headers=headers), MANAGER)
+        old = page["rows"][0]
+        await self.post("row", dict(id=old["id"], revision=old["revision"], changes={"10":"旧列"}), status=409)
+        current = (await self.get())["rows"][0]
+        self.assertEqual(current["values"][10], "")
+        await self.post("settings", dict(revision=2, headers=headers, announcement="新公告"), MANAGER)
+        await self.post("row", dict(id=current["id"], revision=current["revision"], changes={"10":"新列"}))
+        self.assertEqual((await self.get())["rows"][0]["values"][10], "新列")
+
     async def test_manager_settings_and_insertion(self):
         add = dict(revision=1, changes={"1": "新编码", "7": "甲"})
         await self.post("row", add, status=403)

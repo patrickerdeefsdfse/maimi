@@ -54,7 +54,7 @@ class ManagedStreamTests(unittest.IsolatedAsyncioTestCase):
         return Reader()
 
     async def deliver(self, reader):
-        request = AsyncMock()
+        request = AsyncMock(headers={})  # Range and If-Range lookup is synchronous.
         request.is_disconnected.return_value = False
         return await files.managed_download(request, reader)
 

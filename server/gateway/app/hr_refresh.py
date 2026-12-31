@@ -239,13 +239,16 @@ def _chunk(ticket, index, data):
     with path.open("r+b") as f:
         position = _file(f, ticket["size"], (0o600,))
         f.seek(offset)
-        if position == offset:
-            if f.write(data) != len(data):
+        # A short write may survive an interrupted request. Only append the
+        # missing suffix after verifying every byte already present.
+        existing = min(position - offset, len(data))
+        if existing < 0 or f.read(existing) != data[:existing]:
+            reject(409, "分片顺序或内容不一致，请重新上传。")
+        if existing < len(data):
+            if f.write(data[existing:]) != len(data) - existing:
                 raise ValueError
             f.flush()
             os.fsync(f.fileno())
-        elif position < offset + len(data) or f.read(len(data)) != data:
-            reject(409, "分片顺序或内容不一致，请重新上传。")
     return {"ok": True}
 
 

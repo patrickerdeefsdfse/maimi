@@ -164,7 +164,7 @@ def download(request: Request):
         + check + tip + action + '<a class="back" href="/maimi/web/">返回麦米对话</a>'
         + ('<p class="download-note">下载后可在安装包属性中查看产品版本，与公司发布记录核对。</p>'
            if info['url'] and not check else '')
-        + '<ul class="download-features"><li><strong>本机文档</strong><span>通过已授权的 WPS 读取公司加密文档。</span></li>'
+        + '<ul class="download-features"><li><strong>本机文档</strong><span>直接添加文档，预览内容、提取文字和核对表格。</span></li>'
         '<li><strong>终端与插件</strong><span>在本机工作区运行命令，按需启用桌面插件。</span></li></ul>'
         '<nav aria-label="员工帮助"><a href="?view=guide">员工使用指南</a><a href="?view=check">环境自检</a><a href="/maimi/admin/?view=skills">插件中心</a></nav>'
         + '</main></body></html>')

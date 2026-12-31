@@ -667,9 +667,7 @@ def open_asset(asset_id: str) -> tuple[dict, object]:
         library.miss()
     library.check_file(ROOT / "objects", 0o700)
     path = ROOT / "objects" / asset_id
-    if library.check_file(path, 0o400).st_size != entry["size"]:
-        raise ValueError("asset size mismatch")
-    return entry, path.open("rb")
+    return entry, library.open_verified(path, entry)
 
 
 def _publish(doc: dict, assets: dict, uploads: list[tuple[bytes, str, list[dict]]]) -> None:

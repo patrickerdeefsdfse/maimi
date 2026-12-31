@@ -4,7 +4,6 @@ The importer publishes the initial read-only documents. Every subsequent edit
 replaces a single document while holding the existing shared library lock.
 """
 from datetime import date, datetime, timedelta, timezone
-import hashlib
 import json
 import os
 import re
@@ -192,7 +191,13 @@ def settings(me, board, payload):
     if "headers" in payload:
         headers = payload["headers"]
         require(isinstance(headers, list) and len(headers) == WIDTH)
-        board["headers"] = [text(h, 200) for h in headers]
+        headers = [text(h, 200) for h in headers]
+        if headers != board["headers"]:
+            # Existing web clients submit column indexes and a row revision.
+            # Invalidate outstanding edits if those indexes changed meaning.
+            board["headers"] = headers
+            for row in board["rows"]:
+                row["revision"] += 1
     if "announcement" in payload:
         board["announcement"] = text(payload["announcement"], 2000)
     board["settingsRevision"] += 1
@@ -346,14 +351,4 @@ def open_attachment(me, key):
     entry = library.find(load("attachments")["files"], key)
     library.check_file(ROOT / "objects", 0o700)
     path = ROOT / "objects" / key
-    if library.check_file(path, 0o400).st_size != entry["size"]:
-        raise ValueError
-    fp = path.open("rb")
-    try:
-        if hashlib.file_digest(fp, "sha256").hexdigest() != entry["sha256"]:
-            raise ValueError
-        fp.seek(0)
-        return entry, fp
-    except BaseException:
-        fp.close()
-        raise
+    return entry, library.open_verified(path, entry)

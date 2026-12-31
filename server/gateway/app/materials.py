@@ -56,14 +56,28 @@ def download(state, person, key):
     if not store.allowed(row, person):
         store.miss()
     path = store.object_path(row["object"])
-    if store.check_file(path, 0o400).st_size != row["size"]:
-        raise ValueError
-    return row, path.open("rb")
+    return row, store.open_verified(path, row)
 
 
 def process(request, ce, action, key, index, payload):
     try:
         person = actor(request, ce)
+        if action == "download":
+            # Verify immutable bytes outside the shared database lock, then
+            # recheck membership and the current revision before serving.
+            row, fp = download(store.load(), person, key)
+            try:
+                with store.locked():
+                    current = actor(request, ce)
+                    latest = store.find(store.load()["files"], key)
+                    if current.user != person.user or not store.allowed(latest, current):
+                        store.miss()
+                    if latest != row:
+                        store.conflict()
+                return row, fp
+            except BaseException:
+                fp.close()
+                raise
         checksum = None
         if action == "finish":
             ticket = store.pending(store.load(), person, key)
@@ -74,8 +88,6 @@ def process(request, ce, action, key, index, payload):
             state = store.load()
             if action == "catalog":
                 return store.catalog(state, person)
-            if action == "download":
-                return download(state, person, key)
             if action == "upload":
                 return store.start(state, person, payload)
             if action == "chunk":

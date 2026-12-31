@@ -2757,7 +2757,7 @@ function createSkillInteractionState({now=Date.now,ttl=30000,maxEntries=48}={}) 
       h('button',{type:'button',className:'mm-footer-action mm-client-download','aria-label':'下载 Windows 版',title:'下载 Windows 版',
         onClick:()=>downloadDialog.current?.showModal()},h('span',{'aria-hidden':'true'},'↓'),wide?'下载 Windows 版':null),
       createPortal(h('dialog',{ref:downloadDialog,className:'mm-download-dialog','aria-label':'下载 Windows 客户端'},
-        h('h2',null,'下载 Windows 客户端'),h('p',null,downloadLabel),h('p',null,'可通过本机已授权的 WPS 只读打开公司加密文档。'),
+        h('h2',null,'下载 Windows 客户端'),h('p',null,downloadLabel),h('p',null,'直接添加文档，即可在本机预览和读取内容。'),
         h('div',null,h('a',{href:file?.url||'/maimi/download',target:'_blank',rel:'noopener noreferrer'},'获取安装包'),
           h('button',{type:'button',onClick:()=>downloadDialog.current.close()},'关闭'))),document.body),
       button(h(React.Fragment, null, h('span', { 'aria-hidden': true, style: { width: 7, height: 7, borderRadius: '50%', background: state.status === 'ready' ? '#40af9f' : '#ad9870', flex: 'none' } }), wide ? h('span', null, label) : null),

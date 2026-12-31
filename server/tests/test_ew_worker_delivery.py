@@ -21,6 +21,8 @@ class WorkerDelivery(unittest.TestCase):
                    and stmt.target.id == "relative" for path in ast.literal_eval(stmt.iter)}
         common = ("dsh/toolkit/connector-failure.mjs", "dsh/toolkit/adapter/index.mjs")
         self.assertTrue(set(common) <= overlay)
+        # The Dockerfile copies the outputs bridge for both roles after the overlay.
+        shared = (*common, "personal-cloud/outputs-bridge.mjs")
         for role in ("chat","execution"):
             with self.subTest(role=role), tempfile.TemporaryDirectory() as temp:
                 installed = Path(temp)
@@ -28,14 +30,14 @@ class WorkerDelivery(unittest.TestCase):
                 for target, source in inputs.items():
                     (installed/target).parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(worker/source, installed/target)
-                for path in common:
+                for path in shared:
                     (installed/path).parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(worker/path, installed/path)
                 shutil.copytree(worker/"dsh/toolkit/skills", installed/"dsh/toolkit/skills")
                 expected = checks["source_digests"](worker, role)
                 self.assertTrue({f"dsh/toolkit/skills/{name}/SKILL.md" for name in SCOPES} <= expected.keys())
                 checks["verify"](installed, expected)
-                for path in (*common, "dsh/toolkit/skills/knowledge-authoring/SKILL.md"):
+                for path in (*shared, "dsh/toolkit/skills/knowledge-authoring/SKILL.md"):
                     (installed/path).write_text("old fixture", encoding="utf8")
                     with self.assertRaisesRegex(ValueError, "checksum mismatch"):
                         checks["verify"](installed, expected)

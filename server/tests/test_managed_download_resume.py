@@ -163,6 +163,52 @@ class ManagedDownloadTests(unittest.IsolatedAsyncioTestCase):
         self.store.finish_download.assert_not_called()
         self.store.abandon_download.assert_called_once()
 
+    async def test_slow_or_buffered_delivery_checks_session_before_next_bytes(self):
+        for size, span, pause_after in [(B, None, 1), (B, 'bytes=10-800000', 1),
+                                        (512, None, 0), (B + 13, None, 0), (B + 13, None, 1)]:
+            with self.subTest(size=size, span=span, pause_after=pause_after):
+                self.store.reset_mock()
+                self.set_payload(b'A' * size)
+                auth = AsyncMock(side_effect=[None, api.IAMFailure(401, 'session_expired')])
+                with patch.object(api, 'time') as clock:
+                    clock.monotonic.return_value = 1
+                    response = await api.managed_response(
+                        OWNER, SID, FID, self.store, auth, human=True,
+                        request_headers={'range': span} if span else None)
+                    if pause_after:
+                        self.assertTrue(await anext(response.body_iterator))
+                    clock.monotonic.return_value = 7
+                    with self.assertRaises(api.IAMFailure) as caught:
+                        await anext(response.body_iterator)
+                    self.assertEqual(caught.exception.status, 401)
+                self.assertEqual(auth.await_count, 2)
+                self.store.finish_download.assert_not_called()
+                self.store.abandon_download.assert_called_once()
+
+    async def test_final_pause_does_not_mark_a_revoked_transfer_complete(self):
+        with patch.object(api, 'time') as clock:
+            clock.monotonic.return_value = 0
+            auth = AsyncMock(side_effect=[None, api.IAMFailure(401, 'session_expired')])
+            response = await api.managed_response(OWNER, SID, FID, self.store, auth, human=True)
+            self.assertEqual(await anext(response.body_iterator), self.payload)
+            clock.monotonic.return_value = 5
+            with self.assertRaises(api.IAMFailure):
+                await anext(response.body_iterator)
+            self.store.finish_download.assert_not_called()
+            self.store.abandon_download.assert_called_once()
+
+    async def test_fast_download_does_not_query_identity_for_each_chunk(self):
+        self.set_payload(b'A' * B)
+        auth = AsyncMock()
+        with patch.object(api, 'time') as clock:
+            clock.monotonic.return_value = 0
+            response = await api.managed_response(OWNER, SID, FID, self.store, auth, human=True)
+            chunks = [chunk async for chunk in response.body_iterator]
+            self.assertEqual(len(chunks), 4)
+            self.assertEqual(b''.join(chunks), self.payload)
+        auth.assert_awaited_once()
+        self.store.finish_download.assert_called_once()
+
     async def test_interrupted_stream_can_resume_from_last_received_offset(self):
         self.set_payload(b"a"*B + b"b"*B + b"c"*123)
         interrupted = await api.human_download_response(

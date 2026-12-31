@@ -17,8 +17,8 @@ from app import auth_middleware, cosmic_entry, hr_permissions, hr_refresh as hr,
 
 
 ORIGIN = "https://example.invalid"
-ID = "M00000001"
-SECOND = "M00000002"
+ID = "M" + str(92_000_001)
+SECOND = "M" + str(92_000_002)
 ACTOR = {"user_no": ID, "account_no": ID, "auth_provider": "iam_direct"}
 DATA = dict(meta=dict(months=["01", "02"], latestMonth="02", baselineMonth="01"),
             dims={}, rows=[[1]], movementDims={}, movements=[[1]])
@@ -165,6 +165,22 @@ class HRRefresh(IsolatedAsyncioTestCase):
         await self.call("start", 400, json={"size":1,"sha256":"q"*64})
         await self.call("start", 413, json={"large":"0"*2048})
         await self.call("chunk/invalid/0", 413, content=b"X"*(hr.CHUNK+1))
+
+    async def test_resume_interrupted_chunk_without_overwriting_different_prefix(self):
+        payload = RAW + b" " * (hr.CHUNK + 9)
+        key = await self.start(payload)
+        path = "chunk/" + key + "/"
+        await self.call(path + "0", content=payload[:hr.CHUNK])
+        partial = self.root / ".upload.bin"
+        with partial.open("ab") as fp:
+            fp.write(payload[hr.CHUNK:hr.CHUNK + 5])
+        self.assertEqual(await self.start(payload), key)
+        tail = payload[hr.CHUNK:]
+        await self.call(path + "1", 409, content=b"X" * len(tail))
+        self.assertEqual(partial.read_bytes(), payload[:hr.CHUNK + 5])
+        await self.call(path + "1", content=tail)
+        await self.call("finish/" + key)
+        self.assertEqual(self.ready.read_bytes(), payload)
 
     async def test_replay_multi_chunk_handoff(self):
         payload = RAW + b" " * (hr.CHUNK+1)

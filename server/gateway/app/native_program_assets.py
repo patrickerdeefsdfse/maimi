@@ -14,7 +14,8 @@ SETTINGS_FILE = '@deepseek-ai/dsh-client-ui-settings-general/client.js'
 MAX_BUNDLE_BYTES = 16 * 1024 * 1024
 COMBO = re.compile(r'\?(?P<files>(?:@[a-z0-9_.-]+/)?[a-z0-9_.-]+/client\.js'
                    r'(?:,(?:@[a-z0-9_.-]+/)?[a-z0-9_.-]+/client\.js)*)&rev=[a-f0-9]{12}\Z')
-BAKED_COMPANY = (318529, '72faf754d94377ffe60be3a2709dadb292fd68ec5fdd73504b00a9e8b1569f41')
+BAKED_COMPANY = (318524, 'cc5f2361aea7a023dbaf95e787ce52008536eb906a7db948de71a41812755745')
+WEB187_COMPANY = (318529, '72faf754d94377ffe60be3a2709dadb292fd68ec5fdd73504b00a9e8b1569f41')
 WEB171_COMPANY = (312411, '0593703686fa7e4c8fb99a4bae3397c338f9df604866c644b3df9d9d3e46a88f')
 WEB170_COMPANY = (304598, '61b12a9bc821680bb9227bfdc1ca5ae0737c4eadc288b32dc133b2ee5d1614bd')
 RC5_COMPANY = (671714, '970f176fbbe58513c0a623e6cf12e5930d2f7aec0265082af627b351807079c3')
@@ -29,7 +30,8 @@ PUBLIC_ASSETS = {COMPANY_FILE: BAKED_COMPANY, SETTINGS_FILE: BAKED_SETTINGS}
 # includes its separator, and its revision-specific trailer is checked below.
 SINGLE_SEGMENTS = {
     COMPANY_FILE: (
-        (318531, '37fa3df21d7323a03e9a204eb250cdc9d1e012de7d9c90f51b7d844da1394710'),  # Current web client
+        (318526, 'ca7c180f6e0e7c384db54b0d9b8cac63d054cf3e931a15bc352a7ba7ca7a2f31'),  # Current web client
+        (318531, '37fa3df21d7323a03e9a204eb250cdc9d1e012de7d9c90f51b7d844da1394710'),  # Gateway 187
         (312413, '4311df6857acee4df2bc9789116e19053e12ba7226f07ebc98ac157d33fdefb5'),  # Gateway 171
         (304600, '8eb81e8d8467096fa7bd80c39c6c7253226e6e77d339b374a4ce6cac150b3d6c'),  # Gateway 170
         (324442, 'ca74ba94faf998a32dd7d24d870dbcfe8d2a822510f743f1f06a90551bb3a1cf'),
@@ -60,22 +62,28 @@ def _batch_pins(path):
 
 BATCHES = _batch_pins(Path(__file__).with_name("native-batches.json"))
 
-# The two known loaders contain identical adjacent modules. A batch must
-# match its full pin before the corresponding company offset is used.
+# The 0.4 loader has a different order. Check the full batch both before
+# and after patching the company segment at its version-specific offset.
 _RC4_FIRST = (3872961, 'c3a87854e327bf9b59a1af2077f5f457ae37f911e4b2fc51e8279992d00f6fdc')
 _RC5_FIRST = (4220235, 'bdd78a0d51fd6eae26a4c66f6ee1a69097a8cb14c1507b19af74da3fee44a4ea')
 _WEB170_FIRST = (3853119, 'cc75bec1942c0217863f5f9d060a66ac7dcff0294f949ada3d777b114306591e')
 _WEB171_FIRST = (3860932, 'ff5eaf9cef05f5b987afbff09963113dc95f71e7e9d865b1905de369ccf4e20e')
-_WEB_FIRST = (3867050, '22a1e397b6466152ac31e1f2f187153ca9eb02cca7dd2bec7da9d25db8eaea95')
+_WEB187_FIRST = (3867050, '22a1e397b6466152ac31e1f2f187153ca9eb02cca7dd2bec7da9d25db8eaea95')
+_WEB_FIRST = (3867045, 'a97d9cabf2280dda69e29655722d49defd344035e98bffd59f4cfc93843c79b3')
+_RC402_FIRST = (4081337, '0f12bc693b5e39c3672d6e7f870527cb321c5b7f32d8f70d113b789a0a373ed1')
+_RC402_WEB_FIRST = (4081332, '1cb87be8beb21139caef84268f118212b24aa089ab12b4e5160c0d7d0e7ced31')
 _COMPANY_ROLLOVER = {
+    _RC402_FIRST: (959267, _RC402_WEB_FIRST, WEB187_COMPANY),
+    _WEB187_FIRST: (850240, _WEB_FIRST, WEB187_COMPANY),
     _WEB170_FIRST: (850240, _WEB_FIRST, WEB170_COMPANY),
     _WEB171_FIRST: (850240, _WEB_FIRST, WEB171_COMPANY),
     _RC4_FIRST: (850240, _WEB_FIRST, RC4_COMPANY),
     _RC5_FIRST: (850240, _WEB_FIRST, RC5_COMPANY),
-    SINGLE_SEGMENTS[COMPANY_FILE][1]: (0, SINGLE_SEGMENTS[COMPANY_FILE][0], WEB171_COMPANY),
-    SINGLE_SEGMENTS[COMPANY_FILE][2]: (0, SINGLE_SEGMENTS[COMPANY_FILE][0], WEB170_COMPANY),
-    SINGLE_SEGMENTS[COMPANY_FILE][3]: (0, SINGLE_SEGMENTS[COMPANY_FILE][0], RC4_COMPANY),
-    SINGLE_SEGMENTS[COMPANY_FILE][4]: (0, SINGLE_SEGMENTS[COMPANY_FILE][0], RC5_COMPANY),
+    SINGLE_SEGMENTS[COMPANY_FILE][1]: (0, SINGLE_SEGMENTS[COMPANY_FILE][0], WEB187_COMPANY),
+    SINGLE_SEGMENTS[COMPANY_FILE][2]: (0, SINGLE_SEGMENTS[COMPANY_FILE][0], WEB171_COMPANY),
+    SINGLE_SEGMENTS[COMPANY_FILE][3]: (0, SINGLE_SEGMENTS[COMPANY_FILE][0], WEB170_COMPANY),
+    SINGLE_SEGMENTS[COMPANY_FILE][4]: (0, SINGLE_SEGMENTS[COMPANY_FILE][0], RC4_COMPANY),
+    SINGLE_SEGMENTS[COMPANY_FILE][5]: (0, SINGLE_SEGMENTS[COMPANY_FILE][0], RC5_COMPANY),
 }
 
 
@@ -178,12 +186,12 @@ async def read_native_program(response, validate, modules):
         return modules.representation(body)
     if len(modules) == 1:
         name = next(iter(modules))
-        pins = ((PUBLIC_ASSETS[name], WEB171_COMPANY, WEB170_COMPANY, RC5_COMPANY, RC4_COMPANY, PREVIOUS_COMPANY, EARLIER_COMPANY) if name == COMPANY_FILE
+        pins = ((PUBLIC_ASSETS[name], WEB187_COMPANY, WEB171_COMPANY, WEB170_COMPANY, RC5_COMPANY, RC4_COMPANY, PREVIOUS_COMPANY, EARLIER_COMPANY) if name == COMPANY_FILE
                 else (PUBLIC_ASSETS[name], PREVIOUS_SETTINGS, EARLIER_SETTINGS))
         if any(len(body) == size for size, _ in pins):
             digest = hashlib.sha256(body).hexdigest()
             if (len(body), digest) in pins:
-                if name == COMPANY_FILE and (len(body), digest) in (WEB171_COMPANY, WEB170_COMPANY, RC4_COMPANY, RC5_COMPANY):
+                if name == COMPANY_FILE and (len(body), digest) in (WEB187_COMPANY, WEB171_COMPANY, WEB170_COMPANY, RC4_COMPANY, RC5_COMPANY):
                     ui = _company_ui()
                     if ui is not None:
                         return ui, 'W/"' + BAKED_COMPANY[1] + '"'

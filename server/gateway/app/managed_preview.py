@@ -4,6 +4,8 @@ Do not grant a chat host filesystem capabilities, resolve arbitrary paths, or
 mark a preview as an employee download. The normal task sandbox stays closed.
 """
 import asyncio
+from io import StringIO
+from itertools import islice
 import json
 import re
 import secrets
@@ -172,16 +174,23 @@ async def _read(source, method, rpc_id, args):
         if info['bytes'] > WINDOW_MAX:
             raise IAMFailure(413, 'personal_cloud_file_too_large')
         try:
-            text = (await source.read(0, WINDOW_MAX)).decode('utf-8-sig')
+            raw = await source.read(0, WINDOW_MAX)
+            # Windows "Unicode text" exports include a UTF-16 byte order
+            # mark. Never guess an encoding for binary data or drop bad bytes.
+            codec = 'utf-16' if raw.startswith((b'\xff\xfe', b'\xfe\xff')) else 'utf-8-sig'
+            text = raw.decode(codec)
             if '\0' in text:
                 raise ValueError()
         except ValueError:
             return _result(rpc_id, error={'code': 'workspace-file/not-text', 'details': {},
                                           'message': '无法作为文本预览，请下载原文件。'})
-        lines = text.replace('\r\n', '\n').removesuffix('\n').split('\n') if text else []
-        page = lines[offset-1:offset-1+limit]
+        # Normalize CR/LF only in the display projection. Keep a single page
+        # of lines in memory even for exports with many blank rows.
+        with StringIO(text, newline=None) as lines:
+            page = list(islice(lines, offset - 1, offset - 1 + limit))
+            eof = next(lines, None) is None
         return _result(rpc_id, value={**info, 'offset': offset, 'lines': len(page),
-                                      'text': '\n'.join(page), 'eof': offset - 1 + len(page) >= len(lines)})
+                                      'text': ''.join(page).removesuffix('\n'), 'eof': eof})
     options = args.get('options', {})
     if not isinstance(options, dict) or set(options) - {'range'}:
         raise IAMFailure(400, 'personal_cloud_preview_request_invalid')

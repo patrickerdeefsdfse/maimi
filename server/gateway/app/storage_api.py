@@ -346,13 +346,24 @@ async def managed_response(owner, session, file_id, store, authorize, *, human, 
             hashes = ()
             data = await invoke(store.read_download, owner, session, lease['lease_id'])
         await authorize()
+        last_check = time.monotonic()
     except BaseException:
         await abandon()
         raise
 
+    async def check_delivery():
+        # Backpressure can pause even a small download, including between
+        # response headers and the first byte. Use the same clock for both paths.
+        nonlocal last_check
+        now = time.monotonic()
+        require(now < deadline, 'storage_download_expired', 410)
+        if now - last_check >= 5:
+            await authorize()
+            last_check = time.monotonic()
+            require(last_check < deadline, 'storage_download_expired', 410)
+
     async def body():
         nonlocal settled
-        last_check = time.monotonic()
         try:
             if data is None:
                 for index in range(first // DOWNLOAD_BLOCK_BYTES, (stop - 1) // DOWNLOAD_BLOCK_BYTES + 1):
@@ -360,19 +371,17 @@ async def managed_response(owner, session, file_id, store, authorize, *, human, 
                     offset = index * DOWNLOAD_BLOCK_BYTES
                     require(time.monotonic() < deadline, 'storage_download_expired', 410)
                     block = await invoke(store.blobs.download_block, owner, file_id, size, index, digest)
-                    if time.monotonic() - last_check >= 5:
-                        await authorize()
-                        last_check = time.monotonic()
-                    require(time.monotonic() < deadline, 'storage_download_expired', 410)
+                    await check_delivery()
                     yield block[max(first - offset, 0):stop - offset]
             else:
                 for start in range(first, stop, 256 * 1024):
-                    require(time.monotonic() < deadline, 'storage_download_expired', 410)
+                    await check_delivery()
                     yield data[start:min(stop, start + 256 * 1024)]
             # Partial reads never imply a complete download or shorten retention.
             if human and first == 0 and stop == size:
                 # Only human transfers may change retention. Native reads release
                 # their lease unchanged in the finally clause.
+                await check_delivery()
                 await invoke(store.finish_download, owner, session, lease['lease_id'],
                              bytes_received=size, sha256=lease['sha256'])
                 settled = True

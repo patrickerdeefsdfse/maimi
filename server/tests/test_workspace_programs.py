@@ -82,14 +82,15 @@ class WorkspacePrograms(IsolatedAsyncioTestCase):
             query = '?' + module + '&rev=123456789abc'
             plan = assets.native_program_plan('GET', '/plugins/', query, {})
             self.assertIsInstance(plan, assets.ProgramBatch)
-            self.assertEqual(len(plan.pins), 5 if module == assets.COMPANY_FILE else 2)
+            self.assertEqual(len(plan.pins), 6 if module == assets.COMPANY_FILE else 2)
             self.assertEqual(plan.trailer, ('//# sourceMappingURL=??' + module + '.map&rev=123456789abc\n').encode())
         current = assets._company_ui()
         self.assertIn((len(current)+2, digest(current+b';\n')), assets.SINGLE_SEGMENTS[assets.COMPANY_FILE])
         self.assertTrue(any({assets._RC4_FIRST, assets._RC5_FIRST, assets._WEB170_FIRST,
-                             assets._WEB171_FIRST, assets._WEB_FIRST} <= pins
+                             assets._WEB171_FIRST, assets._WEB187_FIRST, assets._WEB_FIRST} <= pins
                             for pins in assets.BATCHES.values()))
-        for source in (assets._RC4_FIRST, assets._RC5_FIRST, assets._WEB170_FIRST, assets._WEB171_FIRST):
+        for source in (assets._RC4_FIRST, assets._RC5_FIRST, assets._WEB170_FIRST,
+                       assets._WEB171_FIRST, assets._WEB187_FIRST):
             offset, target, pin = assets._COMPANY_ROLLOVER[source]
             self.assertEqual((offset, target), (850240, assets._WEB_FIRST))
             self.assertEqual(target[0], source[0] - pin[0] + len(current))

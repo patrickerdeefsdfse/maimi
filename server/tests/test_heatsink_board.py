@@ -128,6 +128,15 @@ class HeatsinkBoardTests(IsolatedAsyncioTestCase):
         self.assertEqual(data["profiles"][0]["asset_id"], self.svg_id)
         self.assertEqual(len(data["rivets"]["sheet_asset_ids"]), 1)
 
+    async def test_same_size_corruption_fails_before_preview_download_or_304(self):
+        write_ro(self.root / "objects" / self.svg_id, b"X" * len(SAMPLE_SVG))
+        path = "asset/" + self.svg_id
+        for query, extra in (("", {}), ("?download=1", {}), ("", {"If-None-Match": f'"{self.svg_sha}"'})):
+            with self.subTest(query=query, conditional=bool(extra)):
+                r = await self.client.get(path + query, headers={"test-user": VIEWER, **extra})
+                self.assertEqual(r.status_code, 503)
+                self.assertNotIn("etag", r.headers)
+
     async def test_asset_etag_304_and_download(self):
         r = await self.client.get("asset/" + self.svg_id, headers={"test-user": VIEWER})
         self.assertEqual(r.status_code, 200)

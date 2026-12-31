@@ -18,7 +18,7 @@ from fastapi import FastAPI
 from app import materials, materials_identity as identity, materials_store as store
 
 
-OWNER, MANAGER, PEER, OTHER = ("M90000001", "M90000002", "M91000001", "M91000002")
+OWNER, MANAGER, PEER, OTHER = tuple("M" + str(90_000_000 + i) for i in range(1, 5))
 LIBRARY = "/maimi/ai/materials/api/"
 CE = "/maimi/ai/ce/api/"
 BLOCK = 524288
@@ -138,6 +138,48 @@ class MaterialsAPI(IsolatedAsyncioTestCase):
         row = next(f for f in (await self.request())["folders"] if f["id"] == revised["id"])
         self.assertEqual(row["revision"], 2)
         self.assertEqual(row["name"], revised["name"])
+
+    async def test_same_size_corruption_does_not_return_wrong_attachment(self):
+        meta = await self.create()
+        path = store.object_path(store.load()["files"][0]["object"])
+        path.chmod(0o600)
+        path.write_bytes(b"bad")
+        path.chmod(0o400)
+        await self.request("download/" + meta["id"], expect=503)
+
+    async def test_download_rechecks_revision_and_readers_after_hash_without_lock(self):
+        meta = await self.create(private=True)
+        link = "download/" + meta["id"]
+        opened = []
+        verify = store.open_verified
+        locked = False
+
+        @contextlib.contextmanager
+        def lock():
+            nonlocal locked
+            locked = True
+            try:
+                yield
+            finally:
+                locked = False
+
+        def update(path, entry):
+            self.assertFalse(locked)
+            opened.append(verify(path, entry))
+            state = store.load()
+            row = state["files"][0]
+            row["revision"] += 1
+            if len(opened) == 2:
+                row["readers"] = []
+            store.save(state)
+            return opened[-1]
+
+        with patch.object(store, "locked", lock), patch.object(store, "open_verified", update):
+            await self.request(link, user=MANAGER, expect=409)
+            await self.request(link, user=MANAGER, expect=404)
+        self.assertEqual(len(opened), 2)
+        self.assertTrue(all(fp.closed for fp in opened))
+        self.assertEqual(await self.request(link), b"one")
 
     async def test_private_attachment_and_revocation(self):
         meta = await self.create(private=True)
