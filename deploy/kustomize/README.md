@@ -8,7 +8,7 @@ Run `kubectl kustomize deploy/kustomize/overlays/fixture` on the build worker. T
 
 Keep the captured rollback values with their matching prior base. When the cluster still holds unreferenced RC.4 ConfigMaps, copy only the bindings listed for the new base into a separate private file. Check the diff first. Leave the rollback ConfigMaps in the cluster. The renderer rejects additional keys and verifies active admissions before creating output.
 
-The gateway template tracks generation 189. In the gateway container, set `MAIMI_GATEWAY_BUILD` (environment index 77) to the image digest prefix and keep `MAIMI_DSH_BASELINE` (index 78) at the compatibility baseline `0.3.0-rc.5`. Both active worker admissions require `0.4.0-rc.2`.
+The gateway template tracks generation 191. In the gateway container, set `MAIMI_GATEWAY_BUILD` (environment index 77) to the image digest prefix and keep `MAIMI_DSH_BASELINE` (index 78) at the compatibility baseline `0.3.0-rc.5`. Both active worker admissions require `0.4.0-rc.2`.
 
 | Manager | Generation | Mounted ConfigMap | Prior ConfigMap for rollback |
 | --- | --- | --- | --- |
@@ -67,17 +67,22 @@ Use a private copy of the site values. The committed `site-value` entry and docu
 | `maimi-production/Deployment/gateway` | `/spec/template/spec/containers/0/env/3/value` | Existing `IAM_IDENTITY_MODE` must be `sso_tokenkey` for this feature |
 | Same deployment | `/spec/template/spec/containers/0/env/77/value` | Keep `MAIMI_GATEWAY_BUILD` aligned with the deployed image digest, using `sha256:` and its first 12 hex characters |
 | Same deployment | `/spec/template/spec/containers/0/env/95/value` | Optional `MAIMI_EW_MATERIAL_TOKENKEY_ORIGIN` with an approved HTTPS hostname on port 443, such as `https://material.example.invalid`. No credentials, path, query or fragment |
+| Same deployment | `/spec/template/spec/containers/0/env/96/value` | Required `MAIMI_ENTRY_PEERS` from the reviewed private proxy configuration |
 | `maimi-production/NetworkPolicy/gateway-to-ew-material-https-145` | `/spec/egress/0/to/0/ipBlock/cidr` | Only when additional egress is needed, supply the approved single IPv4 destination with explicit `/32` |
 | Same policy | `/metadata/annotations` | Keep the captured creation receipt private. Omit this pointer for a new site |
 
 Omit the entire optional policy entry when existing egress already permits the approved route. The separate policy selects only the production gateway and adds TCP 443. Preserve the original two-port EW policy. Verify that gateway Pods already have egress isolation before introducing this additional rule. Check DNS, certificate trust, destination, health and anonymous denial on both gateway replicas before an employee pilot.
 
-Older site values omit both new entries. In that case the renderer removes the new environment variable and excludes the optional policy. To disable an enabled site, remove the origin pointer and the optional policy entry together. Review the rendered diff and verify the variable is absent after rollout. Applying an overlay alone does not delete a previous policy. Withdraw only the matching policy after checking its recorded identity and confirming no replica needs it.
+Sites without the material integration omit the optional origin and policy. The entry proxy binding remains mandatory. In that case the renderer removes the new environment variable and excludes the optional policy. To disable an enabled site, remove the origin pointer and the optional policy entry together. Review the rendered diff and verify the variable is absent after rollout. Applying an overlay alone does not delete a previous policy. Withdraw only the matching policy after checking its recorded identity and confirming no replica needs it.
 
 Run `python3 -IB deploy/kustomize/test_material_render.py` for offline checks of old and new values, policy scope, capture redaction and rejected settings.
 
 ### Gateway entry addresses and portal artwork
 
-Set MAIMI_ENTRY_PEERS from private deployment settings to the exact addresses of the one or two trusted entry proxies. An example for a test deployment is 192.0.2.121,192.0.2.122. With no configured peers the gateway counts the transport peer and ignores forwarded client addresses. The site build retains the previously approved pair as its private default. Changing the pair requires an explicit site review.
+The gateway requires the private `MAIMI_ENTRY_PEERS` binding before rendering. Existing installations must add `/spec/template/spec/containers/0/env/96/value` to the gateway Deployment's site values even when the optional material integration is off. This pointer refers to the base. The renderer sets the proxy addresses before removing the optional setting at index 95. Use the prior base with its matching prior values for rollback.
+
+Supply one or two comma-separated, distinct proxy IP addresses as observed by the gateway's transport. Verify the immediate source on both replicas and confirm the entry proxies overwrite both client-address headers. Exclude hostnames, ports, ranges, example networks, loopback, link-local and multicast addresses. Keep the reviewed values and the rendered overlay private. The offline tests use synthetic network benchmark addresses. Never copy them to the production settings.
+
+Without an explicit peer list, the application still counts the transport peer. It ignores forwarded addresses and loses the additional per-client rate limit. A recognized proxy must supply matching, single-valued client headers for that additional limit to apply. These addresses do not grant login access or replace IAM. Rendering can verify syntax and uniqueness. The operator must verify the actual proxy addresses after a topology change.
 
 Build the web client with render_client.py and --portal-assets pointing to the gateway portal_theme directory. The gateway build uses digest-addressed, same-origin artwork. Standalone worker builds keep embedded images. Publish immutable image and script URLs on both replicas before changing the HTML, and keep the preceding resources reachable during rollout.

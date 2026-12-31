@@ -14,6 +14,7 @@ from pathlib import Path, PurePosixPath
 NAMESPACES = ('maimi-production', 'maimi-production-execution')
 EW_POLICY = 'maimi-production/NetworkPolicy/gateway-to-ew-readonly'
 GATEWAY = 'maimi-production/Deployment/gateway'
+ENTRY_PEERS = 'MAIMI_ENTRY_PEERS'
 DSH_RUNTIME = '0.3.0-rc.5'
 CLOUD_DSH_RUNTIME = '0.4.0-rc.2'
 MANAGERS = {
@@ -128,6 +129,8 @@ def capture(destination, site_values=None):
                 controllers[ident+'/data']='node telemetry writer'
             bound = {}
             template = redact(canonical,[],bound)
+            if ident == GATEWAY:
+                check_entry_peers(template['spec']['template']['spec'], bound)
             if ident == GATEWAY_POLICY:
                 check_model_egress(canonical['spec'])
                 for i, peer in enumerate(template['spec']['egress'][12]['to']):
@@ -229,7 +232,7 @@ def check_model_egress(spec):
 
 
 def material_options(source, schema, values):
-    """Keep strict legacy bindings. Only the last gateway setting and its policy are optional."""
+    """Only the material origin and its policy are optional. Keep other pointers stable."""
     gateway = source/'base'/(GATEWAY+'.json')
     enabled = False
     remove_env = None
@@ -244,8 +247,9 @@ def material_options(source, schema, values):
                     continue
                 base = f'/spec/template/spec/containers/{index}/env'
                 path = f'{base}/{i}/value'
-                if i != len(env)-1 or path not in schema.get(GATEWAY, []):
-                    raise ValueError('material origin must be the final bound gateway setting')
+                if ([v['name'] for v in env[i+1:]] not in ([], [ENTRY_PEERS])
+                        or path not in schema.get(GATEWAY, [])):
+                    raise ValueError('unexpected settings after the material origin')
                 data = values.get(GATEWAY, {})
                 origin = data.get(path, '')
                 if origin == '':
@@ -305,8 +309,43 @@ def image_digest(image):
     return match[1]
 
 
+def check_entry_peers(pod, bindings):
+    """Require a private binding for the one or two actual transport peers."""
+    matches = [(i, j, entry) for i, container in enumerate(pod['containers'])
+               if container['name'] == 'gateway' for j, entry in enumerate(container.get('env', []))
+               if entry.get('name') == ENTRY_PEERS]
+    if len(matches) != 1:
+        raise ValueError('expected one MAIMI_ENTRY_PEERS entry')
+    i, j, entry = matches[0]
+    path = f'/spec/template/spec/containers/{i}/env/{j}/value'
+    if entry != {'name': ENTRY_PEERS, 'value': 'site-value'} or path not in bindings:
+        raise ValueError('MAIMI_ENTRY_PEERS requires a private site binding')
+    raw = bindings[path]
+    if not isinstance(raw, str) or len(raw) > 128 or not 1 <= len(raw.split(',')) <= 2:
+        raise ValueError('MAIMI_ENTRY_PEERS requires one or two addresses')
+    examples = tuple(ipaddress.ip_network(prefix) for prefix in (
+        '192.0.2.0/24', '198.51.100.0/24', '203.0.113.0/24', '2001:db8::/32'))
+    peers = set()
+    try:
+        for item in raw.split(','):
+            value = item.strip()
+            if '%' in value or len(value) > 45:
+                raise ValueError
+            address = ipaddress.ip_address(value)
+            if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+                address = address.ipv4_mapped
+            if (address in peers or address.is_loopback or address.is_unspecified or address.is_multicast
+                    or address.is_link_local or address.is_reserved or any(address in net for net in examples)):
+                raise ValueError
+            peers.add(address)
+    except ValueError:
+        raise ValueError('invalid or duplicate MAIMI_ENTRY_PEERS address') from None
+
+
 def check_release(source, values):
     if (source/'base'/(GATEWAY+'.json')).is_file():
+        template = json.loads((source/'base'/(GATEWAY+'.json')).read_bytes())
+        check_entry_peers(template['spec']['template']['spec'], values.get(GATEWAY, {}))
         pod = bound_pod(source, GATEWAY, values)
         check_gateway_mounts(pod)
         build = release_env(pod, 'gateway', 'MAIMI_GATEWAY_BUILD')
@@ -387,6 +426,7 @@ def render(source, site_values, target):
             for op in operations:
                 if op['path'] == '/metadata/annotations':
                     op['op'] = 'add'  # Kustomize may drop an empty map during normalization.
+        # Apply all replacements before removing the optional setting at index 95.
         if ident == GATEWAY and remove_env:
             operations.append({'op':'remove','path':remove_env})
         # Kustomize matches names as regex; quote dots and all other metacharacters.

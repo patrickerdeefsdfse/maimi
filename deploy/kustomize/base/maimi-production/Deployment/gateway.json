@@ -597,6 +597,10 @@
               {
                 "name": "MAIMI_EW_MATERIAL_TOKENKEY_ORIGIN",
                 "value": "site-value"
+              },
+              {
+                "name": "MAIMI_ENTRY_PEERS",
+                "value": "site-value"
               }
             ],
             "envFrom": [
@@ -606,7 +610,7 @@
                 }
               }
             ],
-            "image": "docker.io/library/maimi-secured-gateway@sha256:78a7548e744b3a4582d9a5433b88379075178f35d50bf805461712067d37d2cd",
+            "image": "docker.io/library/maimi-secured-gateway@sha256:451a80dacdfc9012e852e4d5fb0514c0a231ba36b7da4347f783eb8d55e98262",
             "imagePullPolicy": "Never",
             "livenessProbe": {
               "failureThreshold": 6,

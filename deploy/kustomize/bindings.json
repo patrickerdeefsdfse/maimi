@@ -193,6 +193,7 @@
     "/spec/template/spec/containers/0/env/8/value",
     "/spec/template/spec/containers/0/env/9/value",
     "/spec/template/spec/containers/0/env/95/value",
+    "/spec/template/spec/containers/0/env/96/value",
     "/spec/template/spec/initContainers/0/command",
     "/spec/template/spec/volumes/9/hostPath/path"
   ],

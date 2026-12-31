@@ -15,6 +15,9 @@ ORIGIN = '/spec/template/spec/containers/0/env/95/value'
 MODE = '/spec/template/spec/containers/0/env/3/value'
 BUILD = '/spec/template/spec/containers/0/env/77/value'
 BASELINE = '/spec/template/spec/containers/0/env/78/value'
+ENTRY = '/spec/template/spec/containers/0/env/96/value'
+# Synthetic network benchmark addresses used only inside these offline tests.
+PEERS = '198.18.1.21,198.18.1.22'
 EXAMPLE = 'https://material.example.invalid'
 
 
@@ -54,7 +57,8 @@ class MaterialRender(unittest.TestCase):
                 self.values[ident][path] = parent[index]
         gateway = objects[GATEWAY]['spec']['template']['spec']['containers'][0]
         self.values[GATEWAY].update({ORIGIN: EXAMPLE, MODE: 'sso_tokenkey',
-                                     BUILD: gateway['image'].split('@')[1][:19], BASELINE: '0.3.0-rc.5'})
+                                     BUILD: gateway['image'].split('@')[1][:19], BASELINE: '0.3.0-rc.5',
+                                     ENTRY: PEERS})
         self.values[POLICY][CIDR] = '192.0.2.35/32'
         self.managers = {}
         for role, ident in SITE['MANAGERS'].items():
@@ -97,6 +101,51 @@ class MaterialRender(unittest.TestCase):
         self.assertEqual(result[policy]['spec']['egress'][12], {
             'ports': [{'protocol': 'TCP', 'port': 443}],
             'to': [{'ipBlock': {'cidr': '192.0.2.55/32'}}]})
+
+    def test_entry_peers_require_site_binding_before_render(self):
+        del self.values[GATEWAY][ENTRY]
+        with self.assertRaisesRegex(ValueError, 'template bindings'):
+            self.render()
+        self.assertFalse(self.target.exists())
+
+    def test_entry_peers_reject_ambiguous_or_placeholder_values(self):
+        for value in ('', None, 123, [], 'site-value', 'proxy.invalid', '0.0.0.0', '::', '::1',
+                      '224.0.0.1', 'ff02::1', 'fe80::1%eth0', '192.0.2.121', '2001:db8::1',
+                      '198.18.1.21/32', '198.18.1.21:443', '198.18.1.21,', PEERS + ',198.18.1.23',
+                      '198.18.1.21, ::ffff:198.18.1.21'):
+            with self.subTest(value=value):
+                self.values[GATEWAY][ENTRY] = value
+                with self.assertRaisesRegex(ValueError, 'MAIMI_ENTRY_PEERS'):
+                    self.render()
+                self.assertFalse(self.target.exists())
+
+    def test_entry_peers_are_explicit_and_unambiguous_in_base(self):
+        spec = read_base(ROOT)[GATEWAY]['spec']['template']['spec']
+        env = spec['containers'][0]['env']
+        entry = env.pop()
+        self.assertEqual(entry, {'name': SITE['ENTRY_PEERS'], 'value': 'site-value'})
+        check = SITE['check_entry_peers']
+        for extra in ([], [entry, entry], [dict(entry, value=PEERS)], [dict(entry, valueFrom={})]):
+            with self.subTest(count=len(extra)), self.assertRaisesRegex(ValueError, 'MAIMI_ENTRY_PEERS'):
+                check({'containers': [{'name': 'gateway', 'env': env + extra}]}, self.values[GATEWAY])
+
+    def test_single_ipv6_entry_peer(self):
+        self.values[GATEWAY][ENTRY] = '2001:2::21'
+        env = self.render()[GATEWAY]['spec']['template']['spec']['containers'][0]['env']
+        self.assertEqual(env[-1], {'name': SITE['ENTRY_PEERS'], 'value': '2001:2::21'})
+
+    def test_capture_keeps_entry_peers_in_private_values_only(self):
+        gateway = self.render()[GATEWAY]
+        target = self.private.parent/'captured'
+        saved = self.private.parent/'saved.json'
+        def fake(ns_flag, ns, *args):
+            return json.dumps({'items': [gateway] if ns == gateway['metadata']['namespace'] else []})
+        capture = SITE['capture']
+        with patch.dict(capture.__globals__, kubectl=fake):
+            capture(target, saved)
+        self.assertEqual(load(saved)[GATEWAY][ENTRY], PEERS)
+        self.assertIn(ENTRY, load(target/'bindings.json')[GATEWAY])
+        self.assertNotIn(PEERS, json.dumps(read_base(target)))
 
     def test_stale_gateway_release_stops_before_output(self):
         for key, value in [(BUILD, 'sha256:000000000000'), (BASELINE, '0.3.0-rc.4')]:
@@ -173,7 +222,8 @@ class MaterialRender(unittest.TestCase):
         del self.values[GATEWAY][ORIGIN], self.values[POLICY]
         result = self.render()
         env = result[GATEWAY]['spec']['template']['spec']['containers'][0]['env']
-        self.assertEqual(len(env), 95)
+        self.assertEqual(len(env), 96)
+        self.assertEqual(env[-1], {'name': SITE['ENTRY_PEERS'], 'value': PEERS})
         self.assertNotIn(SITE['MATERIAL_ORIGIN'], {v['name'] for v in env})
         self.assertNotIn(POLICY, result)
         self.assertFalse((self.target/'base'/(POLICY+'.json')).exists())
@@ -183,7 +233,8 @@ class MaterialRender(unittest.TestCase):
         result = self.render()
         self.assertNotIn(POLICY, result)
         env = result[GATEWAY]['spec']['template']['spec']['containers'][0]['env']
-        self.assertEqual(env[-1], {'name': SITE['MATERIAL_ORIGIN'], 'value': EXAMPLE})
+        self.assertEqual(env[95], {'name': SITE['MATERIAL_ORIGIN'], 'value': EXAMPLE})
+        self.assertEqual(env[96], {'name': SITE['ENTRY_PEERS'], 'value': PEERS})
 
     def test_new_policy_selects_only_gateway_and_one_https_destination(self):
         del self.values[POLICY]['/metadata/annotations']
