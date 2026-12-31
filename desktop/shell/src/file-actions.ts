@@ -1,8 +1,9 @@
 /** Trusted-window Chromium downloads and clipboard fallback reads. */
 import { app, ipcMain, session } from 'electron'
 import type { BrowserWindow, IpcMainInvokeEvent } from 'electron'
-import { closeSync, openSync, rmSync } from 'node:fs'
-import { extname, join } from 'node:path'
+import { closeSync, fstatSync, lstatSync, openSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { downloadLeaf } from './download-leaf.ts'
 import { resolveDragFileName } from '@deepseek-ai/dsh-util-file-drag'
 import { randomUUID } from 'node:crypto'
 import type { FileSaveResult } from '@deepseek-ai/dsh-client-ui-file-actions/types'
@@ -49,36 +50,50 @@ export function installFileActions(
     if (url === undefined || !new URL(url).hash.startsWith('#dsh-download=')) return
     const entry = pending.get(url)
     if (entry === undefined || entry.owner.webContents !== contents) { item.cancel(); return }
-    entry.started()
     entry.item = item
-    let reserved: string | undefined
+    entry.started()
+    let reserved: {path:string, ino:bigint, dev:bigint} | undefined
+    const discardPlaceholder = (): void => {
+      if (!reserved) return
+      const st = lstatSync(reserved.path, {bigint:true, throwIfNoEntry:false})
+      if (st?.isFile() && st.ino === reserved.ino && st.dev === reserved.dev && st.size === 0n && st.nlink === 1n)
+        rmSync(reserved.path, {force:true})
+    }
     try {
       assertOwner(entry.event)
+      // An opaque transport MIME says nothing about the underlying file type.
+      // Keep the proposed safe suffix, but still require explicit Save As confirmation.
+      const actual = item.getMimeType().split(';')[0]?.trim().toLowerCase()
+      const generic = actual === 'application/octet-stream'
+      const suggested = entry.request.name ?? item.getFilename()
       const name = resolveDragFileName({
-        name: entry.request.name ?? item.getFilename(),
-        mediaType: item.getMimeType() || entry.request.mediaType || '',
+        name: suggested,
+        mediaType: generic && !needsSaveDialog(suggested) ? '' : actual || entry.request.mediaType || '',
       })
-      let destination = join(app.getPath('downloads'), name)
-      if (entry.request.mode === 'saveAs' || needsSaveDialog(name)) {
-        item.setSaveDialogOptions({ defaultPath: destination, properties: ['showOverwriteConfirmation', 'createDirectory'] })
+      const folder = app.getPath('downloads')
+      if (entry.request.mode === 'saveAs' || generic || needsSaveDialog(name)) {
+        item.setSaveDialogOptions({ defaultPath: folder.length + name.length < 242 ? join(folder, name) : name, properties: ['showOverwriteConfirmation', 'createDirectory'] })
       } else {
-        const extension = extname(destination)
-        const stem = destination.slice(0, destination.length - extension.length)
-        for (let index = 0; ; index++) {
-          destination = index === 0 ? `${stem}${extension}` : `${stem} (${index})${extension}`
-          try { closeSync(openSync(destination, 'wx')); break }
-          catch (error) {
-            if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'EEXIST') continue
-            throw error
+        for (let index = 0; index < 1000; index++) {
+          const destination = join(folder, downloadLeaf(folder, name, index))
+          try {
+            const fd = openSync(destination, 'wx')
+            try {
+              const {ino, dev} = fstatSync(fd,{bigint:true})
+              reserved = {path:destination, ino, dev}
+            } finally { closeSync(fd) }
+            break
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
           }
         }
-        reserved = destination
-        item.setSavePath(destination)
+        if (!reserved) throw new Error('下载目录中同名文件过多，请使用“另存为”。')
+        item.setSavePath(reserved.path)
       }
       item.once('done', (_event, state) => {
         try {
           if (state !== 'completed') {
-            if (reserved !== undefined) rmSync(reserved, { force: true })
+            discardPlaceholder()
             entry.finish(state === 'cancelled' ? { status: 'cancelled' } : new Error('File download interrupted'))
             return
           }
@@ -89,7 +104,7 @@ export function installFileActions(
       })
     } catch (error) {
       item.cancel()
-      try { if (reserved !== undefined) rmSync(reserved, { force: true }) }
+      try { discardPlaceholder() }
       catch (cleanupError) {
         entry.finish(new AggregateError([error, cleanupError], 'File download failed and its partial file could not be removed'))
         return
@@ -107,7 +122,9 @@ export function installFileActions(
     return new Promise((resolve, reject) => {
       const contents = owner.webContents
       const finish = (result: FileSaveResult | Error): void => {
+        const pendingItem = pending.get(url)?.item
         if (!pending.delete(url)) return
+        pendingItem?.removeListener('updated', progress)
         clearTimeout(timer)
         owner.removeListener('closed', cancel)
         contents.removeListener('did-start-navigation', navigate)
@@ -122,12 +139,24 @@ export function installFileActions(
       const navigate = (_event: Electron.Event, _url: string, inPlace: boolean, mainFrame: boolean): void => {
         if (mainFrame && !inPlace) cancel()
       }
+      // An active transfer may legitimately exceed the connection timeout.
+      // Reset the idle deadline only on byte progress. A paused transfer or an
+      // unanswered native Save As dialog is waiting for the employee.
+      let received = 0
+      const progress = (): void => {
+        const item = pending.get(url)?.item
+        if (!item) return
+        const n = item.getReceivedBytes()
+        if (n > received) { received = n; timer.refresh() }
+      }
       const timer = setTimeout(() => {
         const item = pending.get(url)?.item
+        if (item && (item.isPaused() || !item.getSavePath())) { timer.refresh(); return }
+        if (item && item.getReceivedBytes() > received) { progress(); return }
         finish(new Error('File download timed out'))
         item?.cancel()
       }, downloadTimeoutMs)
-      pending.set(url, { event, owner, request, finish, started: () => { clearTimeout(timer) } })
+      pending.set(url, { event, owner, request, finish, started: () => { timer.refresh(); pending.get(url)?.item?.on('updated', progress) } })
       owner.once('closed', cancel)
       contents.on('did-start-navigation', navigate)
       try { contents.downloadURL(url) }

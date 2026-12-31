@@ -8,7 +8,6 @@ import {serveDrag} from './company-file-drag.mjs';
 import {localDragResource} from './upstream-native/file-drag.mjs';
 import {createDistributedRuntime} from './distributed-runtime.mjs';
 import {startupFailure} from './workspace-startup.mjs';
-import {checkOrdinaryReader} from './wps-read/ordinary-reader.mjs';
 let application,stopping;
 const startup=new AbortController();
 const cancelDrags=serveDrag(()=>application?.ctx,localDragResource);
@@ -61,15 +60,6 @@ process.on('message',message=>{if(message?.type==='shutdown')void stop();});
 process.on('message',async message=>{
  if(!Number.isSafeInteger(message?.requestId))return;
  try{
-  if(message.type==='inspect-wps'){
-   if(stopping||!application)throw Error();
-   const {ctx}=application;
-   const [skill,reader]=await Promise.all([
-    ctx.skills.get('wps-read',{signal:AbortSignal.timeout(60_000)}),
-    checkOrdinaryReader(ctx,process.env.DSH_PRIMARY_RUNTIME,startup.signal),
-   ]);
-   await send({type:message.type,requestId:message.requestId,available:skill?.provider==='maimi-wps',reader});
-  }
   if(message.type==='apply-distribution'){
    if(stopping||!distribution)throw Error();
    await distribution.execute(message.action);

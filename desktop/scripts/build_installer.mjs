@@ -10,6 +10,7 @@ const buildRoot=path.resolve(process.env.MAIMI_WORK,'windows');
 const packed = path.join(buildRoot,'win-unpacked');
 checkInstallerInputs(process.env.MAIMI_WORK, packed);
 const app = path.join(packed,'resources','app');
+if (fs.existsSync(path.join(app,'maimi','wps-read'))) throw Error('Retired reader found in the staged application');
 const release = path.join(buildRoot,'release');
 const pins=JSON.parse(fs.readFileSync(new URL('../deps/pins.json',import.meta.url),'utf8'));
 const current = JSON.parse(fs.readFileSync(new URL('../deps/current-windows.json',import.meta.url),'utf8'));

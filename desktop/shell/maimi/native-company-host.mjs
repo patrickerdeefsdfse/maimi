@@ -4,7 +4,6 @@ import { pathToFileURL } from 'node:url';
 import { TARGET } from './native-build.mjs';
 import {managedPluginProfile} from './managed-plugin-source/profile.mjs';
 import {installEwTools} from './ew-tools.mjs';
-import * as wpsRead from './wps-read/skill.mjs';
 import {prepareDesktopProfile} from './profile-state.mjs';
 import {nativeModelDescription} from './company-model-description.mjs';
 
@@ -89,9 +88,6 @@ export async function startNativeCompanyHost({ runtimeRoot, profileRoot, home, h
     protectDesktopIdleSockets(application.ctx.webServer?.server);
     await installEwTools(application.ctx, runtimeRoot, modelBase);
     signal?.throwIfAborted();
-    if (primaryRuntime !== undefined) {
-      await application.ctx.plugin(wpsRead,{runtimeRoot,primaryRuntime,root:path.join(process.env.DSH_HOME,'dsh-runtimes','maimi-wps-read'),node:path.join(primaryRuntime,'dependencies','node','bin',process.platform==='win32'?'node.exe':'node')}).await();
-    }
   } catch (error) { await application.shutdown.shutdown(signal?.aborted ? 0 : 1); throw error; }
   return application;
 }

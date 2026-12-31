@@ -4,7 +4,6 @@ import {mkdtemp,readFile,readdir,unlink,rmdir,writeFile} from 'node:fs/promises'
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createDistributionSync} from '../shell/maimi/distributed-sync.mjs';
-import {createWpsCheck} from '../shell/maimi/employee-self-check.mjs';
 
 test('a corrupt plugin ledger is isolated and invalid packages back off per release',async t=>{
   const home=await mkdtemp(join(tmpdir(),'maimi-ledger-'));
@@ -35,13 +34,4 @@ test('a corrupt plugin ledger is isolated and invalid packages back off per rele
   clock+=60_000;await sync.refresh();assert.equal(downloads,2);
   version='1.1.0';await sync.refresh();assert.equal(downloads,3);
   assert.deepEqual(receipts.map(r=>r.status),['failed','removed','failed']);
-});
-test('a WPS inspection that rejects after timeout is observed, then retried',async()=>{
-  let reject,attempts=0;
-  const probe=createWpsCheck(()=>++attempts===1?new Promise((_,no)=>{reject=no;}):true,1);
-  assert.equal(await probe(),'loading');
-  reject(Error('directory unavailable'));
-  await new Promise(resolve=>setTimeout(resolve,10));
-  await assert.rejects(probe(),/directory unavailable/);
-  assert.equal(await probe(),true);
 });

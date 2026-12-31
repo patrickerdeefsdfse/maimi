@@ -8,7 +8,8 @@ import {createRequire} from 'node:module';
 import {createCompanyModelBridge} from './company-model-bridge.mjs';
 import {companyModelDescription} from './company-model-description.mjs';
 import {createCompanyDeviceLogin} from './company-device-login.mjs';
-import {createWpsCheck,desktopSelfCheck} from './employee-self-check.mjs';
+import {desktopSelfCheck} from './employee-self-check.mjs';
+import {retireBundledReader} from './retire-bundled-reader.mjs';
 import {startDesktopTelemetry} from './desktop-telemetry.mjs';
 import {activeDesktopOutcomes} from './desktop-outcomes.mjs';
 import {createDistributionSync} from './distributed-sync.mjs';
@@ -16,7 +17,7 @@ import {readAheadWorkspace} from './workspace-read-ahead.mjs';
 import {prepareHistoryEpoch} from './history-epoch.mjs';
 import {beginWorkspaceStartup,startupFailure,watchHostTermination} from './workspace-startup.mjs';
 import nativeDigests from './trusted-native-digests.json' with {type:'json'};
-const DESKTOP_VERSION='0.15.48';
+const DESKTOP_VERSION='0.15.50';
 const require=createRequire(import.meta.url);
 const companyAuth=require('./company-auth/auth.cjs');
 const MARKER='maimi-native-desktop-isolated-candidate-state-v1';
@@ -55,6 +56,7 @@ async function openNativeSession({auth,models,defaultModel,runtimeRoot,stateRoot
  // The public skill provider and company receipt ledger belong to this account.
  // Only the versioned history backends get the separate storage location.
  const home=ownedDirectory(stateRoot,'accounts',accountKey(owner));
+ retireBundledReader(home);
  const workspace=ownedDirectory(home,'workspace');
  const profileRoot=ownedDirectory(home,'native-profiles','desktop');
  const historyRoot=await prepareHistoryEpoch(home,signal);
@@ -140,11 +142,10 @@ async function openNativeSession({auth,models,defaultModel,runtimeRoot,stateRoot
  const control=(type,action)=>new Promise((resolve,reject)=>{
   if(!active||!child.connected||stopping){reject(Error('NATIVE_HOST_NOT_ACTIVE'));return;}
   const requestId=nextControl++;
-  const timeout=type==='inspect-wps'?65_000:type==='apply-distribution'?30_000:2_000;
+  const timeout=type==='apply-distribution'?30_000:2_000;
   const timer=setTimeout(()=>{controls.delete(requestId);reject(Error('NATIVE_CONTROL_TIMEOUT'));},timeout);timer.unref();
   controls.set(requestId,{resolve,reject,timer,type});child.send({type,requestId,...action===undefined?{}:{action}});
  });
- const hasWps=createWpsCheck(()=>control('inspect-wps'),4_000);
  try{
   signal?.throwIfAborted();
   const page=await ready;
@@ -160,7 +161,7 @@ async function openNativeSession({auth,models,defaultModel,runtimeRoot,stateRoot
   if(!testOnly)telemetry=startDesktopTelemetry({version:outcomes?.version ?? DESKTOP_VERSION,outcomes,getAuthorization:()=>active?auth:null,request:companyAuth.jsonRequest});
   return {...page,home,stop,resolveDragResource:(address,signal)=>dragRequest(child,address,signal),hasCompanySession:()=>active&&auth.expiresAt>Date.now(),refreshDistribution:()=>distribution.refresh(),
    selfCheck:()=>desktopSelfCheck({token:active?auth.token:undefined,workspace:active&&!stopping?workspace:undefined,gateway:gatewayOrigin,
-    ...(testOnly?{}:{request:companyAuth.gatewayFetch}),hasWps}),
+    ...(testOnly?{}:{request:companyAuth.gatewayFetch})}),
    inspectQuit:async()=>{const v=await control('quit-inspection');if(typeof v.activeTasks!=='boolean'||typeof v.scheduledTasks!=='boolean')throw Error('NATIVE_CONTROL_INVALID');return {activeTasks:v.activeTasks,scheduledTasks:v.scheduledTasks};},
    updateTasks:async action=>{if(!['inspect','lock','unlock'].includes(action))throw Error('NATIVE_UPDATE_ACTION_INVALID');const v=await control('update-tasks',action);if(typeof v.active!=='boolean')throw Error('NATIVE_CONTROL_INVALID');return v.active;},cloudEntryRequired:false,companyPublishAllowed:false};
  }

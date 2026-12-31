@@ -15,6 +15,8 @@ import tarfile
 from asar_extract import extract
 from bundled_display_text import index_bundled_display_text
 from document_preview import patch_document_preview
+from attachment_leaf import patch_attachment_leaf
+from office_table_text import patch_office_table_text
 from update_segment import patch_transfer
 from cuaguard import restore_default
 
@@ -130,6 +132,8 @@ def overlay(repo,work,target,previous,mime_archive,cfg):
     retained_modules(old/"dsh/node_modules",app/"dsh/node_modules")
     input_guard = restore_default(app / "dsh")
     preview = patch_document_preview(app / "dsh")
+    attachment_leaf = patch_attachment_leaf(app / "dsh")
+    office_table_text = patch_office_table_text(app / "dsh")
     patch_transfer(app / "dsh")
     labels = index_bundled_display_text(app / "dsh")
     pin=load(repo/"deps/pins.json")["mime"]["sha512"]
@@ -139,7 +143,7 @@ def overlay(repo,work,target,previous,mime_archive,cfg):
     with tarfile.open(mime_archive) as archive:
         archive.extractall(work/"source-assets/mime",filter="data")
     with (work/"inputs.json").open("w",encoding="utf8") as report:
-        json.dump({"upstream":cfg["officialInstaller"]["sha256"],"baseline":cfg["previousInstaller"]["sha256"],"inputGuard":input_guard,"preview":preview,"displayIndex":labels},report)
+        json.dump({"upstream":cfg["officialInstaller"]["sha256"],"baseline":cfg["previousInstaller"]["sha256"],"inputGuard":input_guard,"preview":preview,"attachmentLeaf":attachment_leaf,"officeTableText":office_table_text,"displayIndex":labels},report)
     return target,previous
 
 if __name__=="__main__":
