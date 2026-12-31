@@ -1,5 +1,5 @@
 {
-  "snapshot_date": "2026-12-30",
+  "snapshot_date": "2026-12-31",
   "upstream_desktop": {
     "version": "0.15.51",
     "dsh": "0.4.0-rc.2",
@@ -8,8 +8,8 @@
   },
   "deployed_components": {
     "gateway": {
-      "image": "docker.io/library/maimi-secured-gateway@sha256:451a80dacdfc9012e852e4d5fb0514c0a231ba36b7da4347f783eb8d55e98262",
-      "generation": 191,
+      "image": "docker.io/library/maimi-secured-gateway@sha256:60dec606d5f4f1b22c2a93a4d4d4587ebe529fc53fd8cb97999381526dfe843d",
+      "generation": 192,
       "ready": 2,
       "desired": 2
     },
@@ -27,7 +27,7 @@
     },
     "execution": {
       "image": "docker.io/library/maimi-secured-personal-cloud-manager@sha256:af5650ed2809b238a60d40f7b4ca45a81cd2c8ef38f3f09afe938767fb2e1d63",
-      "generation": 92,
+      "generation": 93,
       "ready": 2,
       "desired": 2
     },
@@ -42,13 +42,13 @@
     "chat": "docker.io/library/maimi-task-files@sha256:dde8c34e5244e164ba654af84b1a3d9f46edd28a978419b62088b17e82b87d75",
     "execution": "docker.io/library/maimi-task-files@sha256:1d4a6ab5397f1eed4d4f90af65ba5cba2650cf5fa866d416654a6944fe2c8bb5"
   },
-  "build_scope": "Gateway 191 and Windows 0.15.51 verified on 2026-12-31. The installer is unsigned. Supply reviewed site bindings separately. This source update retains the prior chat and execution templates.",
+  "build_scope": "Gateway 192 and execution manager generation 93. The execution worker admission changed. The manager image, chat and unsigned Windows 0.15.51 installer remain unchanged. Provide approved site bindings and private performance data separately.",
   "cloud_dsh": {
     "version": "0.4.0-rc.2",
     "node": "24.22.3",
     "worker_images": {
       "chat": "docker.io/library/maimi-task-files@sha256:124f63bd556a6eb74b9ae1354dfd9ecada9e66cc11316240168cf7d3c1661ed6",
-      "execution": "docker.io/library/maimi-task-files@sha256:fc6c75ea4c3f86332151584330129fc18cbecacd517c233c41aba79baea9c281"
+      "execution": "docker.io/library/maimi-task-files@sha256:9913ac63bb451adde925871d8715eb251cf73f54fb987e7980ec42fb85b67cee"
     },
     "admission": {
       "chat": {
@@ -56,8 +56,8 @@
         "admission_sha256": "e4cb07e7378b9002b8ce86dbc27fa42e006c9b8743f05b2dbce791ab5f0d8b14"
       },
       "execution": {
-        "admission": "maimi-task-execution-fc6c75ea4c3f8633",
-        "admission_sha256": "06fa7e2fd776ab10366b4c7127ad70ecda8c6771b85d5defb87a2d882cef4d4d"
+        "admission": "maimi-task-execution-9913ac63bb451add",
+        "admission_sha256": "8ab984117a2062554fe033fcd756af9db2ea5c6019b652974cfb38ef67f2ebbf"
       }
     }
   },

@@ -19,7 +19,7 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "40490db0acf71ac51f43b035f8a52584990b34d71af4afa65fdf1b52a9689db2"
+      "sha256": "8c44a4283af81ed7f4ebe223b0c81191d557bb522687dd34e6576a0dd0f734f5"
     },
     {
       "path": "CONTRIBUTING.md",
@@ -123,11 +123,11 @@
     },
     {
       "path": "deploy/kustomize/README.md",
-      "sha256": "974dafa13efd7a425335e75c1effa7c9e52716b731729359aaaf2aafb81d2f11"
+      "sha256": "5b522c55294928682d60323b96a6bd7b8fa8d2d9d53ac0360c778c48130e87f0"
     },
     {
       "path": "deploy/kustomize/base/kustomization.yaml",
-      "sha256": "a0d25ecf82cc75539a481fdba99c588c6c1a341a8c33fd51187f2d1b07369f6b"
+      "sha256": "17a54ce4a07409364d63101cfbe2258fd61385484b0506ccdcfe9acf4bef5569"
     },
     {
       "path": "deploy/kustomize/base/maimi-production-execution/ConfigMap/maimi-native-execution-01c07d53e65b88aa.json",
@@ -162,6 +162,10 @@
       "sha256": "e3fa70cf8a79dd52d49dd579f16ece4b8bcd9e059dec524fa9f3f8f8dfe18403"
     },
     {
+      "path": "deploy/kustomize/base/maimi-production-execution/ConfigMap/maimi-task-execution-9913ac63bb451add.json",
+      "sha256": "20ddd068daf887037026d99abc121f9720cec523dca5bf5d3924b770f774efe0"
+    },
+    {
       "path": "deploy/kustomize/base/maimi-production-execution/ConfigMap/maimi-task-execution-cec825e83ec7fd10.json",
       "sha256": "3858b59b4fa39a3d659450de8f9197afa8cbb7703ece788680838b85c74bcd25"
     },
@@ -175,7 +179,7 @@
     },
     {
       "path": "deploy/kustomize/base/maimi-production-execution/Deployment/execution-manager.json",
-      "sha256": "01d1ff63f4387f842424804863f90f26087cb6a2fc5813ee0aa952af9018bb95"
+      "sha256": "b023efcd5739dab820df5288b8f847e0c98c05e1d127f238874f5381f036607c"
     },
     {
       "path": "deploy/kustomize/base/maimi-production-execution/NetworkPolicy/manager-r96.json",
@@ -263,7 +267,7 @@
     },
     {
       "path": "deploy/kustomize/base/maimi-production/Deployment/gateway.json",
-      "sha256": "d5f79c367fee7edbc0cd97fa9150ba802217d91b7bac7d96f6c40cac3044a5fa"
+      "sha256": "ba3df3326ad69a593220c1cb88444ae61a25eabf448509204122e65363108842"
     },
     {
       "path": "deploy/kustomize/base/maimi-production/Deployment/personal-cloud-manager.json",
@@ -339,7 +343,7 @@
     },
     {
       "path": "deploy/kustomize/bindings.json",
-      "sha256": "c94ef322a31457b48cd5a41e50cf604b72066c1b42d2c3c28d31187b4b8f2aad"
+      "sha256": "6fda594a093b9b70712b986f3d860b601f8555fb47cc79a5dbae0b6c23f735d4"
     },
     {
       "path": "deploy/kustomize/controllers.json",
@@ -355,7 +359,7 @@
     },
     {
       "path": "deploy/kustomize/test_material_render.py",
-      "sha256": "668c1c5edd83f8904c206935392ad52fca6bea2dae0b1ee7fc11fc61112a48e8"
+      "sha256": "d08f9030fef7c5e13a6d66895b3d958e9556d0ccbce7ee4387c62cd651c90557"
     },
     {
       "path": "deploy/maintenance/90-maimi-db.conf",
@@ -2247,7 +2251,7 @@
     },
     {
       "path": "server/gateway/app/ai_platform.py",
-      "sha256": "a26d9ee841bf92b6fa3277d52b7af32d987712c4c6aa0dced3a6ad82838c3eb2"
+      "sha256": "06548598d6cdef014f08385b263d9e4ac53c9b41584926c8ac2bd8194ec5d2fc"
     },
     {
       "path": "server/gateway/app/auth_client.py",
@@ -2255,7 +2259,7 @@
     },
     {
       "path": "server/gateway/app/auth_middleware.py",
-      "sha256": "327af036cda0250fb1c39fd4d39c52a14ccef818180ee2e9eccfb1f28b902470"
+      "sha256": "40bba1e22cc8ff674bc872070ebbd90cb5ff597195380c20224d75d1c0957bed"
     },
     {
       "path": "server/gateway/app/badge_grants.py",
@@ -2491,7 +2495,7 @@
     },
     {
       "path": "server/gateway/app/iam_oauth.py",
-      "sha256": "7966d03827ded9e41b0986b46d45c5a50c0b11fe16532d70d5719ce727b532ba"
+      "sha256": "0232e952187c9e82072dc8d6a09aca0132c320337e1ea160d17f908830a1bd49"
     },
     {
       "path": "server/gateway/app/main.py",
@@ -2674,6 +2678,18 @@
       "sha256": "9eec37d0e0dd6b30fae6189177e17400253f2cda694ada2579f03fbb8b949f1d"
     },
     {
+      "path": "server/gateway/app/performance.py",
+      "sha256": "89e20e89f111e4aeede0e71f95762ac386d36c08fab728572e35df1c95d5b268"
+    },
+    {
+      "path": "server/gateway/app/performance_publish.py",
+      "sha256": "a2a76bd3d04653407a32900e6bd8ed955d6651ee0dbb36f50acea3f8853c12c7"
+    },
+    {
+      "path": "server/gateway/app/performance_scope.py",
+      "sha256": "7fb38474c486e40de96af3e35061efccf39bbdd3ddedce97708bcaf0893a59ba"
+    },
+    {
       "path": "server/gateway/app/persistent_login.py",
       "sha256": "bc140ee30badd95d960c76db30c12b43bd9d6fe3d238051578ea8bfd1fefa4fa"
     },
@@ -2787,7 +2803,7 @@
     },
     {
       "path": "server/gateway/app/portal_theme/ai.html",
-      "sha256": "5e435eb85c98fde2c2aa739a355fc874abce5d5e8ed60fc91a1daeb46b24b266"
+      "sha256": "e18522efa2451dec0cd4db9cf0b92deada6db3a9e85a5e209b1128eb9d28a483"
     },
     {
       "path": "server/gateway/app/portal_theme/ai.js",
@@ -2892,6 +2908,10 @@
     {
       "path": "server/gateway/app/portal_theme/materials.js",
       "sha256": "cb2e7e1e36cc89b8406bc5e52d85d94bdc057a98925420315d68ee9be065555b"
+    },
+    {
+      "path": "server/gateway/app/portal_theme/performance_update.html",
+      "sha256": "e618eef6f069ff11a0f8245007747d218513731eb6f523ea1d73aabe62444c0a"
     },
     {
       "path": "server/gateway/app/portal_theme/waiting_html.html",
@@ -3447,7 +3467,7 @@
     },
     {
       "path": "server/release.json",
-      "sha256": "e889afeca45db5f41c23ed854424d7e23c95cf7033249de089d4978a8be7d58a"
+      "sha256": "5a4ccbd16d9b334a4ae0fb9d2e6ea8711c3591926974f8ebbcc07ac64902f23d"
     },
     {
       "path": "server/storage/nfs_owner_provisioner.py",
@@ -3614,6 +3634,10 @@
       "sha256": "f80357eae1be36cab9589d67d36964a350f8d3ac0d42b977b9743f6d53e561ae"
     },
     {
+      "path": "server/tests/test_execution_office_table_text.py",
+      "sha256": "21d573702093b7c80ce5bd6bd9910367c9080ccfaea1fcbf3dd8643c081544eb"
+    },
+    {
       "path": "server/tests/test_execution_start_recovery.py",
       "sha256": "50c29edcea72205dbab65567460939c3f312efe2122b4e15e903d2fbfa23ccf1"
     },
@@ -3768,6 +3792,18 @@
     {
       "path": "server/tests/test_owner_waits.py",
       "sha256": "537b0ba31b25cbdc046a863abc2accbbf89f85f2566c488af86133b0e5fd64e0"
+    },
+    {
+      "path": "server/tests/test_performance_api.py",
+      "sha256": "be6d29cd8002b496d4b4bdec6a7b816f6d8503499275ca2b7582053c969ea08e"
+    },
+    {
+      "path": "server/tests/test_performance_iam.py",
+      "sha256": "25048bc1722071520c0c7a30d513e29b70e7a36324e4af191af06a44c3d1f237"
+    },
+    {
+      "path": "server/tests/test_performance_scope.py",
+      "sha256": "acb2573d27f374eefc8a488e02c4f8209d9e65da9ee3f53b11f939c28a1ab28e"
     },
     {
       "path": "server/tests/test_portal_briefs.py",
@@ -3927,7 +3963,7 @@
     },
     {
       "path": "server/worker/Dockerfile",
-      "sha256": "eafed0fb759048c785618b121d64cd3a8c05850af44cca74c0b6f3092ca80c46"
+      "sha256": "ceda2fdc3fa637f4c4cbdbe62d020aa0bd715183c9713e81371dff7e2df556a4"
     },
     {
       "path": "server/worker/README.md",
@@ -3963,7 +3999,7 @@
     },
     {
       "path": "server/worker/alpha4/execution-fixture.mjs",
-      "sha256": "4b9b7f3c7c8f1885834ebac4859335fcbc748192f98b77de6f27843f1ca4d97b"
+      "sha256": "03c60b785235f77ea5ae237282e706220f153de7a5e8e18444a8da5063011fdd"
     },
     {
       "path": "server/worker/alpha4/genui/package-lock.json",
@@ -3976,6 +4012,10 @@
     {
       "path": "server/worker/alpha4/host-fixture.mjs",
       "sha256": "6b78b69ac409ac6275e06db7db48115d6a9085cb1e6b76cb14e9bed4ee691fa3"
+    },
+    {
+      "path": "server/worker/alpha4/office_table_text.py",
+      "sha256": "82daa5e34cd74ea12f6408b25c7a70d67b92b8987db0370f32b92300506ba5dc"
     },
     {
       "path": "server/worker/alpha4/runtime-release.test.mjs",
