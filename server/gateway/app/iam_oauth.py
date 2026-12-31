@@ -40,6 +40,8 @@ ADMIN_RETURNS = {f'/maimi/admin/?view={view}': f'admin-{view}.'
                  for view in ('skills', 'logs', 'monitor', 'system', 'mcp')}
 FIXED_RETURNS = {**ADMIN_RETURNS, '/maimi/ai/hr/':'hr.', '/maimi/ai/materials/':'materials.', '/maimi/ai/ce/':'ce.',
                  '/maimi/ai/heatsink/':'heatsink.',
+                 '/maimi/ai/hr/performance/':'performance.',
+                 '/maimi/ai/hr/performance/manage/':'performance-manage.',
                  '/v1/connectors/ew/credentials':'ew-settings.',
                  '/v1/connectors/ew/reviews':'ew-reviews.'}
 OPAQUE = re.compile(r"^[A-Za-z0-9_-]{40,128}$")

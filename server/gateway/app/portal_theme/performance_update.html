@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>更新绩效看板 · 麦米</title>
+<style>
+:root{color-scheme:light dark;--bg:#f1f6f3;--card:#fff;--fg:#122f26;--hint:#46635a;--a:#006b50;--line:#d1e2da}
+@media(prefers-color-scheme:dark){:root{--bg:#07130f;--card:#10241d;--fg:#ecfff7;--hint:#adc9bd;--a:#66e8bb;--line:#2c5042}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.7 system-ui,"Microsoft YaHei",sans-serif}
+header{border-bottom:1px solid var(--line);background:var(--card)}nav,main{width:min(92%,760px);margin:auto}nav{display:flex;justify-content:space-between;gap:12px;align-items:center;min-height:68px}a,b{color:var(--a);text-decoration:none;font-weight:700}b{letter-spacing:.06em}main{padding:6vh 0}h1{margin:0;font-size:clamp(26px,4vw,36px)}p{color:var(--hint);margin:8px 0 24px}section{padding:clamp(18px,4vw,34px);background:var(--card);border:1px solid var(--line);border-radius:20px}label{font-weight:650}input{display:block;width:100%;margin:14px 0;padding:22px 12px;border:1px dashed var(--a);border-radius:12px;color:var(--fg)}
+button,input::file-selector-button{font:inherit;padding:10px 18px;border:0;border-radius:10px;background:#006e52;color:white;font-weight:600;cursor:pointer}input::file-selector-button{margin-right:12px}button:disabled{opacity:.6;cursor:default}progress{display:block;width:100%;height:12px;accent-color:#00865f;margin-top:25px}progress[hidden]{display:none}output{display:block;margin-top:12px}small{display:block;color:var(--hint);margin-top:22px}#done{display:block;margin-top:10px}#done[hidden]{display:none}
+</style>
+<header><nav><b>MEGMEET　/　HR</b><a href="../">返回绩效看板 ↗</a></nav></header>
+<main><h1>更新职员绩效看板</h1><p>仅更新绩效数据。各 BP 仍按已核准的 Excel 部门范围查看，原人力 BI 不受影响。</p>
+<section><label for="doc">选择最新的完整看板</label><input id="doc" type="file" accept=".html,.htm">
+<p>使用相同格式的 HTML 文件，最大 32 MiB。系统只提取数据，忽略文件中的脚本、账号和权限设置。</p>
+<button id="start" disabled>校验并自动发布</button><progress id="bar" hidden max="100"></progress>
+<output id="state" role="status">正在读取当前版本…</output><a id="done" href="../" hidden>查看已发布看板 →</a></section>
+<small>上传时请保持页面打开。系统会在后台生成各授权范围的看板，全部通过后统一切换。更新失败时，员工仍可以使用原版。</small></main>
+<script>
+const $=id=>document.getElementById(id),state=$('state'),bar=$('bar'),btn=$('start'),input=$('doc');
+let revision='',uploading=false,blocked=true;
+function ready(){btn.disabled=blocked||uploading||!revision||!input.files.length;input.disabled=uploading||blocked}
+async function call(path,body,extra={}){
+ const opts={redirect:'error',cache:'no-store'};
+ if(body!==undefined)Object.assign(opts,{method:'POST',body,headers:{'X-Maimi-HR':'1','Content-Type':'application/octet-stream',...extra}});
+ const res=await fetch('./'+path,opts);
+ if(!res.ok)throw Error(res.status===409?'版本已变化或其他管理员正在更新，请刷新。':res.status===403||res.status===401?'请重新使用管理员账号登录。':'请求未完成，请刷新确认发布状态。');
+ return res.json()
+}
+async function statusCheck(){
+ try{
+ const info=await call('status');revision=info.revision;blocked=['upload','building'].includes(info.phase);
+ state.textContent=({idle:'看板已就绪。',upload:'有文件正在上传，请稍候。',building:'正在校验并生成分部门看板…',failed:'校验未通过，仍在使用原版。请检查数据格式和内容。',expired:'上次更新已超时，仍在使用原版。',cancelled:'上次上传已取消。',published:'看板已发布。'})[info.phase];
+ $('done').hidden=info.phase!=='published';bar.hidden=!blocked;
+ if(info.phase==='building'&&info.total){bar.value=100*info.count/info.total;state.textContent+=' 已处理 '+info.count+' / '+info.total+' 个授权。'}else bar.removeAttribute('value');
+ if(blocked)setTimeout(statusCheck,3000);
+ }catch(e){blocked=true;state.textContent='状态读取失败，请刷新并确认登录。'}ready()
+}
+input.onchange=ready;
+btn.onclick=async()=>{
+ const f=input.files[0];if(!f||!f.size||f.size>33554432||!/\.(html|htm)$/i.test(f.name)){state.textContent='请选择有效的 HTML 看板文件。';return}
+ uploading=true;ready();$('done').hidden=true;bar.hidden=false;bar.value=0;state.textContent='正在核对文件…';let id='';
+ try{
+ const h=await crypto.subtle.digest('SHA-256',await f.arrayBuffer());
+ const sha256=Array.from(new Uint8Array(h),x=>x.toString(16).padStart(2,'0')).join('');
+ id=(await call('start',JSON.stringify({size:f.size,sha256,revision}))).id;
+ for(let n=0,i=0;n<f.size;n+=524288,i++){
+ await call('part',f.slice(n,n+524288),{'X-HR-Upload':id,'X-HR-Index':String(i)});
+ bar.value=Math.min(100,100*(n+524288)/f.size);state.textContent='上传中 '+Math.floor(bar.value)+'%'}
+ await call('publish','',{'X-HR-Upload':id});id='';input.value='';await statusCheck()
+ }catch(e){if(id)await call('cancel','',{'X-HR-Upload':id}).catch(()=>{});state.textContent=e.message;bar.hidden=true}
+ finally{uploading=false;ready()}
+};
+statusCheck();
+</script></html>

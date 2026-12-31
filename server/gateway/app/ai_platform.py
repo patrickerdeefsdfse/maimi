@@ -44,7 +44,7 @@ def register(router: APIRouter, assets: dict, theme: Path, home_urls: dict, pref
     from .heatsink_board import router as heatsink_api
     from . import hr_refresh, iam_oauth
     from .hr_permissions import router as permissions_router
-    from . import hr_permissions
+    from . import hr_permissions, performance
     department = urls.copy()
     files = (name for group in CATALOG.values() for name in group)
     for filename in ("departments.css", *files):
@@ -125,4 +125,5 @@ def register(router: APIRouter, assets: dict, theme: Path, home_urls: dict, pref
     router.include_router(heatsink_api)
     router.include_router(hr_refresh.router)
     router.include_router(permissions_router)
+    router.include_router(performance.router)
     return urls

@@ -47,6 +47,9 @@ def login_required(request: Request, detail: str) -> Response:
                 "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
             })
     destination = _BROWSER_ENTRIES.get(request.url.path)
+    if (request.method == "GET" and not request.url.query and
+            request.url.path in ("/maimi/ai/hr/performance/", "/maimi/ai/hr/performance/manage/")):
+        destination = "/v1/iam/login?return_to=" + quote(request.url.path, safe="")
     if request.method == "GET" and request.url.path == "/maimi/ai/hr/" and not request.url.query:
         destination = "/v1/iam/login?return_to=%2Fmaimi%2Fai%2Fhr%2F"
     if request.url.path in ("/maimi/admin", "/maimi/admin/"):
