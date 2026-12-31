@@ -1,11 +1,11 @@
 # r73 固定插件与两端适配
 
-本目录为本机候选，未操作公司服务器或当前桌面安装。2026-10-26 核对官方发布及 npm：next 为 0.2.1-rc.3，latest 仍为 rc.2；继续锁定 rc.3。
+此目录保留 r73 的构建输入。当前启用项以两端的正式 profile 和 DSH 锁文件为准。
 
 | 插件 | 固定版本 | 候选行为 |
 |---|---|---|
 | dsh-context | 0.77.0 | 两端统计；保留 r72 余额、价格、全局提示词、附件与会话保护 |
-| dsh-files 作者 Git | 0.6.2 | 仅 read_document；Web 转交 C，桌面 Office/企业 PDF 优先 wps-read |
+| DSH 原生办公能力 | 随 DSH 锁定 | 只允许访问已授权文件，网页在执行环境处理 |
 | GenUI | 0.14.0 | 两端图表/表格/流程图，交互状态只在内存，不自动加载外部媒体 |
 | 麦米轻量配色 | r73 | 四种配色，本机仅保存枚举，无背景文件上传 |
 | better-sidebar | 0.28.0 | 仅桌面文件/Git/预览，保留受管任务权限 |
@@ -17,11 +17,9 @@ any-background 0.4.1 已核对并安装参考包，但原版支持大视频与�
 
 ## 文件与历史边界
 
-dsh-files 不注册原版附件扫描、附件库、导出复制和删除 HTTP 路由。最大文档 24 MiB、每次 400 行、最多 16,000 字符（部分格式更低）。Web 只接受规范化后位于 /workspace/ 的路径，调用 ctx.get('maimiExecution').readDocument(args,{sessionId,signal})。缺少代理明确报错，不在 A 本地解析。
+普通文档走 DSH 原生工具，保留会话授权和文件边界。加密、受保护或无权限的文件停止处理，不切换备用解析器，不建议提权或关闭保护。
 
-C 导入生成目录 files/index.mjs 的 executionDocumentTool(ctx)，调用 .execute(args,exec)。ctx.fs 提供 resolve/stat/readBytes，ctx.emit 接收 fs/observed；exec.agent.session.header 提供真实 id/cwd，exec.signal 支持取消。执行节点继续负责权限与软链接边界。
-
-桌面 Office 文件与默认 PDF 必须先用 wps-read。用户明确确认普通未加密 PDF 才可传 unencrypted:true；它不会让 Office 跳过 WPS。此插件不代替 WPS 对真实加密文件的现场验收。
+旧 files/index.mjs 仅保留可加载的空入口，避免旧配置引用失效，不注册读取工具、路由或提示词。网页的旧会话兼容处理独立于此入口。
 
 Context 不复制附件或请求公共余额/价格。GenUI 表单与面板不持久化第二份业务内容、不自动请求模型修复，刷新由原聊天重放；聊天仍由 PG 按 14 天规则处理。原附件和输出生命周期仍由主项目 NAS 账本管理。
 
@@ -37,4 +35,4 @@ vendor/dsh-files-0.6.2-119bff5.tgz 来自作者提交 119bff5ef462ea9e4d8c0ba5d1
 
 输出目录必须不存在。桌面打包应复制本目录源文件及 context/sidebar/files/genui/browser/appearance 子目录，不沿用旧版固定七文件清单。Linux 从锁重新 npm ci，禁止复制 Windows node_modules。Dockerfile.dependencies 仅是依赖层，业务镜像与现场 PG/NAS 验收独立进行。
 
-证据在候选根 plugin-validation/：实际 rc.3 Host、Chromium 加载、GenUI 合成表格、外部媒体拒绝、Web 文件代理无 A fs 访问、WPS 优先、上游实际解析及下载/权限回归。没有将 import 成功当作 BrowserSkill/视觉/搜索真实渠道已验收。
+历史 plugin-validation/ 记录仅适用于当时的候选。原生文档工具与两端授权边界需另行验收。

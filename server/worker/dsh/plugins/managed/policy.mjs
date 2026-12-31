@@ -16,7 +16,6 @@ export function installPluginManagerFence(ctx) {
  });
 }
 export const CATALOG = Object.freeze([
- {name:'dsh-files',version:VERSIONS.files,surfaces:['desktop'],state:'managed',purpose:'分页读取文档',restrictions:['固定作者 Git 源码；未使用同名 npm 占位包','网页版解析仅在按需执行环境','桌面办公文件和企业 PDF 优先 wps-read','不加载独立附件库/删除/导出副本']},
  {name:'@changfenhuang/dsh-genui',version:VERSIONS.genui,surfaces:['web','desktop'],state:'managed',purpose:'交互图表、表格和流程图',restrictions:['界面表单状态仅内存，聊天仍遵循历史清理','无外部媒体自动加载','不自动反复请求模型修复']},
  {name:'maimi-appearance',version:'0.0.0-r73',surfaces:['web','desktop'],state:'managed',purpose:'轻量配色',restrictions:['只保存本机配色选项','不接入动态视频和背景文件存储']},
  {name:'@wxg-prc-cpg/browser-skill-dsh-plugin',version:VERSIONS.browser,surfaces:['desktop'],state:'installed-not-configured',purpose:'本机浏览器操作',restrictions:['需本机程序与扩展完成配对','未配对不注册浏览器执行工具','不加载到网页版']},

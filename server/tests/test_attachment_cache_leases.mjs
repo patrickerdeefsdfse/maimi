@@ -68,6 +68,65 @@ async function fixture(t,{ttl=86400000}={}){
  return {store,sid,copy,path,hydrate,advance,now,meta,calls,create,deny:()=>{denied=true;}};
 }
 
+async function pausedRead(t,f){
+ const {store,sid}=f;
+ const controller=new AbortController();
+ const stream=store.readFileStream(ref,controller.signal);
+ t.after(()=>stream.return());
+ const {value}=await withAttachmentScope({sessionId:sid},()=>stream.next());
+ assert.deepEqual(value,bytes);
+ assert.equal(store.leases.size,1);
+ const [item]=store.cache.values();
+ return {stream,item,async stop(){
+  controller.abort();
+  // No next() or return() from the consumer until the pin has gone.
+  for(let i=0;i<100&&item.marker.pins!==0&&!item.uncertain;i++)await new Promise(resolve=>setTimeout(resolve,10));
+ }};
+}
+
+test('cancelled suspended reader permits a new authorized read before iterator disposal',async t=>{
+ const f=await fixture(t);
+ const {stream,item,stop}=await pausedRead(t,f);
+ await stop();
+ assert.equal(item.marker.pins,0);
+ assert.equal(f.store.leases.size,0);
+ const chunks=[];
+ await withAttachmentScope({sessionId:f.sid},async()=>{
+  for await(const chunk of f.store.readFileStream(ref))chunks.push(chunk);
+ });
+ assert.deepEqual(Buffer.concat(chunks),bytes);
+ assert.deepEqual(f.calls,['resolve','read','resolve','read']);
+ await assert.rejects(stream.next(),{name:'AbortError'});
+ assert.equal(f.store.leases.size,0);
+});
+
+test('stopping a reader cannot confirm a separate remote operation with an unknown outcome',async t=>{
+ const f=await fixture(t);
+ const {stream,item,stop}=await pausedRead(t,f);
+ const job=await f.store.borrowSession(f.sid);
+ await job.release({confirmed:false});
+ await stop();
+ await stream.return();
+ assert.equal(f.store.leases.size,1);
+ assert.equal(item.marker.pins,1);
+ assert.equal(item.marker.uncertain,true);
+ await assert.rejects(f.store.borrowSession(f.sid),{code:'ATTACHMENT_CACHE_OUTCOME_UNKNOWN'});
+});
+
+test('a revoked attachment stays unavailable after cancelling its paused local reader',async t=>{
+ const f=await fixture(t);
+ const {stream,item,stop}=await pausedRead(t,f);
+ f.deny();
+ await f.store.invalidate([f.meta.file_id]);
+ await stop();
+ await stream.return();
+ await f.store.sweep();
+ assert.equal(f.store.leases.size,0);
+ await assert.rejects(stat(item.path),{code:'ENOENT'});
+ await assert.rejects(withAttachmentScope({sessionId:f.sid},()=>f.store.readFileStream(ref).next()),{status:410});
+ assert.deepEqual(f.calls,['resolve','read','resolve']);
+});
+
 test('idle expiry between timer ticks cannot block fresh workspace RPCs',async t=>{
  const {store,sid,copy,advance}=await fixture(t);
  const file=await copy();

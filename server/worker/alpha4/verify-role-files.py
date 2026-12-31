@@ -9,6 +9,7 @@ ROLE_FILES = {
         "personal-cloud/catalog.mjs": "personal-cloud/catalog.mjs",
         "personal-cloud/worker.mjs": "personal-cloud/worker.mjs",
         "personal-cloud/managed-outputs-plugin.mjs": "personal-cloud/managed-outputs-plugin.mjs",
+        "personal-cloud/native-attachment-plugin.mjs": "personal-cloud/native-attachment-plugin.mjs",
         "personal-cloud/company-system-prompt.mjs": "personal-cloud/company-system-prompt.mjs",
         "personal-cloud/startup-catalog.mjs": "personal-cloud/startup-catalog.mjs",
         "personal-cloud/startup-listener.mjs": "personal-cloud/startup-listener.mjs",
@@ -38,7 +39,8 @@ def source_digests(source, role):
     digests = {target: checksum(source / path) for target, path in ROLE_FILES[role].items()}
     # Both workers import the same response adapter. An inherited copy from a
     # prior image may have a different export surface than the current worker.
-    for relative in ("dsh/toolkit/connector-failure.mjs", "dsh/toolkit/adapter/index.mjs"):
+    for relative in ("dsh/toolkit/connector-failure.mjs", "dsh/toolkit/adapter/index.mjs",
+                     "personal-cloud/outputs-bridge.mjs"):
         digests[relative] = checksum(source / relative)
     for skill in (source / "dsh/toolkit/skills").glob("*/SKILL.md"):
         digests[skill.relative_to(source).as_posix()] = checksum(skill)

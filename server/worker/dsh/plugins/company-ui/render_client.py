@@ -59,7 +59,19 @@ def main():
     spec=json.loads((src/"client-assets.json").read_text("utf-8"))
     script=compose_workspace(src, (src/"client.template.js").read_bytes())
     old=args.installed_client.read_bytes() if args.installed_client else None
+    # Portal-only images already contain a pinned same-origin URL, not an
+    # embedded SVG. Never derive an asset URL from arbitrary installed JS.
+    pinned_portal = (args.portal_routes and old is not None and
+                     hashlib.sha256(old).hexdigest() in
+                     (spec["previous_gateway_sha256"], spec["gateway_sha256"]))
     for name,pin in spec["assets"].items():
+        if pinned_portal and name == "wordmark.svg":
+            route = ("/maimi/web/cosmos/" + pin["portal_sha256"][:20] + "-home-brand.svg").encode("ascii")
+            token = b"data:image/svg+xml;base64,{{MAIMI_ASSET:wordmark.svg}}"
+            if old.count(route) != 1 or script.count(token) != 1:
+                raise ValueError("Unexpected pinned portal wordmark")
+            script = script.replace(token, route)
+            continue
         if name == "megmeet-voyage.png":
             body=(src/name).read_bytes()
         elif old is None:
@@ -82,6 +94,8 @@ def main():
                 "megmeet-voyage.png": ("home-voyage.png", "png"),
             }[name]
             expected = body.replace(b"\r\n", b"\n") if public.endswith(".svg") else body
+            if name == "wordmark.svg" and hashlib.sha256(expected).hexdigest() != pin["portal_sha256"]:
+                raise ValueError("Portal wordmark digest mismatch")
             payload = expected if args.portal_routes else (args.portal_assets / public).read_bytes()
             if payload != expected:
                 raise ValueError("Portal artwork differs from the approved asset: " + public)

@@ -349,8 +349,29 @@ export class ManagedAttachmentStore extends AttachmentStore {
   const context=this.context();
   const cached=await this.cacheFile(context.sessionId,ref,metadata,response.body,signal);
   const lease=await this.borrowSession(context.sessionId);
-  try{for await(const chunk of createReadStream(cached.path)){signal?.throwIfAborted();if(cached.revoked||cached.expires<=this.now())fail('Temporary attachment lease expired.');yield chunk;}}
-  finally{await lease.release({confirmed:true});}
+  // A cancelled consumer may never resume a suspended yield. Close our
+  // local reader independently and release only its own pin, once closed.
+  let reader,closed=Promise.resolve(),releasing;
+  const release=()=>releasing??=closed.then(()=>lease.release({confirmed:true}));
+  const stop=()=>{reader.destroy();void release().catch(()=>{});};
+  try{
+   signal?.throwIfAborted();
+   if(lease.pinnedFileBytes(cached.path)!==cached.bytes)fail('Temporary attachment lease expired.');
+   reader=createReadStream(cached.path);
+   closed=new Promise(resolve=>reader.once('close',resolve));
+   signal?.addEventListener('abort',stop,{once:true});
+   for await(const chunk of reader){
+    signal?.throwIfAborted();
+    if(cached.revoked||cached.expires<=this.now())fail('Temporary attachment lease expired.');
+    yield chunk;
+    signal?.throwIfAborted();
+   }
+   signal?.throwIfAborted();
+  }finally{
+   signal?.removeEventListener('abort',stop);
+   reader?.destroy();
+   await release();
+  }
  }
  async cacheFile(sessionId,ref,metadata,chunks,signal){
   try{return await this.cacheLock.run(()=>this._cacheFile(sessionId,ref,metadata,chunks,signal));}

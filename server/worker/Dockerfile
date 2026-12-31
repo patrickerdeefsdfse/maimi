@@ -23,7 +23,7 @@ RUN rm -rf /opt/dsh/review-skills /opt/dsh/employee-badges /opt/dsh/office-adapt
 COPY --from=alpha-native --chown=0:0 /tmp/alpha/overlay/opt/ /opt/
 COPY --from=alpha-reader --chown=0:0 /tmp/maimi-reader /opt/dsh/compat-document-reader
 COPY --chown=0:0 personal-cloud/execution-agent.mjs execution-overrides/personal-cloud/worker.mjs /opt/personal-cloud/
-COPY --chown=0:0 personal-cloud/task-files.mjs personal-cloud/execution-rpc-core.mjs personal-cloud/office-kit-executor.mjs /opt/personal-cloud/
+COPY --chown=0:0 personal-cloud/outputs-bridge.mjs personal-cloud/task-files.mjs personal-cloud/execution-rpc-core.mjs personal-cloud/office-kit-executor.mjs /opt/personal-cloud/
 COPY --chown=0:0 dsh/company-ppt-template/skills/company-ppt-template/scripts/company_ppt.py /opt/dsh/company-ppt-template/skills/company-ppt-template/scripts/company_ppt.py
 COPY --chown=0:0 execution-overrides/dsh/toolkit/session-tools.mjs /opt/dsh/toolkit/session-tools.mjs
 RUN --network=none --mount=type=bind,source=.,target=/build-src,readonly python3 -IB /build-src/alpha4/verify-role-files.py execution
@@ -40,10 +40,12 @@ USER 0
 RUN rm -rf /opt/dsh/review-skills /opt/dsh/employee-badges /opt/dsh/office-adapter /opt/dsh/toolkit/badge-task.mjs /opt/dsh/toolkit/drawing-extraction.mjs /opt/personal-cloud/office-bridge.mjs /opt/dsh/node_modules /opt/maimi-node-cache /opt/dsh/plugins/managed/context /opt/dsh/plugins/managed/files /opt/dsh/plugins/managed/r73/context /opt/dsh/plugins/managed/r73/files
 COPY --from=alpha-native --chown=0:0 /tmp/alpha/overlay/opt/ /opt/
 COPY --chown=0:0 personal-cloud/worker.mjs /opt/personal-cloud/worker.mjs
-COPY --chown=0:0 personal-cloud/managed-outputs-plugin.mjs personal-cloud/company-system-prompt.mjs /opt/personal-cloud/
+COPY --chown=0:0 personal-cloud/managed-outputs-plugin.mjs personal-cloud/company-system-prompt.mjs personal-cloud/native-attachment-plugin.mjs /opt/personal-cloud/
+COPY --chown=0:0 personal-cloud/outputs-bridge.mjs /opt/personal-cloud/
 COPY --chown=0:0 personal-cloud/startup-listener.mjs personal-cloud/startup-catalog.mjs personal-cloud/native-task-context.mjs personal-cloud/native-model-scope.mjs /opt/personal-cloud/
 COPY --chown=0:0 dsh/toolkit/session-tools.mjs /opt/dsh/toolkit/session-tools.mjs
 RUN --network=none --mount=type=bind,source=.,target=/build-src,readonly \
+    python3 -IB /build-src/alpha4/attachment_leaf.py /opt/dsh && \
     python3 -IB /build-src/alpha4/verify-role-files.py chat && \
     node /build-src/alpha4/configure-web-presets.mjs /opt/dsh && \
     node /build-src/alpha4/web-preset-check.mjs /opt/dsh

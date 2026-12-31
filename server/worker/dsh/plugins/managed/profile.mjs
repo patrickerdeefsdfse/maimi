@@ -6,8 +6,7 @@ export function managedPluginProfile({surface,runtimeRoot='/opt/dsh',pluginRoot=
  const entry=(id,file,config)=>({id,name:pathToFileURL(path.join(pluginRoot,file)).href,config});
  const plugins=[entry('maimi-managed-plugins','index.mjs',{surface})];
  if(surface==='desktop'){
-   plugins.push(entry('maimi-context','context/index.mjs',{surface,workspaceRoot}),
-               entry('maimi-documents','files/index.mjs',{surface}));
+   plugins.push(entry('maimi-context','context/index.mjs',{surface,workspaceRoot}));
  }
  plugins.push(entry('maimi-genui','genui/index.mjs',{surface}),entry('maimi-appearance','appearance/index.mjs',{surface}));
  if(surface==='desktop'){
