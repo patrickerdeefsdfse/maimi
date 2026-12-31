@@ -9,7 +9,7 @@ The chat start screen uses the native DSH layout. The company UI does not contri
 | `/meeting-documents` | Authorized cloud workspace | Generate meeting documents from the supported workbook. The connector key is `meeting`. |
 | `/infrastructure-monitor` | Authorized infrastructure staff | Query the approved infrastructure inventory. |
 | `/company-ppt-template` | Authorized cloud workspace | Load the checked company PowerPoint template on demand. |
-| `/wps-read` | Windows desktop with WPS | Read a user-selected document through the employee’s local WPS session. |
+
 
 ## EW on the web and Windows
 
@@ -34,7 +34,7 @@ Knowledge writes require the separate `/knowledge-authoring` grant, the employee
 
 ## Discovery and execution
 
-The cloud filesystem provider discovers 14 standard `SKILL.md` files, including the ten EW commands. The gateway checks the workspace grant on discovery and rechecks it when DSH loads the skill. On Windows the EW provider loads matching instructions from the local package according to the employee’s current catalog. PowerPoint uses a bundled provider with lazy template verification. WPS uses a Windows-only provider.
+The cloud filesystem provider discovers 14 standard `SKILL.md` files, including the ten EW commands. The gateway checks the workspace grant on discovery and rechecks it when DSH loads the skill. On Windows the EW provider loads matching instructions from the local package according to the employee’s current catalog. PowerPoint uses a bundled provider with lazy template verification. Document operations use the native DSH office tools.
 
 The enterprise MCP adapter initially registers the native `mcp__maimi__load_tools` loader. Selected tools belong to the invoking agent and are disposed with that agent. The backend still checks employee identity, current grant, task scope and required human confirmation when executing an operation.
 

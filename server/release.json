@@ -1,21 +1,21 @@
 {
   "snapshot_date": "2026-12-30",
   "upstream_desktop": {
-    "version": "0.15.48",
+    "version": "0.15.50",
     "dsh": "0.4.0-rc.2",
     "commit": "29eacede0b60be1d4943f53ab40854d55a207ffd",
     "binary_commit": "327753d5d26552086d3a6d962d16abc45eea6434"
   },
   "deployed_components": {
     "gateway": {
-      "image": "docker.io/library/maimi-secured-gateway@sha256:7bb1e41c687858dec23debffece7ee20e04d0519fa6e15fad0514579de2c6311",
-      "generation": 187,
+      "image": "docker.io/library/maimi-secured-gateway@sha256:78a7548e744b3a4582d9a5433b88379075178f35d50bf805461712067d37d2cd",
+      "generation": 189,
       "ready": 2,
       "desired": 2
     },
     "chat": {
       "image": "docker.io/library/maimi-secured-personal-cloud-manager@sha256:2471e3d231ad63161ba3f55bbd4939f5d39c4df62b5588079315a20ce916361c",
-      "generation": 102,
+      "generation": 103,
       "ready": 2,
       "desired": 2
     },
@@ -42,18 +42,18 @@
     "chat": "docker.io/library/maimi-task-files@sha256:dde8c34e5244e164ba654af84b1a3d9f46edd28a978419b62088b17e82b87d75",
     "execution": "docker.io/library/maimi-task-files@sha256:1d4a6ab5397f1eed4d4f90af65ba5cba2650cf5fa866d416654a6944fe2c8bb5"
   },
-  "build_scope": "Gateway 187 and chat/execution admission verified on 2026-12-30. Existing workspaces can stay on earlier images until idle. Windows stable and latest feeds offer the unsigned 0.15.48 R3 installer. Supply site values separately.",
+  "build_scope": "Gateway 189 verified on 2026-12-30 with preview, download and AI platform consistency fixes. Native DSH chat admission 103 and execution 92 unchanged. Windows stable and latest offer the unsigned 0.15.50 installer with long filename, stalled transfer and table text conversion fixes. Supply site values separately.",
   "cloud_dsh": {
     "version": "0.4.0-rc.2",
     "node": "24.22.3",
     "worker_images": {
-      "chat": "docker.io/library/maimi-task-files@sha256:96ff53f7834fa1daed917054a6898c850dfc2fc1c0a3ff2903024cc9bbe5635c",
+      "chat": "docker.io/library/maimi-task-files@sha256:124f63bd556a6eb74b9ae1354dfd9ecada9e66cc11316240168cf7d3c1661ed6",
       "execution": "docker.io/library/maimi-task-files@sha256:fc6c75ea4c3f86332151584330129fc18cbecacd517c233c41aba79baea9c281"
     },
     "admission": {
       "chat": {
-        "admission": "maimi-native-chat-96ff53f7834fa1da",
-        "admission_sha256": "c8c017d39cd2d613f6414c3db80cd1786004ec3e9b9d4aa521353f2f65c25e82"
+        "admission": "maimi-native-chat-124f63bd556a6eb7",
+        "admission_sha256": "e4cb07e7378b9002b8ce86dbc27fa42e006c9b8743f05b2dbce791ab5f0d8b14"
       },
       "execution": {
         "admission": "maimi-task-execution-fc6c75ea4c3f8633",
@@ -71,14 +71,14 @@
     "iam_idle": 7200
   },
   "desktop_build_target": {
-    "version": "0.15.48",
+    "version": "0.15.50",
     "dsh": "0.4.0-rc.2",
-    "distribution": "Internal Windows x64 stable and latest feeds (R3)",
-    "windows_x64_bytes": 327137674,
-    "windows_x64_sha256": "0eb91c91e6bd78c1722639ec3818f0725e874e00717b02af1c71cc4ea0917f9d",
+    "distribution": "Internal Windows x64 stable and latest feeds",
+    "windows_x64_bytes": 327244920,
+    "windows_x64_sha256": "31a23448824ce08e20ec8316958486a98eefa420498d45234ee5d69e21569066",
     "authenticode": "unsigned",
-    "stable_feed_observed_version": "0.15.48",
-    "latest_feed_observed_version": "0.15.48",
+    "stable_feed_observed_version": "0.15.50",
+    "latest_feed_observed_version": "0.15.50",
     "stable_feed_observed_date": "2026-12-30",
     "latest_feed_observed_date": "2026-12-30",
     "download_source": "internal release feed"
