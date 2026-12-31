@@ -1,17 +1,21 @@
 """Personal, service-scoped MCP bridges. Only the same person's IAM browser commits a change."""
 import hashlib
+import hmac
 import json
+import logging
 import os
 import re
 import secrets
+import threading
 import time
-from contextlib import contextmanager
+from collections import OrderedDict
+from contextlib import contextmanager, nullcontext
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
-from . import iam_oauth, materials_store, mcp_ce, mcp_heatsink, mcp_hr, mcp_materials, shared_redis, web_idle
+from . import iam_oauth, materials_store, mcp_ce, mcp_heatsink, mcp_hr, mcp_materials, plugin_admin, shared_redis, web_idle
 from .plugin_admin import USER, employee_identity
 
 router = APIRouter(include_in_schema=False)
@@ -33,6 +37,10 @@ PREFIX = 'megmeet:iam:mcp:'
 GRANTS = materials_store.ROOT.parent / '.mcp-grants-v2'
 LEGACY_LIMIT = 8 * 3600
 PREVIEW_TTL = 600
+AUDIT = logging.getLogger('uvicorn.error')
+_audit_key = secrets.token_bytes(32)
+_buckets = OrderedDict()
+_bucket_lock = threading.Lock()
 REVIEW = dict(name='review_status', description='查询本人最近一次修改预览的确认结果。不能替用户确认。',
               inputSchema=dict(type='object', properties={'id': {'type':'string','pattern':'^[0-9a-f]{32}$'}},
                                required=['id'], additionalProperties=False),
@@ -108,6 +116,49 @@ def slot(user, service, client):
     return sha(user + '/' + service + '/' + client)
 
 
+def audit(action, actor, subject, service='all', client='all', count=1):
+    # Correlate within one process without writing identities, tokens, slots or payloads.
+    def alias(user):
+        return hmac.digest(_audit_key, user.encode(), 'sha256').hex()[:24]
+    AUDIT.info('mcp event=%s actor=%s subject=%s platform=%s client=%s count=%d at=%d',
+               action, alias(actor), alias(subject), service, client, count, int(time.time()))
+
+
+def throttle(key, rate, burst):
+    # Bounded local bursts before opening shared storage. Never trust a forwarded address here.
+    with _bucket_lock:
+        now = time.monotonic()
+        balance, then = _buckets.pop(key, (burst, now))
+        balance = min(burst, balance + rate * max(0, now - then))
+        _buckets[key] = (balance - 1 if balance >= 1 else balance, now)
+        if len(_buckets) > 4096:
+            _buckets.popitem(last=False)
+    require(balance >= 1, 429, '请求频繁，请稍后重试。')
+
+
+def account_version(cache, key):
+    value = cache.get(key)
+    if value is None:
+        return 0
+    if not isinstance(value, str) or not re.fullmatch(r'0|[1-9][0-9]{0,14}', value):
+        raise ValueError('Invalid IAM revocation version')
+    return int(value)
+
+
+def session_authority(cache, user, binding):
+    # Account and employee can differ in directory mode. Bind to the authenticated
+    # session's version, never the latest version of an already revoked session.
+    raw = cache.get(binding[0])
+    require(raw and session_active(cache, binding), 401, '请重新登录。')
+    record = json.loads(raw)
+    account, version = record.get('account_no'), record.get('revocation_version', 0)
+    require(record.get('user_no') == user and isinstance(account, str) and account and
+            type(version) is int and version >= 0, 401, '请重新登录。')
+    key = iam_oauth.account_revocation_key(account)
+    require(account_version(cache, key) == version, 401, '请重新登录。')
+    return dict(key=key, epoch=version, issued_at=int(time.time()))
+
+
 def session_active(cache, binding):
     session, idle = binding
     if not cache.exists(session):
@@ -125,7 +176,8 @@ def read_json(cache, key):
 def grant_lock(sid):
     from .db_pool import transaction
     with transaction() as conn:
-        conn.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', (PREFIX + 'grant:' + sid,))
+        for item in (sid,) if isinstance(sid, str) else sorted(sid):
+            conn.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', (PREFIX + 'grant:' + item,))
         yield
 
 
@@ -155,13 +207,19 @@ def grant_path(sid):
     return grant_root() / (sid + '.json')
 
 
-def save_grant(cache, sid, link):
+def save_grant(cache, sid, link, authority=None):
     """Only store the verifier. A revocation tombstone shadows any restored legacy cache."""
     path = grant_path(sid)
     tmp = GRANTS / ('.pending-' + secrets.token_hex(16))
     try:
         with os.fdopen(os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'wb') as fp:
-            fp.write(encode(dict(version=2, slot=sid, grant=link)).encode())
+            record = dict(version=2, slot=sid, grant=link)
+            # Keep the strict mm2 grant schema readable by the preceding release.
+            if link is not None:
+                if authority is None:
+                    raise ValueError('Missing IAM authority')
+                record['authority'] = authority
+            fp.write(encode(record).encode())
             fp.flush()
             os.chmod(tmp, 0o400)
             os.fsync(fp.fileno())
@@ -177,12 +235,27 @@ def save_grant(cache, sid, link):
         tmp.unlink(missing_ok=True)
 
 
-def grant(cache, sid):
+def retire_changed_grant(cache, sid, observed, *, locked):
+    # Remember an observed IAM revocation even across a later Redis restore.
+    # An issuer can rotate the grant while the caller waits for the same slot.
+    with nullcontext() if locked else grant_lock(sid):
+        try:
+            current = materials_store.read_doc(grant_path(sid), 2048)
+        except FileNotFoundError:
+            return
+        if current == observed:
+            save_grant(cache, sid, None)
+            link = observed['grant']
+            audit('iam_revoke', link['user'], link['user'], link['service'], link['client'])
+
+
+def grant(cache, sid, metadata=None, *, locked=False):
     """Never promote Redis data. mm1 keeps both its original deadline and browser binding."""
     path = grant_path(sid)
     try:
         record = materials_store.read_doc(path, 2048)
     except FileNotFoundError:
+        record = None
         raw = cache.get(PREFIX + 'grant:' + sid)
         if not raw:
             return None
@@ -191,6 +264,12 @@ def grant(cache, sid):
         if (type(link.get('expires')) is not int or not now < link['expires'] <= now + LEGACY_LIMIT
                 or not session_active(cache, link['binding'])):
             return None
+        try:
+            session_authority(cache, link['user'], link['binding'])
+        except HTTPException as exc:
+            if exc.status_code == 401:
+                return None
+            raise
     else:
         if record.get('version') != 2 or record.get('slot') != sid:
             raise ValueError('Invalid MCP grant record')
@@ -203,6 +282,25 @@ def grant(cache, sid):
             or not re.fullmatch('[0-9a-f]{64}', link['digest'])
             or slot(link['user'], link['service'], link['client']) != sid):
         raise ValueError('Invalid MCP grant scope')
+    if record is not None:
+        if 'authority' in record:
+            auth = record['authority']
+            if (not isinstance(auth, dict) or set(auth) != {'key', 'epoch', 'issued_at'}
+                    or type(auth['issued_at']) is not int or auth['issued_at'] <= 0
+                    or type(auth['epoch']) is not int or auth['epoch'] < 0
+                    or not re.fullmatch(r'megmeet:iam:account-revocation:[a-f0-9]{64}', auth['key'])):
+                raise ValueError('Invalid MCP grant authority')
+            if account_version(cache, auth['key']) != auth['epoch']:
+                retire_changed_grant(cache, sid, record, locked=locked)
+                return None
+            if metadata is not None:
+                metadata['issued_at'] = auth['issued_at']
+        elif os.getenv('IAM_IDENTITY_MODE') != 'sso_tokenkey':
+            # Old mm2 has no account binding. Only direct SSO at epoch zero is unambiguous.
+            return None
+        elif account_version(cache, iam_oauth.account_revocation_key(link['user'])) != 0:
+            retire_changed_grant(cache, sid, record, locked=locked)
+            return None
     return link
 
 
@@ -249,12 +347,13 @@ def manage(user, cache, action, data, session):
             else:
                 cache.delete(PREFIX + 'grant:' + sid)
                 cache.delete(PREFIX + 'review:' + sid)
+        audit('revoke', user, user, service, client)
         return dict(ok=True)
     require(action == 'issue')
     PLATFORMS[service][2].check_access(user)
     with grant_lock(sid):
         binding = list(web_idle.keys(session))
-        require(session_active(cache, binding), 401, '请重新登录。')
+        authority = session_authority(cache, user, binding)
         permanent = issuance_enabled()
         require(permanent == data.get('permanent', False), 409, '授权方式已更新，请刷新页面后重新生成。')
         if not permanent:
@@ -263,23 +362,62 @@ def manage(user, cache, action, data, session):
             expires = int(time.time()) + LEGACY_LIMIT
             link = dict(user=user, service=service, client=client, digest=sha(token), expires=expires, binding=binding)
             require(cache.set(PREFIX+'grant:'+sid, encode(link), ex=LEGACY_LIMIT), 503, '连接服务暂不可用。')
+            audit('issue_legacy', user, user, service, client)
             return dict(token=token, expires=expires, permanent=False)
         token = 'mm2.' + sid + '.' + secrets.token_urlsafe(32)
-        save_grant(cache, sid, dict(user=user, service=service, client=client, digest=sha(token), expires=None))
+        save_grant(cache, sid, dict(user=user, service=service, client=client, digest=sha(token), expires=None), authority)
+    audit('issue', user, user, service, client)
     return dict(token=token, expires=None, permanent=True)
 
 
-def authenticate(request, service, cache):
+def bearer(request):
     headers = request.headers.getlist('authorization')
     match = re.fullmatch(r'(?i:Bearer) (mm[12]\.([0-9a-f]{64})\.[a-zA-Z0-9_-]{43})', headers[0]) if len(headers)==1 else None
     msg = '请在麦米 MCP 接入页重新生成个人令牌。'
     require(match, 401, msg)
-    token, sid = match.groups()
+    return match.groups()
+
+
+def authenticate(request, service, cache):
+    token, sid = bearer(request)
     link = grant(cache, sid)
     require(link and link['service']==service and token.startswith('mm2.') == (link['expires'] is None)
-            and secrets.compare_digest(link['digest'], sha(token)), 401, msg)
+            and secrets.compare_digest(link['digest'], sha(token)), 401, '请在麦米 MCP 接入页重新生成个人令牌。')
     PLATFORMS[service][2].check_access(link['user'])
     return sid, link
+
+
+def preflight(request, service):
+    with store() as cache:
+        sid, _ = authenticate(request, service, cache)
+    throttle(('slot', sid), 10, 60)
+
+
+def administer(request, command, data):
+    actor = plugin_admin.configured_admin(request)
+    require(isinstance(data, dict) and set(data) == {'employee'} and
+            isinstance(data['employee'], str) and USER.fullmatch(data['employee']))
+    user = data['employee']
+    throttle(('admin', actor), 2, 10)
+    slots = {slot(user, service, client): (service, client)
+             for service in PLATFORMS for client in CLIENTS}
+    active = []
+    with store() as cache, grant_lock(slots):
+        if command == 'revoke-all':
+            # Also shadow absent grants: restoring a legacy cache cannot undo this operation.
+            audit('admin_revoke_start', actor, user, count=len(slots))
+            for sid in slots:
+                save_grant(cache, sid, None)
+        else:
+            for sid, (service, client) in slots.items():
+                meta = {}
+                link = grant(cache, sid, meta, locked=True)
+                if link:
+                    active.append(dict(service=service, client=client, issued_at=meta.get('issued_at'),
+                                       expires=link['expires']))
+    audit('admin_revoke_all' if command == 'revoke-all' else 'admin_lookup',
+          actor, user, count=len(slots) if command == 'revoke-all' else len(active))
+    return response(dict(employee=user, active=active, ok=True))
 
 
 def prepare(cache, sid, link, args, preview):
@@ -294,7 +432,7 @@ def prepare(cache, sid, link, args, preview):
     raw = encode(ticket)
     require(len(raw.encode()) <= 384 * 1024, 413, '修改内容过多，请分批预览。')
     with grant_lock(sid):
-        require(grant(cache, sid) == link, 401, '授权已变化，请重新连接。')
+        require(grant(cache, sid, locked=True) == link, 401, '授权已变化，请重新连接。')
         require(cache.set(PREFIX+'review:'+sid, raw, ex=ttl), 503, '暂时无法建立预览。')
     return dict(id=identifier, status='pending', expires=expires, preview=preview,
                 review_url=origin()+PAGE+'#review-'+identifier,
@@ -324,7 +462,7 @@ def review(cache, user, identifier, decision=None):
                 return dict(id=identifier, service=service, expires=ticket['expires'], preview=fresh)
             require(decision in ('approve','reject'))
             with grant_lock(sid):
-                require(valid_ticket(ticket, grant(cache,sid)), 409, '授权或预览已失效。')
+                require(valid_ticket(ticket, grant(cache,sid,locked=True)), 409, '授权或预览已失效。')
                 if link['expires'] is None:
                     claimed = cache.eval(CONSUME,1,key,raw)
                 else:
@@ -420,12 +558,14 @@ async def payload(request, maximum):
 
 
 def handler(request, command, data, identifier):
+    if command in ('lookup', 'revoke-all'):
+        return administer(request, command, data)
     with store() as cache:
         if command=='rpc':
             service = request.url.path[len(BASE):]
+            # An administrator can revoke a token while its body is being received.
             sid, link = authenticate(request, service, cache)
-            if request.method!='POST':
-                return Response(status_code=405, headers={**HEADERS,'Allow':'POST'})
+            audit('use', link['user'], link['user'], service, link['client'])
             return rpc(data,cache,service,sid,link)
         user = employee_identity(request)
         if command=='catalog':
@@ -449,15 +589,18 @@ async def dispatch(request, command, identifier=''):
             origins = request.headers.getlist('origin')
             require(not origins or origins==[origin()],403,'请求来源无效。')
             require(not request.url.query,400,'请使用连接详情中的原始地址。')
-            require(request.headers.get('authorization'),401,'需要个人 MCP 令牌。')
-            if request.method=='POST':
-                require(request.headers.get('mcp-protocol-version') in (None,*VERSIONS),400,'协议版本不兼容。')
-                try:
-                    data = await payload(request, 256*1024)
-                except HTTPException as exc:
-                    if exc.status_code==400:
-                        return response(dict(jsonrpc='2.0',id=None,error=dict(code=-32700,message='Parse error')),400)
-                    raise
+            bearer(request)
+            if request.method!='POST':
+                return Response(status_code=405, headers={**HEADERS,'Allow':'POST'})
+            require(request.headers.get('mcp-protocol-version') in (None,*VERSIONS),400,'协议版本不兼容。')
+            throttle(('peer', request.client.host if request.client else ''), 200, 400)
+            await run_in_threadpool(preflight, request, request.url.path[len(BASE):])
+            try:
+                data = await payload(request, 256*1024)
+            except HTTPException as exc:
+                if exc.status_code==400:
+                    return response(dict(jsonrpc='2.0',id=None,error=dict(code=-32700,message='Parse error')),400)
+                raise
         else:
             require(request.cookies.get(iam_oauth.SESSION_COOKIE) and not request.headers.get('authorization'),401,'请使用浏览器登录麦米。')
             if request.method=='POST':
@@ -468,6 +611,8 @@ async def dispatch(request, command, identifier=''):
         answer = response(dict(detail=exc.detail),exc.status_code)
         if command=='rpc' and exc.status_code==401:
             answer.headers['WWW-Authenticate']='Bearer realm="maimi-mcp"'
+        if exc.status_code==429:
+            answer.headers['Retry-After']='1'
         return answer
     except Exception:
         return response(dict(detail='暂时无法确认结果，请先核对状态。'),503)
@@ -486,6 +631,16 @@ async def issue(request: Request):
 @router.post(ADMIN+'/revoke')
 async def revoke(request: Request):
     return await dispatch(request,'revoke')
+
+
+@router.post(ADMIN+'/lookup')
+async def lookup(request: Request):
+    return await dispatch(request,'lookup')
+
+
+@router.post(ADMIN+'/revoke-all')
+async def revoke_all(request: Request):
+    return await dispatch(request,'revoke-all')
 
 
 @router.get(ADMIN+'/review/{identifier}')

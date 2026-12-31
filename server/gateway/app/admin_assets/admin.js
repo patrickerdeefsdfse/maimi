@@ -259,6 +259,7 @@
     clearTimeout(pendingTimer);
     clearTimeout(reviewTimer);
     clearToken();
+    $('admin')?.remove();
     pending = services = [];
     for (const id of ['list','detail','pending','review']) {
       $(id).replaceChildren();
@@ -659,6 +660,64 @@ function listPending() {
       if (!ended && round === catalogRound) $('refresh').disabled = false;
     }
   }
+  function grantAdmin() {
+    if (document.getElementById('mcp-center').dataset.grantAdmin !== 'true') return;
+    const box = el('details', null, 'mc-box');
+    box.id = 'mc-admin';
+    const field = el('input'), result = el('div'), status = hint();
+    field.type = 'text';
+    field.maxLength = 9;
+    field.placeholder = '工号';
+    field.autocomplete = 'off';
+    field.setAttribute('aria-label', '查询员工的 MCP 授权');
+    const search = button('查询授权', () => run(false), 'mc-primary');
+    const revoke = button('撤销全部令牌', () => run(true));
+    revoke.hidden = true;
+    field.oninput = () => {
+      revoke.hidden = true;
+      result.replaceChildren();
+      note(status);
+    };
+    field.onkeydown = event => { if (event.key === 'Enter' && !event.isComposing) search.click(); };
+    box.append(el('summary', '管理员 · 员工令牌管理'),
+      el('p', '按工号查询个人令牌，或撤销该员工在全部平台和客户端上的现有令牌。此操作不改变业务权限，也不会阻止重新签发。', 'mc-muted'),
+      line(field, search, revoke), status, result);
+    $('status').before(box);
+    let subject = '';
+    async function run(remove) {
+      if (ended || field.disabled || busy) return;
+      const employee = field.value.trim().toUpperCase();
+      if (!/^M[0-9]{8}$/.test(employee)) return note(status, '请输入 M 开头的完整工号。', true);
+      if (remove && (revoke.hidden || employee !== subject ||
+          !confirm('确认撤销 ' + employee + ' 在全部平台及客户端上的 MCP 令牌和待确认的修改？此操作无法撤回。'))) return;
+      field.disabled = search.disabled = revoke.hidden = true;
+      result.replaceChildren();
+      note(status, remove ? '正在撤销…' : '正在查询…');
+      try {
+        const data = await request(remove ? 'revoke-all' : 'lookup', {employee});
+        if (!data.ok || data.employee !== employee || !Array.isArray(data.active)) throw Error('请重新查询授权。');
+        subject = employee;
+        if (remove) {
+          note(status, employee + ' 的所有现有 MCP 令牌已撤销。');
+          await load();
+          return;
+        }
+        note(status, employee + ' · 有效令牌 ' + data.active.length + ' 个');
+        for (const row of data.active) {
+          const title = services.find(s => s.id === row.service)?.title || row.service;
+          const when = row.issued_at ? '签发于 ' + new Date(row.issued_at * 1000).toLocaleString('zh-CN') : '未记录签发时间';
+          result.append(line(el('strong', title), el('span', clients[row.client]), el('span', when, 'mc-muted'),
+            el('span', row.expires == null ? '永久有效' : '至 ' + stamp(row.expires))));
+        }
+        revoke.hidden = !data.active.length;
+      } catch (err) {
+        if (!ended) note(status, err.message + (remove ? ' 请重新查询以核对结果。' : ''), true);
+      } finally {
+        field.disabled = search.disabled = false;
+      }
+    }
+  }
+  grantAdmin();
   $('refresh').onclick = load;
   load();
 })();

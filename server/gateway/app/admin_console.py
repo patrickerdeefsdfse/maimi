@@ -192,6 +192,8 @@ def console(request: Request, view: str = ''):
         links.append(f'<a href="/maimi/admin/?view={tab}#{tab}" data-tab="{tab}"{current}>'
                      f'<svg aria-hidden="true" viewBox="0 0 24 24">{ICONS[tab]}</svg>{TITLES[tab]}</a>')
     panel, prefix = section(selected)
+    if selected == 'mcp' and caps['plugin_admin']:
+        panel = panel.replace('<div id="mcp-center">', '<div id="mcp-center" data-grant-admin="true">')
     if selected == 'logs':
         if not caps['cluster_monitor']:
             panel = panel.replace('<option value="alerts">告警台账</option>', '').replace('<option value="events">运行日志</option>', '')

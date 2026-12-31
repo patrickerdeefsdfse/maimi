@@ -61,7 +61,8 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(mcp,'grant_lock',lambda sid: nullcontext()))
         self.enable(True)
         self.session, self.idle = mcp.web_idle.keys('synthetic')
-        self.cache.set(self.session,'active')
+        self.cache.set(self.session,mcp.encode(dict(user_no=USER,account_no=USER,revocation_version=0)))
+        self.enterContext(patch.object(mcp,'_buckets',mcp.OrderedDict()))
         self.enterContext(patch.object(mcp,'store',self.cache.context))
         self.actor = self.enterContext(patch.object(auth_middleware,'authenticate_request',
                   AsyncMock(return_value=dict(auth_provider='iam_direct',user_no=USER))))
@@ -125,6 +126,7 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
             doc=await self.browser.get(mcp.PAGE,headers={'Accept':'text/html'})
             self.assertEqual(doc.status_code,200)
             self.assertIn('id="mcp-center"',doc.text)
+            self.assertEqual('data-grant-admin="true"' in doc.text,flag)
             self.assertIn('admin.js?',doc.text)
             self.assertIn('class="admin-console"' if flag else 'class="employee-view"',doc.text)
 
@@ -330,3 +332,146 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.call(dict(h,origin='https://other.invalid'))).status_code,403)
         self.assertEqual((await self.browser.post(mcp.ADMIN+'/issue',json={},headers={'origin':ORIGIN})).status_code,403)
         self.assertEqual((await self.host.post(mcp.BASE+'ce',headers=h,content=b'xx')).status_code,415)
+
+    async def test_account_epoch_is_independent_of_browser_logout(self):
+        account='directory.user'
+        self.cache.set(self.session,mcp.encode(dict(user_no=USER,account_no=account,revocation_version=3)))
+        key=mcp.iam_oauth.account_revocation_key(account)
+        self.cache.set(key,'3')
+        h=await self.issue()
+        path=await self.preview(h)
+        self.cache.set(key,'invalid')
+        self.assertEqual((await self.call(h)).status_code,503)
+        self.cache.set(key,'4')
+        self.assertEqual((await self.call(h)).status_code,401)
+        self.assertEqual((await self.browser.post(path,headers=WRITE,json=dict(decision='approve'))).status_code,404)
+        self.write.assert_not_called()
+        r=await self.browser.post(mcp.ADMIN+'/issue',headers=WRITE,json=dict(service='ce',client='dsh',permanent=True))
+        self.assertEqual(r.status_code,401)
+        self.cache.set(self.session,mcp.encode(dict(user_no=USER,account_no=account,revocation_version=4)))
+        renewed=await self.issue()
+        self.cache.delete(self.session)
+        self.assertEqual((await self.call(renewed)).status_code,200)
+        self.assertEqual((await self.call(h)).status_code,401)
+
+    async def test_observed_iam_revocation_survives_epoch_restore_and_rotation(self):
+        key=mcp.iam_oauth.account_revocation_key(USER)
+        h=await self.issue()
+        sid=mcp.slot(USER,'ce','dsh')
+        path=mcp.grant_path(sid)
+        original=mcp.json.loads(path.read_bytes())
+        self.cache.set(key,'1')
+        self.assertEqual((await self.call(h)).status_code,401)
+        self.assertIsNone(mcp.json.loads(path.read_bytes())['grant'])
+        self.cache.delete(key)
+        self.assertEqual((await self.call(h)).status_code,401)
+        replacement=await self.issue()
+        mcp.retire_changed_grant(self.cache,sid,original,locked=False)
+        self.assertEqual((await self.call(replacement)).status_code,200)
+        self.assertEqual((await self.call(h)).status_code,401)
+
+    async def test_admin_roles_rechecked_and_pending_review_invalidated(self):
+        h=await self.issue()
+        ticket=await self.preview(h)
+        target={'employee':USER}
+        with patch.object(mcp.plugin_admin,'OWNER',USER):
+            answer=await self.browser.post(mcp.ADMIN+'/lookup',headers=WRITE,json=target)
+            self.assertEqual(len(answer.json()['active']),1)
+        with patch.object(mcp.plugin_admin,'OWNER',None), patch.object(mcp.plugin_admin,'lookup_role',
+                return_value=dict(role='reader')):
+            self.caps.return_value['cluster_monitor']=True
+            page=await self.browser.get(mcp.PAGE,headers={'accept':'text/html'})
+            self.assertNotIn('data-grant-admin="true"',page.text)
+            self.assertEqual((await self.browser.post(mcp.ADMIN+'/revoke-all',headers=WRITE,json=target)).status_code,403)
+        self.assertEqual((await self.call(h)).status_code,200)
+        with patch.object(mcp.plugin_admin,'OWNER',USER):
+            result=await self.browser.post(mcp.ADMIN+'/revoke-all',headers=WRITE,json=target)
+            self.assertEqual(result.status_code,200)
+        reply=await self.browser.post(ticket,headers=WRITE,json={'decision':'approve'})
+        self.assertEqual(reply.status_code,404)
+        self.write.assert_not_called()
+
+    async def test_existing_permanent_record_and_legacy_observe_revocation(self):
+        temp=await self.issue()
+        path=mcp.grant_path(mcp.slot(USER,'ce','dsh'))
+        record=mcp.json.loads(path.read_bytes())
+        record.pop('authority')
+        path.chmod(0o600)
+        path.write_text(mcp.encode(record))
+        path.chmod(0o400)
+        self.enable(False)
+        short=await self.issue('hr',permanent=False)
+        self.assertEqual((await self.call(temp)).status_code,200)
+        self.cache.set(mcp.iam_oauth.account_revocation_key(USER),'1')
+        self.assertEqual((await self.call(temp)).status_code,401)
+        self.assertEqual((await self.call(short,service='hr')).status_code,401)
+
+    async def test_admin_lookup_revoke_and_redaction(self):
+        target={'employee': USER}
+        async def post(action,body=target,headers=WRITE):
+            return await self.browser.post(mcp.ADMIN+'/'+action,json=body,headers=headers)
+        with patch.object(mcp.plugin_admin,'lookup_role',return_value=dict(role='reader')) as role, \
+                patch.object(mcp.plugin_admin,'OWNER',None), self.assertLogs(mcp.AUDIT,level='INFO') as log:
+            handles=[(s,await self.issue(s,c)) for s in mcp.PLATFORMS for c in mcp.CLIENTS]
+            review=await self.preview(handles[0][1])
+            actor='M' + str(90_000_090)
+            self.actor.return_value['user_no']=actor
+            for action in ('lookup','revoke-all'):
+                self.assertEqual((await post(action)).status_code,403)
+            role.return_value=dict(role='manager')
+            self.assertEqual((await post('lookup',{'employee':'bad'})).status_code,400)
+            self.assertEqual((await post('revoke-all',headers={'origin':ORIGIN})).status_code,403)
+            self.assertEqual((await post('revoke-all',headers={**WRITE,'sec-fetch-site':'cross-site'})).status_code,403)
+            lookup=await post('lookup')
+            self.assertEqual(lookup.status_code,200)
+            self.assertEqual(len(lookup.json()['active']),8)
+            for row in lookup.json()['active']:
+                self.assertEqual(set(row),{'service','client','issued_at','expires'})
+                self.assertGreater(row['issued_at'],0)
+                self.assertIsNone(row['expires'])
+            self.assertEqual((await post('revoke-all',{'employee':actor})).status_code,200)
+            self.assertEqual(len((await post('lookup')).json()['active']),8)
+            self.assertEqual((await post('revoke-all')).status_code,200)
+            self.assertEqual((await post('lookup')).json()['active'],[])
+            self.actor.return_value['user_no']=USER
+            self.assertEqual((await self.browser.get(review)).status_code,404)
+            for service,h in handles:
+                self.assertEqual((await self.call(h,service=service)).status_code,401)
+        lines=' '.join(log.output)
+        for name in ('issue','use','admin_lookup','admin_revoke_all'):
+            self.assertIn('event='+name,lines)
+        for value in (actor,USER,'synthetic',review.split('/')[-1]):
+            self.assertNotIn(value,lines)
+        for service,h in handles:
+            token=h['Authorization'][7:]
+            for value in (mcp.sha(token),token.split('.')[1],token.split('.')[-1]):
+                self.assertNotIn(value,lines+lookup.text)
+
+    async def test_authentication_precedes_parse_and_is_rechecked(self):
+        h=await self.issue()
+        with patch.object(mcp,'store',side_effect=AssertionError('unnecessary storage')):
+            for method in ('GET','DELETE'):
+                r=await self.host.request(method,mcp.BASE+'ce',headers=h)
+                self.assertEqual(r.status_code,405)
+            self.assertEqual((await self.call({'authorization':'Bearer invalid'})).status_code,401)
+        with patch.object(mcp,'payload',AsyncMock(side_effect=AssertionError('unnecessary read'))) as read:
+            self.assertEqual((await self.call(h,service='hr')).status_code,401)
+            read.assert_not_awaited()
+        async def revoked(request, maximum):
+            self.cache.set(mcp.iam_oauth.account_revocation_key(USER),'1')
+            return dict(jsonrpc='2.0',id=1,method='ping')
+        with patch.object(mcp,'payload',revoked):
+            self.assertEqual((await self.call(h)).status_code,401)
+
+    async def test_throttling_is_bounded_and_replenished(self):
+        h=await self.issue()
+        with patch.object(mcp.time,'monotonic',return_value=100):
+            mcp._buckets['slot',mcp.slot(USER,'ce','dsh')]=(0,100)
+            r=await self.call(h)
+            self.assertEqual(r.status_code,429)
+            self.assertEqual(r.headers['retry-after'],'1')
+        with patch.object(mcp.time,'monotonic',return_value=101):
+            self.assertEqual((await self.call(h)).status_code,200)
+        for i in range(4100):
+            mcp.throttle(('peer',str(i)),1,1)
+        self.assertEqual(len(mcp._buckets),4096)
