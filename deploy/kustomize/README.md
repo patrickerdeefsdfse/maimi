@@ -8,12 +8,12 @@ Run `kubectl kustomize deploy/kustomize/overlays/fixture` on the build worker. T
 
 Keep the captured rollback values with their matching prior base. When the cluster still holds unreferenced RC.4 ConfigMaps, copy only the bindings listed for the new base into a separate private file. Check the diff first. Leave the rollback ConfigMaps in the cluster. The renderer rejects additional keys and verifies active admissions before creating output.
 
-The gateway template tracks generation 191. In the gateway container, set `MAIMI_GATEWAY_BUILD` (environment index 77) to the image digest prefix and keep `MAIMI_DSH_BASELINE` (index 78) at the compatibility baseline `0.3.0-rc.5`. Both active worker admissions require `0.4.0-rc.2`.
+The gateway template tracks generation 192. In the gateway container, set `MAIMI_GATEWAY_BUILD` (environment index 77) to the image digest prefix and keep `MAIMI_DSH_BASELINE` (index 78) at the compatibility baseline `0.3.0-rc.5`. Both active worker admissions require `0.4.0-rc.2`.
 
 | Manager | Generation | Mounted ConfigMap | Prior ConfigMap for rollback |
 | --- | --- | --- | --- |
 | Chat | 103 | `maimi-native-chat-124f63bd556a6eb7` | `maimi-native-chat-96ff53f7834fa1da` |
-| Execution | 92 | `maimi-task-execution-fc6c75ea4c3f8633` | `maimi-task-execution-1d4a6ab5397f1eed` |
+| Execution | 93 | `maimi-task-execution-9913ac63bb451add` | `maimi-task-execution-fc6c75ea4c3f8633` |
 
 Supply the private `/data` bindings for each immutable ConfigMap, retaining the prior values intact. Match each manager's `PERSONAL_CLOUD_K8S_IMAGE_ADMISSION_SHA256` to the exact UTF-8 bytes of its mounted `image-admission.json`, including any final newline. Before rollout, verify the full worker image digest against the release receipt. Use the prior release's renderer, base and matching private values for a rollback.
 
@@ -86,3 +86,7 @@ Supply one or two comma-separated, distinct proxy IP addresses as observed by th
 Without an explicit peer list, the application still counts the transport peer. It ignores forwarded addresses and loses the additional per-client rate limit. A recognized proxy must supply matching, single-valued client headers for that additional limit to apply. These addresses do not grant login access or replace IAM. Rendering can verify syntax and uniqueness. The operator must verify the actual proxy addresses after a topology change.
 
 Build the web client with render_client.py and --portal-assets pointing to the gateway portal_theme directory. The gateway build uses digest-addressed, same-origin artwork. Standalone worker builds keep embedded images. Publish immutable image and script URLs on both replicas before changing the HTML, and keep the preceding resources reachable during rollout.
+
+## Performance board provisioning
+
+The performance board has separate access rules from HR BI. Provision its reviewed template, access policy and initial release privately on the shared volume. Keep these materials, employee lists and all exports outside the source tree. Test with synthetic data before admitting any real users. Check a scoped reader, a denied request and a publisher independently. To roll back, retain the previous data version and restore the matching gateway image and site bindings.

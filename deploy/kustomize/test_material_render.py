@@ -181,7 +181,7 @@ class MaterialRender(unittest.TestCase):
         objects = read_base(ROOT)
         for role, (ident, current, _) in self.managers.items():
             previous = {'chat':'maimi-native-chat-96ff53f7834fa1da',
-                        'execution':'maimi-task-execution-1d4a6ab5397f1eed'}[role]
+                        'execution':'maimi-task-execution-fc6c75ea4c3f8633'}[role]
             prior = ident.split('/')[0] + '/ConfigMap/' + previous
             self.assertNotEqual(current, prior)
             for cm in (prior, current):
