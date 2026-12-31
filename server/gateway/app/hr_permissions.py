@@ -352,7 +352,8 @@ def _export(req, actor, raw):
         if not grants:
             api.reject(400, "暂无可导出的查看权限。")
         names = _names()
-        rows = [(i, names.get(i, ""), cell) for i in sorted(grants if ids is None else ids)
+        employees = sorted(grants if ids is None else ids)
+        rows = [(i, names.get(i, ""), cell) for i in employees
                 for cell in _scope_cells(grants[i], labels)]
         data = _workbook(rows)
         _manager(req, actor)
@@ -360,6 +361,7 @@ def _export(req, actor, raw):
             api.reject(409, CONFLICT)
         return Response(data, media_type=EXCEL, headers={
             **api.SAFE, "Content-Disposition": 'attachment; filename="hr-permissions.xlsx"',
+            "X-Maimi-Employee-Count": str(len(employees)),
             "X-Maimi-Row-Count": str(len(rows)),
         })
     finally:

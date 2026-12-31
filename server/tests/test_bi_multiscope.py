@@ -21,8 +21,9 @@ class MultiScopedBI(TestCase):
         self.enterContext(patch.object(hr_permissions, "choices", return_value=self.views))
         self.reader = self.enterContext(patch.object(ai_hr, "_report", side_effect=lambda pin, _: pin.encode()))
 
-    def page(self, query=""):
-        req = Request(dict(type="http", method="GET", scheme="https", headers=[], path=ai_hr.REPORT_PATH,
+    def page(self, query="", method="GET", encoding="identity"):
+        headers = [(b"accept-encoding", encoding.encode())]
+        req = Request(dict(type="http", method=method, scheme="https", headers=headers, path=ai_hr.REPORT_PATH,
                            query_string=query.encode(), root_path=""))
         req.state.user = dict(user_no=self.user, account_no=self.user, auth_provider="iam_direct")
         return ai_hr.dashboard(req)
@@ -39,6 +40,58 @@ class MultiScopedBI(TestCase):
             self.assertEqual(self.page("view="+key).body, pin.encode())
         self.grants.clear()
         self.assertEqual(self.page("view=s02").status_code, 403)
+
+    def test_revocation_during_report_read_suppresses_single_and_multiple_views(self):
+        def revoked(pin, compressed):
+            self.grants.clear()
+            return b"sensitive-report"
+
+        self.reader.side_effect = revoked
+        for selected, query in ((self.pins[0], ""), (self.pins, "view=s02")):
+            for method, encoding in (("GET", "identity"), ("GET", "gzip"), ("HEAD", "gzip")):
+                with self.subTest(query=query, method=method, encoding=encoding):
+                    self.grants[self.user] = selected
+                    response = self.page(query, method, encoding)
+                    self.reader.assert_called_with(self.pins[0], encoding == "gzip")
+                    self.assertEqual(response.status_code, 403)
+                    self.assertNotIn(b"sensitive-report", response.body)
+                    self.assertNotIn("content-encoding", response.headers)
+                    self.assertIn("no-store", response.headers["cache-control"])
+                    self.assertEqual(self.page(query).status_code, 403)
+
+    def test_single_default_report_refuses_changed_grant_or_new_publication(self):
+        self.grants[self.user] = self.pins[0]
+        self.assertEqual(self.page().body, self.pins[0].encode())
+        for after in (self.pins[1], self.pins):
+            self.grants[self.user] = self.pins[0]
+
+            def replaced(pin, compressed):
+                self.grants[self.user] = after
+                return pin.encode()
+
+            self.reader.side_effect = replaced
+            response = self.page()
+            self.assertEqual(response.status_code, 403)
+            self.assertNotIn(self.pins[0].encode(), response.body)
+
+    def test_label_change_still_rechecked_for_explicit_views(self):
+        revised = {**self.views, "s02": ("Renamed", self.pins[0])}
+        with patch.object(hr_permissions, "choices", side_effect=[self.views, revised]):
+            response = self.page("view=s02")
+        self.assertEqual(response.status_code, 403)
+        self.assertNotIn(self.pins[0].encode(), response.body)
+
+    def test_mcp_rechecks_revocation_after_loading_a_selected_view(self):
+        def revoked(pin):
+            self.grants.clear()
+            return ["2026-01"], [(11, 1, 0)]
+
+        with patch.object(mcp_hr, "_aggregate", side_effect=revoked):
+            for tool in ("hr_summary", "hr_trend"):
+                self.grants[self.user] = self.pins
+                with self.assertRaises(HTTPException) as error:
+                    mcp_hr.call(self.user, tool, {"view_id":"s02"})
+                self.assertEqual(error.exception.status_code, 403)
 
     def test_mcp_prompts_before_disjoint_or_overlapping_reports(self):
         with patch.object(mcp_hr, "_aggregate", return_value=(["2026-01"], [(11, 1, 0)])) as read:

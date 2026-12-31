@@ -629,8 +629,12 @@ textarea{resize:vertical;display:block;min-height:100px}
     $('export-start').textContent='正在导出…';
     try{
       const response=await api({revision,employees},true);
+      // Long grants can span several Excel rows. A legacy reply proves the headcount only when the row count matches.
+      const headcount=response.headers.get('x-maimi-employee-count');
+      const rows=response.headers.get('x-maimi-row-count');
       if(response.headers.get('content-type')!=='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'||
-         response.headers.get('x-maimi-row-count')!==String(count))throw Error();
+         (headcount??rows)!==String(count)||!(/^[1-9][0-9]*$/.test(rows))||
+         !Number.isSafeInteger(Number(rows))||Number(rows)<count)throw Error();
       const blob=await response.blob();
       if(!exportDialog.open||!revision)return;
       if(!blob.size)throw Error();

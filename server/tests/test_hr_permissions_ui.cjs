@@ -144,12 +144,79 @@ async function test(browser,width,mode){
   await page.close();
   return {width,mode,calls:calls.length,exportRequests:exports.length,errors:0};
 }
+async function exportChecks(browser){
+  const page=await browser.newPage({acceptDownloads:true,serviceWorkers:'block'});
+  page.setDefaultTimeout(4000);
+  const definitions=Array.from({length:296},(_,i)=>({id:'d'+i.toString(16).padStart(16,'0'),name:'测试 / 部门 '+i}));
+  const active={revision,scopes:definitions,grants:[],multiEnabled:true};
+  const requests=[],downloads=[],errors=[],checks=[];
+  let headers;
+  page.on('pageerror',()=>errors.push('runtime'));
+  page.on('download',d=>downloads.push(d));
+  await page.route('**/*',route=>{
+    const r=route.request();
+    if(r.url()===origin)return route.fulfill({body:html,headers:{'content-security-policy':csp,'content-type':'text/html;charset=utf-8'}});
+    if(r.url()===origin+'state')return route.fulfill({json:active});
+    if(r.url()===origin+'export'&&r.method()==='POST'){
+      requests.push(r.postDataJSON());
+      return route.fulfill({body:'SYNTHETIC',headers});
+    }
+    errors.push('unexpected route');return route.abort();
+  });
+  // Header contract tests use a stub payload. Workbook contents are checked separately by the server tests.
+  const cases=[
+    ['254 scopes',254,1,'1','1',true],
+    ['255 scopes',255,1,'1','2',true],
+    ['296 scopes each',296,2,'2','4',true],
+    ['regular multi-person',2,3,'3','3',true],
+    ['legacy matched',2,2,null,'2',true],
+    ['legacy split',255,1,null,'2',false],
+    ['headcount mismatch',2,2,'1','2',false],
+    ['fewer rows than people',2,2,'2','1',false],
+    ['missing rows',2,2,'2',null,false],
+    ['malformed rows',2,1,'1','2.0',false],
+    ['unsafe row number',2,1,'1','9007199254740992',false],
+    ['invalid headcount',2,1,'01','1',false],
+    ['empty headcount',2,1,'','1',false]
+  ];
+  for(const [label,size,people,employees,rows,ok] of cases){
+    const codes=[A,B,C].slice(0,people);
+    const selected=definitions.slice(0,size).map(s=>s.id);
+    active.grants=codes.map(employee=>({employee,scope:selected[0],scopes:selected}));
+    headers={'content-type':mime};
+    if(employees!==null)headers['x-maimi-employee-count']=employees;
+    if(rows!==null)headers['x-maimi-row-count']=rows;
+    await page.goto(origin);
+    await page.locator('#all').check();
+    await page.click('#export');
+    const before=downloads.length;
+    const event=ok?page.waitForEvent('download'):null;
+    await page.click('#export-start');
+    if(ok){
+      const doc=await event;
+      assert.equal(await doc.failure(),null,label);
+      assert(doc.suggestedFilename().includes('-'+people+'人-'),label);
+      await page.locator('#export-dialog').waitFor({state:'hidden'});
+    }else{
+      await page.locator('#export-error').waitFor();
+      assert(await page.locator('#export-dialog').isVisible(),label);
+    }
+    assert.deepEqual(requests.pop(),{revision,employees:codes},label);
+    assert.equal(downloads.length-before,Number(ok),label);
+    checks.push({label,download:ok});
+  }
+  assert.equal(downloads.length,cases.filter(row=>row.at(-1)).length);
+  assert.deepEqual(errors,[]);
+  await page.close();
+  return checks;
+}
 (async()=>{
  const options=process.env.BROWSER_CHANNEL?{channel:process.env.BROWSER_CHANNEL}:{};
  const browser=await chromium.launch({...options,headless:true,args:['--disable-background-networking','--disable-sync']});
  try{
    const runs=[];
    for(const [width,mode] of [[1366,'multi'],[375,'multi'],[320,'multi'],[1366,'legacy'],[375,'off']])runs.push(await test(browser,width,mode));
-   console.log(JSON.stringify({browser:browser.version(),template:require('node:crypto').createHash('sha256').update(html).digest('hex'),synthetic:true,runs}));
+   const exportCases=await exportChecks(browser);
+   console.log(JSON.stringify({exportCases,browser:browser.version(),template:require('node:crypto').createHash('sha256').update(html).digest('hex'),synthetic:true,runs}));
  }finally{await browser.close()}
 })().catch(e=>{console.error(e.stack.slice(0,1150));process.exitCode=1});

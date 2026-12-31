@@ -36,6 +36,7 @@ class Export(IsolatedAsyncioTestCase):
         self.assertTrue(all(c.data_type == "s" if c.value is not None else c.column == 2 and c.row > 1
                             for row in sheet for c in row))
         head, *rows = sheet.values
+        self.assertEqual(len({r[0] for r in rows}), int(res.headers["x-maimi-employee-count"]))
         self.assertEqual(head, ("工号", "姓名", "当前查看范围"))
         return rows
 
@@ -92,6 +93,18 @@ class Export(IsolatedAsyncioTestCase):
         self.assertGreater(len(rows), 1)
         self.assertTrue(all(i == base.READER and len(cell) <= 32767 for i, _, cell in rows))
         self.assertEqual("\n".join(cell for _, _, cell in rows).splitlines(), labels)
+
+    async def test_export_counts_people_separately_from_continuation_rows(self):
+        labels = [f"Group 1 / Department {i}" for i in range(296)]
+        children = base.publish_departments(self, labels)
+        for count in (254, 255, 296):
+            with self.subTest(count=count):
+                base.write(self.path, dict(serial=count, grants={base.READER:children[:count], base.OTHER:"s01"}))
+                rows = await self.export([base.READER])
+                self.assertEqual(len(rows), 1 if count == 254 else 2)
+                self.assertEqual([line for _, _, cell in rows for line in cell.splitlines()], labels[:count])
+                self.assertEqual(await self.export(None, user=base.B, replica=1),
+                                 rows + [(base.OTHER, None, base.SCOPES["s01"])])
 
     async def test_export_requires_current_manager_and_origin(self):
         rev = (await self.state())["revision"]

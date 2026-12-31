@@ -157,11 +157,12 @@ def dashboard(request: Request):
             or getattr(request.state, "trusted_actor", None) is not None):
         return denied
     try:
-        pin = _grants().get(user)
-        if not pin:
+        grant = _grants().get(user)
+        if not grant:
             return denied
-        if isinstance(pin, tuple) or view:
-            views = viewer_choices(user, pin)
+        pin = grant
+        if isinstance(grant, tuple) or view:
+            views = viewer_choices(user, grant)
             if not view:
                 return _menu(views, request.method == "HEAD")
             selected = view[1].decode()
@@ -170,7 +171,11 @@ def dashboard(request: Request):
             pin = views[selected][1]
         compressed = accepts_gzip(request.headers.get("accept-encoding", ""))
         payload = _report(pin, compressed)
-        if view and viewer_choices(user, _grants().get(user)) != views:
+        # File reads/decompression can overlap a revocation or monthly cutover.
+        # Recheck the complete grant even for the direct single-report URL.
+        if _grants().get(user) != grant:
+            return denied
+        if view and viewer_choices(user, grant) != views:
             return denied
     except (OSError, ValueError, RuntimeError, KeyError, TypeError, EOFError):
         return _message(503, "人力看板暂时无法打开", "请稍后重试，或联系人力行政中心。")
