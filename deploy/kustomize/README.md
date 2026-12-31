@@ -8,7 +8,7 @@ Run `kubectl kustomize deploy/kustomize/overlays/fixture` on the build worker. T
 
 Keep the captured rollback values with their matching prior base. When the cluster still holds unreferenced RC.4 ConfigMaps, copy only the bindings listed for the new base into a separate private file. Check the diff first. Leave the rollback ConfigMaps in the cluster. The renderer rejects additional keys and verifies active admissions before creating output.
 
-The gateway template tracks generation 192. In the gateway container, set `MAIMI_GATEWAY_BUILD` (environment index 77) to the image digest prefix and keep `MAIMI_DSH_BASELINE` (index 78) at the compatibility baseline `0.3.0-rc.5`. Both active worker admissions require `0.4.0-rc.2`.
+The gateway template tracks generation 193. In the gateway container, set `MAIMI_GATEWAY_BUILD` (environment index 77) to the image digest prefix and keep `MAIMI_DSH_BASELINE` (index 78) at the compatibility baseline `0.3.0-rc.5`. Both active worker admissions require `0.4.0-rc.2`.
 
 | Manager | Generation | Mounted ConfigMap | Prior ConfigMap for rollback |
 | --- | --- | --- | --- |
@@ -90,3 +90,11 @@ Build the web client with render_client.py and --portal-assets pointing to the g
 ## Performance board provisioning
 
 The performance board has separate access rules from HR BI. Provision its reviewed template, access policy and initial release privately on the shared volume. Keep these materials, employee lists and all exports outside the source tree. Test with synthetic data before admitting any real users. Check a scoped reader, a denied request and a publisher independently. To roll back, retain the previous data version and restore the matching gateway image and site bindings.
+
+## HR BI multiple view scopes
+
+Roll out the new gateway with multi-scope writes disabled and keep at least two replicas available. Before enabling writes, verify that **both gateway nodes and every serving replica** can read both legacy single-scope strings and multi-scope records. Exercise the reader and MCP view selection with synthetic records in isolation. Check the active deployment and confirm that no old replica serves traffic.
+
+Only after these checks, atomically place the regular file `multi-v1.enabled` in the private HR BI access directory. Its complete contents must be one ASCII byte `1` (hex `31`), without whitespace, a byte order mark or a newline. Verify the switch through both replicas. The switch grants no access by itself. Keep the file, employee directory, grants, data and private snapshots outside the repository.
+
+Removing the switch stops new multi-scope writes. It does not convert existing records. **Do not force a downgrade to a reader that cannot handle multi-scope grants.** If any such records exist, keep a compatible reader, preserve the current grants and prefer a forward fix. Reverting to the prior gateway requires verified compatibility with every current grant, a checked recovery point and a separately approved migration if the format must change.
