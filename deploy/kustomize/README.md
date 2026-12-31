@@ -8,11 +8,11 @@ Run `kubectl kustomize deploy/kustomize/overlays/fixture` on the build worker. T
 
 Keep the captured rollback values with their matching prior base. When the cluster still holds unreferenced RC.4 ConfigMaps, copy only the bindings listed for the new base into a separate private file. Check the diff first. Leave the rollback ConfigMaps in the cluster. The renderer rejects additional keys and verifies active admissions before creating output.
 
-The gateway template tracks generation 187. In the gateway container, set `MAIMI_GATEWAY_BUILD` (environment index 77) to the image digest prefix and keep `MAIMI_DSH_BASELINE` (index 78) at the compatibility baseline `0.3.0-rc.5`. Both active worker admissions require `0.4.0-rc.2`.
+The gateway template tracks generation 189. In the gateway container, set `MAIMI_GATEWAY_BUILD` (environment index 77) to the image digest prefix and keep `MAIMI_DSH_BASELINE` (index 78) at the compatibility baseline `0.3.0-rc.5`. Both active worker admissions require `0.4.0-rc.2`.
 
 | Manager | Generation | Mounted ConfigMap | Prior ConfigMap for rollback |
 | --- | --- | --- | --- |
-| Chat | 102 | `maimi-native-chat-96ff53f7834fa1da` | `maimi-native-chat-dde8c34e5244e164` |
+| Chat | 103 | `maimi-native-chat-124f63bd556a6eb7` | `maimi-native-chat-96ff53f7834fa1da` |
 | Execution | 92 | `maimi-task-execution-fc6c75ea4c3f8633` | `maimi-task-execution-1d4a6ab5397f1eed` |
 
 Supply the private `/data` bindings for each immutable ConfigMap, retaining the prior values intact. Match each manager's `PERSONAL_CLOUD_K8S_IMAGE_ADMISSION_SHA256` to the exact UTF-8 bytes of its mounted `image-admission.json`, including any final newline. Before rollout, verify the full worker image digest against the release receipt. Use the prior release's renderer, base and matching private values for a rollback.
