@@ -8,8 +8,8 @@
   },
   "deployed_components": {
     "gateway": {
-      "image": "docker.io/library/maimi-secured-gateway@sha256:60dec606d5f4f1b22c2a93a4d4d4587ebe529fc53fd8cb97999381526dfe843d",
-      "generation": 192,
+      "image": "docker.io/library/maimi-secured-gateway@sha256:ee78a82ef7a079a44a9b8004c74e120f281caf6caea67af453b09630c317f445",
+      "generation": 193,
       "ready": 2,
       "desired": 2
     },
@@ -42,7 +42,7 @@
     "chat": "docker.io/library/maimi-task-files@sha256:dde8c34e5244e164ba654af84b1a3d9f46edd28a978419b62088b17e82b87d75",
     "execution": "docker.io/library/maimi-task-files@sha256:1d4a6ab5397f1eed4d4f90af65ba5cba2650cf5fa866d416654a6944fe2c8bb5"
   },
-  "build_scope": "Gateway 192 and execution manager generation 93. The execution worker admission changed. The manager image, chat and unsigned Windows 0.15.51 installer remain unchanged. Provide approved site bindings and private performance data separately.",
+  "build_scope": "Gateway 193 adds HR BI multiple view scopes. Verify both nodes before enabling multi-scope writes. Older readers cannot consume multi-scope records. Execution 93, chat and the unsigned Windows 0.15.51 installer are unchanged.",
   "cloud_dsh": {
     "version": "0.4.0-rc.2",
     "node": "24.22.3",

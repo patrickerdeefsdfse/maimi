@@ -19,7 +19,7 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "8c44a4283af81ed7f4ebe223b0c81191d557bb522687dd34e6576a0dd0f734f5"
+      "sha256": "4e340ece0b937bf609655094cbf0e075ade9d262952e06762bf9b09515accc91"
     },
     {
       "path": "CONTRIBUTING.md",
@@ -123,7 +123,7 @@
     },
     {
       "path": "deploy/kustomize/README.md",
-      "sha256": "5b522c55294928682d60323b96a6bd7b8fa8d2d9d53ac0360c778c48130e87f0"
+      "sha256": "e84e0485536fb2c9d0bf8ebc82bd3bc78146506a6fc21c92ab81d3459375d17d"
     },
     {
       "path": "deploy/kustomize/base/kustomization.yaml",
@@ -267,7 +267,7 @@
     },
     {
       "path": "deploy/kustomize/base/maimi-production/Deployment/gateway.json",
-      "sha256": "ba3df3326ad69a593220c1cb88444ae61a25eabf448509204122e65363108842"
+      "sha256": "cac02c1695b72a92ccdefd6ea7aaaf68424d6a86e68c73d90b961be709d78fd4"
     },
     {
       "path": "deploy/kustomize/base/maimi-production/Deployment/personal-cloud-manager.json",
@@ -2247,7 +2247,7 @@
     },
     {
       "path": "server/gateway/app/ai_hr.py",
-      "sha256": "4c093c52e9843b70805bcaeef55eca57e77dd442f4dcd1a62f6b73c63c1de0c8"
+      "sha256": "3fd37c39b4726a8621ab052f7aa3e96132239dcd8743ccf1e92c729945521301"
     },
     {
       "path": "server/gateway/app/ai_platform.py",
@@ -2483,7 +2483,7 @@
     },
     {
       "path": "server/gateway/app/hr_permissions.py",
-      "sha256": "2a90717dc0a940e33c4e78f9cc62af527855e763313ea1c17bd0aca4164e2980"
+      "sha256": "5f380b9d39a701a83f8af11ea2eafad1499d638e0d092a440a7341e02116204c"
     },
     {
       "path": "server/gateway/app/hr_refresh.py",
@@ -2531,7 +2531,7 @@
     },
     {
       "path": "server/gateway/app/mcp_hr.py",
-      "sha256": "fc2d6cddca8a5b8986474f6954d892578cf37fcef5cbbeb3ff3da2604a0d3f45"
+      "sha256": "18316dec2effb63168d10c3632d9a270c8d72583983ddbc89a6cc518529cf146"
     },
     {
       "path": "server/gateway/app/mcp_materials.py",
@@ -2883,7 +2883,7 @@
     },
     {
       "path": "server/gateway/app/portal_theme/hr_permissions.html",
-      "sha256": "3d2eb0df16a4393bbe12502e51993c06de30fb6e9a07c75fac0b0409a801f2d1"
+      "sha256": "8e3238d6b0b7aa99aafc50a901fbe3b9827b49165b05b866986d52ebff499ebe"
     },
     {
       "path": "server/gateway/app/portal_theme/landing_html.html",
@@ -3467,7 +3467,7 @@
     },
     {
       "path": "server/release.json",
-      "sha256": "5a4ccbd16d9b334a4ae0fb9d2e6ea8711c3591926974f8ebbcc07ac64902f23d"
+      "sha256": "9f5602df5720376d9c00ee3b60f5641a13829956e56d3a8d7af8c9385b22c095"
     },
     {
       "path": "server/storage/nfs_owner_provisioner.py",
@@ -3500,6 +3500,10 @@
     {
       "path": "server/tests/test_attachment_leaf.mjs",
       "sha256": "f885db8115f215cbd120e92e02f86f1de22d9dcb170c56bd70716a5032be09cd"
+    },
+    {
+      "path": "server/tests/test_bi_multiscope.py",
+      "sha256": "97588a26e1d8f3223c70cb9ab82e408a574af2a40dd03bd4e0610bbcbabd5744"
     },
     {
       "path": "server/tests/test_browser_entry_timing.cjs",
@@ -3679,11 +3683,15 @@
     },
     {
       "path": "server/tests/test_hr_permissions.py",
-      "sha256": "417d78e10c48707d6211e27354ccc566e404a8633ba10c471a0cecaf4355f6c0"
+      "sha256": "ad89b175c567365343a12cbff5a0fb83c91c649d0c608ee702c87f190cf96ed3"
     },
     {
       "path": "server/tests/test_hr_permissions_export.py",
-      "sha256": "2bbce05c5b7326b87ce94a5042ad6e9d79255b660ef9d7046ae273cfb7b5f56e"
+      "sha256": "b6943c2badc8e408c6a2a10df86bfa9f0a77a342c5e2b4aed51318390956f791"
+    },
+    {
+      "path": "server/tests/test_hr_permissions_ui.cjs",
+      "sha256": "3cefb96b4945904e08342e309f0ca920dfe2523430da167d18276998c67f9921"
     },
     {
       "path": "server/tests/test_hr_refresh.py",
