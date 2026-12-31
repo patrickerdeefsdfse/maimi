@@ -180,8 +180,8 @@ class MaterialRender(unittest.TestCase):
     def test_active_and_rollback_configmap_bindings(self):
         objects = read_base(ROOT)
         for role, (ident, current, _) in self.managers.items():
-            previous = {'chat':'maimi-native-chat-96ff53f7834fa1da',
-                        'execution':'maimi-task-execution-fc6c75ea4c3f8633'}[role]
+            previous = {'chat':'maimi-native-chat-124f63bd556a6eb7',
+                        'execution':'maimi-task-execution-9913ac63bb451add'}[role]
             prior = ident.split('/')[0] + '/ConfigMap/' + previous
             self.assertNotEqual(current, prior)
             for cm in (prior, current):
