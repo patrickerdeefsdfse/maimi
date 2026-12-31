@@ -3,7 +3,7 @@ import { app, ipcMain, session } from 'electron'
 import type { BrowserWindow, IpcMainInvokeEvent } from 'electron'
 import { closeSync, fstatSync, lstatSync, openSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { downloadLeaf } from './download-leaf.ts'
+import { downloadLeaf, keepOpaqueSuffix } from './download-leaf.ts'
 import { resolveDragFileName } from '@deepseek-ai/dsh-util-file-drag'
 import { randomUUID } from 'node:crypto'
 import type { FileSaveResult } from '@deepseek-ai/dsh-client-ui-file-actions/types'
@@ -68,11 +68,11 @@ export function installFileActions(
       const suggested = entry.request.name ?? item.getFilename()
       const name = resolveDragFileName({
         name: suggested,
-        mediaType: generic && !needsSaveDialog(suggested) ? '' : actual || entry.request.mediaType || '',
+        mediaType: generic && (!needsSaveDialog(suggested) || keepOpaqueSuffix(suggested)) ? '' : actual || entry.request.mediaType || '',
       })
       const folder = app.getPath('downloads')
       if (entry.request.mode === 'saveAs' || generic || needsSaveDialog(name)) {
-        item.setSaveDialogOptions({ defaultPath: folder.length + name.length < 242 ? join(folder, name) : name, properties: ['showOverwriteConfirmation', 'createDirectory'] })
+        item.setSaveDialogOptions({ defaultPath: folder.length < 210 ? join(folder, downloadLeaf(folder, name, 0)) : downloadLeaf('', name, 0), properties: ['showOverwriteConfirmation', 'createDirectory'] })
       } else {
         for (let index = 0; index < 1000; index++) {
           const destination = join(folder, downloadLeaf(folder, name, index))

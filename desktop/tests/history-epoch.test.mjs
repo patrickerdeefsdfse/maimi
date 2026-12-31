@@ -5,9 +5,33 @@ import os from 'node:os';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {createHash} from 'node:crypto';
-import {prepareHistoryEpoch} from '../shell/maimi/history-epoch.mjs';
+import {prepareHistoryEpoch, historyIssue} from '../shell/maimi/history-epoch.mjs';
 
 const database=path.join('sessions','.segments','sessions.sqlite');
+test('history errors have distinct, closed recovery categories without exception text',()=>{
+ assert.equal(historyIssue(Error('DESKTOP_SCHEDULE_REVIEW_REQUIRED')),'history-schedule');
+ assert.equal(historyIssue(Error('DESKTOP_HISTORY_SPACE_REQUIRED')),'history-space');
+ assert.equal(historyIssue({code:'ENOSPC'}),'history-space');
+ assert.equal(historyIssue({code:'EPERM'}),'history-access');
+ assert.equal(historyIssue(Error('private path in SQLite error')),'history-check');
+});
+
+test('case variants require an actual Windows file with matching identity',async t=>{
+ const home=setup(t);
+ routeFixture(home);
+ const file=routeFile(home,'alpha');
+ const alternate=path.resolve(home,database).replace(/sessions.sqlite$/, 'SESSIONS.SQLITE');
+ fs.writeFileSync(file,JSON.stringify({id:'alpha',database:alternate}));
+ if(process.platform==='win32'&&fs.existsSync(alternate)){
+  const target=await prepareHistoryEpoch(home);
+  assert.equal(fs.readFileSync(routeFile(target,'alpha'),'utf8'),routeBytes(target,'alpha'));
+  assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).database,alternate);
+ }else{
+  fs.copyFileSync(path.resolve(home,database),alternate);
+  await assert.rejects(prepareHistoryEpoch(home),/MIGRATION_INCOMPLETE/);
+ }
+});
+
 const epochMarker='.maimi-history-epoch';
 const routeFile=(root,id)=>path.join(root,path.dirname(database),createHash('sha256').update(id).digest('hex')+'.json');
 const routeBytes=(root,id)=>JSON.stringify({id,database:path.resolve(root,database)})+'\n';

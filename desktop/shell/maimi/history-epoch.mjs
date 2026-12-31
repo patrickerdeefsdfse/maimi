@@ -112,6 +112,17 @@ async function replaceMetadata(file,before,after){
  }
 }
 
+// A Windows route written with different casing can describe the same SQLite
+// file. Never accept relative paths, aliases or case folding alone as proof.
+async function matchesDatabase(value,expected){
+ if(value===expected)return true;
+ if(process.platform!=='win32'||typeof value!=='string'||value.length!==expected.length||
+    !/^[a-z]:\\/i.test(expected)||value.toLowerCase()!==expected.toLowerCase())return false;
+ const [left,right]=await Promise.all([stat(expected),stat(value)]);
+ return left?.isFile()&&right?.isFile()&&left.nlink===1n&&right.nlink===1n&&
+        left.ino!==0n&&left.dev===right.dev&&left.ino===right.ino;
+}
+
 async function rebindRoutes(root,home,target,signal){
  const folder=path.dirname(path.join(root,db));
  const directory=await stat(folder);
@@ -148,12 +159,13 @@ async function rebindRoutes(root,home,target,signal){
    try{route=JSON.parse(bytes.toString('utf8'));}catch{fail();}
    if(!route||Object.keys(route).length!==2||typeof route.id!=='string'||!route.id||
       name!==createHash('sha256').update(route.id).digest('hex')+'.json'||
-      (route.database!==source&&!(root===target&&route.database===destination)))fail();
+      (!await matchesDatabase(route.database,source)&&
+       !(root===target&&await matchesDatabase(route.database,destination))))fail();
    const row=query.get(route.id);
    let header;
    try{header=JSON.parse(row?.header);}catch{fail();}
    if(header?.id!==route.id)fail();
-   if(route.database===source)pending.push({file,bytes,id:route.id});
+   if(route.database!==destination)pending.push({file,bytes,id:route.id});
   }
  }finally{connection.close();}
  // All references must check out before repairing an existing test profile.
@@ -163,6 +175,14 @@ async function rebindRoutes(root,home,target,signal){
   signal?.throwIfAborted();
   await replaceMetadata(file,bytes,JSON.stringify({id,database:destination})+'\n');
  }
+}
+
+// Keep native errors, database paths and user data out of the login page.
+export function historyIssue(error){
+ if(error?.message==='DESKTOP_SCHEDULE_REVIEW_REQUIRED')return 'history-schedule';
+ if(error?.message==='DESKTOP_HISTORY_SPACE_REQUIRED'||['ENOSPC','EDQUOT'].includes(error?.code))return 'history-space';
+ if(['EACCES','EBUSY','EPERM','EROFS'].includes(error?.code))return 'history-access';
+ return 'history-check';
 }
 
 export async function prepareHistoryEpoch(home,signal){

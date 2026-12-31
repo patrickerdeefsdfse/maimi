@@ -28,6 +28,7 @@ test('long attachment leaves retain the real suffix and distinct references with
     async function store(name) {
       const ref=await attachments.saveFile({name,data,mediaType:'application/octet-stream'});
       assert.ok(Buffer.byteLength(ref.name)<=255);
+      if(process.platform==='win32')assert.ok(attachments.fileHostPath(ref).length<=259);
       assert.doesNotMatch(ref.name,/[/\\\u0000-\u001f\ufffd]/u);
       const actual=Buffer.concat(await Array.fromAsync(attachments.readFileStream(ref,signal)));
       assert.deepEqual(actual,data);
@@ -44,9 +45,19 @@ test('long attachment leaves retain the real suffix and distinct references with
     for(const ext of ['pdf','pptx','docx','xlsx','txt','csv','7z']) {
       assert.ok((await store(long+'.'+ext)).endsWith('.'+ext));
     }
-    for(const short of ['会议 记录.docx','中'.repeat(85),'中'.repeat(83)+'a.xlsx']) {
-      assert.equal(await store(short),short);
+    assert.equal(await store('会议 记录.docx'),'会议 记录.docx');
+    const prior=await attachments.saveFile({name:'prior.txt',data});
+    for(const legal of ['中'.repeat(85),'中'.repeat(83)+'a.xlsx','a'.repeat(251)+'.pdf']){
+      const priorPath=attachments.fileHostPath({...prior,name:legal});
+      const name=await store(legal);
+      if(process.platform==='win32'&&priorPath.length>259)assert.notEqual(name,legal);
+      else assert.equal(name,legal);
+      // Even after a new name was shortened, historical references remain readable.
+      assert.ok(priorPath.endsWith(legal));
     }
+    const streamName='file'.repeat(60)+'.docx';
+    const streamed=await attachments.saveFileStream({name:streamName,data:[data]});
+    assert.equal(streamed.name,await store(streamName));
     assert.equal(await store('C:\\tmp\\NUL.docx'), '_NUL.docx');
     assert.equal(await store('../../a:b?.txt'), 'a_b_.txt');
     assert.equal(await store('...'), 'file');

@@ -14,10 +14,10 @@ import {startDesktopTelemetry} from './desktop-telemetry.mjs';
 import {activeDesktopOutcomes} from './desktop-outcomes.mjs';
 import {createDistributionSync} from './distributed-sync.mjs';
 import {readAheadWorkspace} from './workspace-read-ahead.mjs';
-import {prepareHistoryEpoch} from './history-epoch.mjs';
+import {prepareHistoryEpoch,historyIssue} from './history-epoch.mjs';
 import {beginWorkspaceStartup,startupFailure,watchHostTermination} from './workspace-startup.mjs';
 import nativeDigests from './trusted-native-digests.json' with {type:'json'};
-const DESKTOP_VERSION='0.15.50';
+const DESKTOP_VERSION='0.15.51';
 const require=createRequire(import.meta.url);
 const companyAuth=require('./company-auth/auth.cjs');
 const MARKER='maimi-native-desktop-isolated-candidate-state-v1';
@@ -59,7 +59,10 @@ async function openNativeSession({auth,models,defaultModel,runtimeRoot,stateRoot
  retireBundledReader(home);
  const workspace=ownedDirectory(home,'workspace');
  const profileRoot=ownedDirectory(home,'native-profiles','desktop');
- const historyRoot=await prepareHistoryEpoch(home,signal);
+ const historyRoot=await prepareHistoryEpoch(home,signal).catch(error=>{
+  signal?.throwIfAborted();
+  throw entryError(historyIssue(error));
+ });
  signal?.throwIfAborted();
  onProfileReady?.(profileRoot);
  let active=true,stopping,readyResolve,readyReject,reportedReady=false;

@@ -115,6 +115,22 @@ test('while waiting for the browser, the confirmation code remains visible', asy
   assert.ok(element('progress').hidden);
 });
 
+test('history checks give local advice and explicit retry without starting a new task',async()=>{
+  for(const [name,caption,code] of [
+   ['history-space','本机空间不足','H1'],['history-schedule','请先核对自动化任务','H2'],
+   ['history-access','无法访问本机历史记录','H3'],['history-check','暂时无法载入历史记录','H4']
+  ]){
+   const {element, actions}=fixture(name);
+   assert.equal(element('title').textContent,caption);
+   assert.ok(element('detail').textContent.includes(code));
+   assert.equal(element('retry').textContent,'重新检查');
+   assert.equal(element('retry').hidden,false);
+   assert.equal(actions.length,0);
+   await element('retry').click();
+   assert.equal(actions[0][0],'retry');
+  }
+});
+
 test('workspace timeout offers a local retry without a fatal dialog', async () => {
   const {element, actions} = fixture('workspace-timeout');
   assert.equal(element('title').textContent, '工作区启动超时');

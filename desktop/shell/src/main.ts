@@ -880,7 +880,7 @@ async function main(): Promise<void> {
       updateJournal?.action('workspace-failed')
       if (COMPANY_CANDIDATE && error instanceof Error && error.name === 'CompanySignInError') {
         if (!quitting && !shuttingDown) {
-          const phase = ['cancelled','expired','workspace-timeout','workspace-failed','login-proxy','login-tls','login-dns','login-timeout','login-storage','login-limit','login-service','login-network'].includes(error.message) ? error.message : 'unavailable'
+          const phase = ['cancelled','expired','workspace-timeout','workspace-failed','history-space','history-schedule','history-access','history-check','login-proxy','login-tls','login-dns','login-timeout','login-storage','login-limit','login-service','login-network'].includes(error.message) ? error.message : 'unavailable'
           const {status, trace} = error as Error & {status?:number, trace?:string}
           // Only a fixed category, HTTP status and the gateway's opaque diagnostic ID.
           loginDiagnostic = [

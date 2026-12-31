@@ -40,6 +40,10 @@ if (phase === 'unavailable' || phase === 'cancelled') {
 }
 
 const loginIssues = new Map([
+  ['history-space', ['本机空间不足', '需要额外空间来保留原有会话。请在用户目录所在磁盘释放空间后重试，不要删除麦米目录。 (H1)']],
+  ['history-schedule', ['请先核对自动化任务', '上次任务的执行状态尚未确认。为避免重复执行，工作区已暂停启动。请联系 IT 核对记录，不要切换旧版重跑。 (H2)']],
+  ['history-access', ['无法访问本机历史记录', '请关闭其他麦米窗口后重试。如仍失败，请联系 IT 核对文件占用及访问权限。 (H3)']],
+  ['history-check', ['暂时无法载入历史记录', '请退出其他麦米进程后重试。如仍失败，请保留原有文件，联系 IT 核对历史记录。 (H4)']],
   ['login-proxy', ['公司代理连接失败', '请核对 Windows 网络代理和公司网络连接。若浏览器可用，请将此页面交给 IT 检查客户端代理。  (L1)']],
   ['login-tls', ['无法验证登录证书', '请核对电脑日期和时间。若时间正确，请联系 IT 核对公司证书。  (L2)']],
   ['login-dns', ['找不到公司登录地址', '请连接公司网络后重试。若浏览器可用，请联系 IT 核对域名解析。  (L3)']],
@@ -53,6 +57,7 @@ if (loginIssues.has(phase)) {
   const [heading, advice] = loginIssues.get(phase);
   element('title').textContent = heading;
   element('detail').textContent = advice;
+  if (phase.startsWith('history-')) retry.textContent = '重新检查';
   retry.hidden = false;
 }
 

@@ -1,6 +1,19 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {downloadLeaf} from '../shell/src/download-leaf.ts';
+import {downloadLeaf,keepOpaqueSuffix} from '../shell/src/download-leaf.ts';
+
+test('generic downloads preserve common archive and office suffixes without enabling direct saves',async()=>{
+ const {needsSaveDialog}=await import('../shell/src/image-download.ts');
+ for(const suffix of ['zip','7Z','tar.gz','ods','Doc','xls','PPT','wps','et','DPS']){
+  const name='合成文件.'+suffix;
+  assert.ok(keepOpaqueSuffix(name));
+  assert.ok(needsSaveDialog(name));
+ }
+ for(const name of ['test.exe','test.doc.exe','test.lnk','a.zip.cmd','ab\u202e.doc','dir/sub.zip','x:doc.xls']){
+  assert.equal(keepOpaqueSuffix(name),false);
+  assert.ok(needsSaveDialog(name));
+ }
+});
 
 test('Windows download keeps short and multibyte names and gives duplicate numbers room',()=>{
   const dir='D:/Downloads';

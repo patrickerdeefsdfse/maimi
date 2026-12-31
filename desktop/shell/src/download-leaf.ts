@@ -1,6 +1,13 @@
 import {createHash} from 'node:crypto'
 import {extname} from 'node:path'
 
+// A generic transport type is not evidence that an archive or Office file
+// is binary data without a usable suffix. This does not enable direct saving.
+export function keepOpaqueSuffix(name: string): boolean {
+  return /\.(?:zip|7z|rar|tar|gz|bz2|xz|doc|xls|ppt|wps|et|dps|odt|ods|odp|rtf)$/i.test(name)
+    && !/[\p{Cf}/\\:\u0000-\u001f\u007f]/u.test(name)
+}
+
 /** Leave room for Chromium's intermediate .crdownload and duplicate suffixes.
  * Input has already been cleaned by DSH. Never shorten a name to a device name. */
 export function downloadLeaf(directory: string, name: string, index: number, windows = process.platform === 'win32'): string {
