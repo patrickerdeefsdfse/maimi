@@ -73,6 +73,34 @@ class RecoveryTests(unittest.TestCase):
             with self.subTest(stage=stage):
                 anyio.run(disconnect, stage)
 
+    @unittest.skipUnless(os.name == 'posix', 'Requires directory-relative file handles')
+    def test_block_cache_rechecks_file_and_expires(self):
+        from app import storage_lifecycle as storage
+        with tempfile.TemporaryDirectory() as root:
+            owner, fid = uuid4().hex, str(uuid4())
+            data = b'x' * (storage.DOWNLOAD_BLOCK_BYTES + 5)
+            sha = hashlib.sha256(data).hexdigest()
+            blob = storage.BlobStore(root)
+            blob.stage(owner, fid, data, sha)
+            blob.publish(owner, fid, len(data), sha)
+            def hashes():
+                return blob.download_hashes(owner, fid, len(data), sha)
+            with patch.object(blob, '_read', wraps=blob._read) as read:
+                first = hashes()
+                first.clear()
+                self.assertEqual(len(hashes()), 2)
+                self.assertEqual(read.call_count, 1)
+                with patch.object(storage.time, 'monotonic', return_value=storage.time.monotonic()+95):
+                    self.assertEqual(len(hashes()), 2)
+                self.assertEqual(read.call_count, 2)
+                with self.assertRaises(storage.StorageError):
+                    blob.download_hashes(owner, fid, len(data), '0'*64)
+                target = Path(root)/owner/fid
+                target.write_bytes(b'y'*len(data))
+                os.utime(target, (1, 1))
+                with self.assertRaises(storage.StorageError):
+                    hashes()
+
     @unittest.skipUnless(os.name=='posix','Blob verification uses a Linux directory handle')
     def test_large_download_checks_each_block_and_releases_on_change(self):
         from app import storage_lifecycle as storage

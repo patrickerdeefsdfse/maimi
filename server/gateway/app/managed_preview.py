@@ -9,6 +9,7 @@ from itertools import islice
 import json
 import re
 import secrets
+import threading
 
 from fastapi.responses import JSONResponse, Response
 
@@ -16,11 +17,12 @@ from . import personal_cloud as cloud, storage_lifecycle as storage
 from .iam_oauth import IAMFailure
 from .personal_cloud_files import HEADERS, SESSION_ID, file_path
 from .restricted_transfer import published
-from .storage_api import invoke, managed_response
+from .storage_api import invoke, managed_response, ManagedDownloadResponse
 
 OUTPUT = '/workspace/maimi-outputs/'
 INPUT = '/state/dsh/attachments/v1/files/'
 REFERENCE = re.compile(re.escape(INPUT) + r'([a-f0-9]{2})/([a-f0-9]{64})/([^/]{1,255})')
+_large_previews = threading.BoundedSemaphore(4)
 BINARY_MAX = 32 * 1024**2
 WINDOW_MAX = 2 * 1024**2
 LINES_MAX = 5000
@@ -141,16 +143,74 @@ def _result(rpc_id, *, value=None, error=None, data=None):
     envelope = {'type': 'server-response', 'rpcId': rpc_id, 'result': result}
     if data is None:
         return JSONResponse(envelope, headers=HEADERS)
+    prefix, suffix, media = _multipart(envelope)
+    return Response(b''.join((prefix, data, suffix)), media_type=media, headers=HEADERS)
+
+
+def _multipart(envelope):
     # Native DSH 0.4 byte codec. Encoding bytes in JSON would make the
     # sidebar reject successful responses before the renderer sees them.
     envelope['attachments'] = [{'path': ['data'], 'part': 'content', 'codec': 'bytes'}]
     boundary = 'maimi-' + secrets.token_hex(18)
     marker = b'--' + boundary.encode()
     metadata = json.dumps(envelope, separators=(',', ':')).encode()
-    body = b''.join([marker, b'\r\nContent-Disposition: form-data; name="metadata"\r\n\r\n', metadata, b'\r\n',
+    prefix = b''.join([marker, b'\r\nContent-Disposition: form-data; name="metadata"\r\n\r\n', metadata, b'\r\n',
                      marker, b'\r\nContent-Disposition: form-data; name="content"; filename="bytes"\r\n'
-                     b'Content-Type: application/octet-stream\r\n\r\n', data, b'\r\n', marker, b'--\r\n'])
-    return Response(body, media_type='multipart/form-data; boundary=' + boundary, headers=HEADERS)
+                     b'Content-Type: application/octet-stream\r\n\r\n'])
+    return prefix, b'\r\n' + marker + b'--\r\n', 'multipart/form-data; boundary=' + boundary
+
+
+async def _large_binary(source, rpc_id, start, wanted):
+    # Fetch the first validated chunk before responding, preserving normal RPC
+    # errors for absent objects. A broken transfer cannot emit a complete frame.
+    if not _large_previews.acquire(blocking=False):
+        raise IAMFailure(503, 'personal_cloud_preview_busy')
+    closed = False
+    stream = None
+
+    async def release():
+        nonlocal closed
+        if not closed:
+            closed = True
+            try:
+                if stream is not None:
+                    await stream.aclose()
+            finally:
+                _large_previews.release()
+
+    try:
+        info = source.info
+        stream = source.chunks((start, start + wanted, info['bytes'], source.digest))
+        first = await anext(stream, None)
+        if not first or len(first) > wanted:
+            raise IAMFailure(409, 'personal_cloud_file_changed')
+        value = {**info, 'offset': start, 'data': None, 'eof': start + wanted == info['bytes']}
+        prefix, suffix, media = _multipart({'type': 'server-response', 'rpcId': rpc_id,
+                                            'result': {'ok': True, 'value': value}})
+
+        async def parts():
+            try:
+                yield prefix
+                await source.authorize()
+                yield first
+                remaining = wanted - len(first)
+                async for block in stream:
+                    remaining -= len(block)
+                    if remaining < 0:
+                        raise IAMFailure(409, 'personal_cloud_file_changed')
+                    yield block
+                if remaining:
+                    raise IAMFailure(409, 'personal_cloud_file_changed')
+                await source.authorize()
+                yield suffix
+            finally:
+                await release()
+
+        return ManagedDownloadResponse(parts(), abandon=release, media_type=media,
+            headers={**HEADERS, 'Content-Length': str(len(prefix) + wanted + len(suffix))})
+    except BaseException:
+        await release()
+        raise
 
 
 def _window(arg, text):
@@ -200,6 +260,9 @@ async def _read(source, method, rpc_id, args):
         start, length = 0, info['bytes']
     else:
         raise IAMFailure(413, 'personal_cloud_file_too_large')
+    wanted = min(length, max(0, info['bytes'] - start))
+    if wanted > WINDOW_MAX:
+        return await _large_binary(source, rpc_id, start, wanted)
     data = await source.read(start, length)
     return _result(rpc_id, value={**info, 'offset': start, 'data': None, 'eof': start + len(data) >= info['bytes']},
                    data=data)

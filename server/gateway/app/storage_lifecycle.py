@@ -10,6 +10,8 @@ from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import timedelta
 import hashlib
+from collections import OrderedDict
+import threading
 import json
 import os
 from pathlib import Path
@@ -141,6 +143,14 @@ def nfs_mount(root,expected_source,mountinfo=None):
     require(fstype in ('nfs','nfs4') and (source==expected_source or source.startswith(expected_source+'/')) and
             'rw' in options.split(',') and mount_id.isdigit(),'storage_nfs_mount_required',503)
     return mount_id
+
+
+# Remember only verified digests. Lease checks, file opens and the digest
+# comparison of each delivered block remain mandatory on every request.
+_block_index = OrderedDict()
+_block_index_lock = threading.Lock()
+_checksum_slots = threading.BoundedSemaphore(4)
+_checksum_stripes = tuple(threading.Lock() for _ in range(32))
 
 
 class BlobStore:
@@ -338,10 +348,40 @@ class BlobStore:
             return self._read(directory, file_uuid(file_id), size, sha)
 
     def download_hashes(self, owner, file_id, size, sha):
-        hashes = []
+        name = file_uuid(file_id)
         with self.directory(owner) as directory:
-            self._read(directory, file_uuid(file_id), size, sha, verify_only=True, block_hashes=hashes)
-        return hashes
+            def version():
+                st = os.stat(name, dir_fd=directory, follow_symlinks=False)
+                require(stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and st.st_size == size,
+                        'storage_blob_changed')
+                return (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_ctime_ns)
+
+            identity = version()
+            key = (str(self.root), owner, name, size, sha, identity)
+            # Coalesce concurrent cold reads without serializing unrelated files.
+            gate = _checksum_stripes[hash(key) % len(_checksum_stripes)]
+            require(gate.acquire(timeout=2), 'storage_busy', 503)
+            try:
+                with _block_index_lock:
+                    hit = _block_index.get(key)
+                    if hit and hit[0] > time.monotonic():
+                        _block_index.move_to_end(key)
+                        return list(hit[1])
+                require(_checksum_slots.acquire(timeout=1), 'storage_busy', 503)
+                try:
+                    hashes = []
+                    self._read(directory, name, size, sha, verify_only=True, block_hashes=hashes)
+                    require(version() == identity, 'storage_blob_changed')
+                finally:
+                    _checksum_slots.release()
+                with _block_index_lock:
+                    _block_index[key] = (time.monotonic() + 90, tuple(hashes))
+                    _block_index.move_to_end(key)
+                    while len(_block_index) > 128:
+                        _block_index.popitem(last=False)
+                return hashes
+            finally:
+                gate.release()
 
     def download_block(self, owner, file_id, size, index, expected_hash):
         offset = index * DOWNLOAD_BLOCK_BYTES

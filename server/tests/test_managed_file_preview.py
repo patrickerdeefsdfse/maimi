@@ -64,6 +64,56 @@ class PublishedPreviews(IsolatedAsyncioTestCase):
         method = 'workspaceFiles/' + method
         return await preview.preview_rpc(request(), ACTOR, method, envelope(method, params))
 
+    def large(self):
+        size = preview.storage.DOWNLOAD_BLOCK_BYTES
+        data = bytes(range(256)) * (size // 256 * 3) + b'end'
+        self.data(data)
+        self.store.read_download.side_effect = lambda *a, **kw: [
+            hashlib.sha256(data[i:i+size]).digest() for i in range(0, len(data), size)]
+        self.store.blobs.download_block.side_effect = (
+            lambda owner, fid, total, index, digest: data[index*size:(index+1)*size])
+        return data
+
+    async def test_large_native_reads_stream_verified_bytes(self):
+        data = self.large()
+        response = await self.rpc('readBytes', **args(self.sent), options={})
+        self.assertEqual(self.store.blobs.download_block.call_count, 1)
+        parts = [block async for block in response.body_iterator]
+        self.assertEqual(b''.join(parts[1:-1]), data)
+        self.assertEqual(sum(map(len, parts)), int(response.headers['content-length']))
+        # The browser accepts a whole frame, unlike the small-window reader.
+        fields = {p.get_param('name', header='content-disposition'): content
+                  for p, content in files.native_form_parts(b''.join(parts), response.media_type)}
+        meta = json.loads(fields['metadata'])
+        self.assertEqual(meta['rpcId'], 'test')
+        self.assertTrue(meta['result']['value']['eof'])
+        self.assertEqual(fields[meta['attachments'][0]['part']], data)
+        self.store.abandon_download.assert_called_once()
+        self.store.finish_download.assert_not_called()
+
+    async def test_stream_cancel_before_and_after_first_part_releases_lease_and_slot(self):
+        self.large()
+        for i in range(6):
+            response = await self.rpc('readBytes', **args(self.sent), options={})
+            if i % 2:
+                await anext(response.body_iterator)
+            await response.abandon()
+            await response.abandon()
+            await response.body_iterator.aclose()
+            self.assertEqual(self.store.abandon_download.call_count, i+1)
+        self.assertEqual(self.store.blobs.download_block.call_count, 6)
+
+    async def test_short_stream_omits_closing_boundary(self):
+        self.large()
+        response = await self.rpc('readBytes', **args(self.sent), options={})
+        self.store.blobs.download_block.side_effect = lambda *args: b'short'
+        chunks = []
+        with self.assertRaises(preview.IAMFailure):
+            async for chunk in response.body_iterator:
+                chunks.append(chunk)
+        self.assertLess(sum(map(len, chunks)), int(response.headers['content-length']))
+        self.store.abandon_download.assert_called_once()
+
     async def test_tail_read_uses_only_overlapping_blocks_after_integrity_pass(self):
         from app import storage_api
         size = storage_api.DOWNLOAD_BLOCK_BYTES
