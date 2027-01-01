@@ -18,6 +18,7 @@ function rendered(){
   .replace('/*{{MAIMI_WORKSPACE_JS}}*/',()=>ui)
   .replace('{{MAIMI_SAMPLE_HOST}}','192.0.2.14')
   .replace('{{MAIMI_ASSET:wordmark.svg}}',read('../../../../../desktop/shell/renderer/megmeet-wordmark.svg').toString('base64'))
+  .replace('{{MAIMI_ASSET:voyage-ship.webp}}',read('voyage-ship.webp').toString('base64'))
   .replace('{{MAIMI_ASSET:megmeet-voyage.png}}',read('megmeet-voyage.png').toString('base64'));
 }
 const code=rendered();
@@ -62,6 +63,9 @@ test('web entry contains the reviewed green logo and voyage, and only static sty
  const css=styles[0].textContent;
  const image=css.match(/data:image\/png;base64,([A-Za-z0-9+/=]+)/)[1];
  assert.equal(sha(Buffer.from(image,'base64')),assets.assets['megmeet-voyage.png'].sha256);
+ const ship=Buffer.from(css.match(/data:image\/webp;base64,([A-Za-z0-9+/=]+)/)[1],'base64');
+ assert.equal(sha(ship),assets.assets['voyage-ship.webp'].sha256);
+ assert.deepEqual(ship,read('../../../../../desktop/shell/renderer/voyage-ship.webp'));
  assert.match(css,/@container mm-home/);
  assert.match(css,/prefers-reduced-motion/);
  assert.doesNotMatch(css,/@import|url\(['"]?https?:/);

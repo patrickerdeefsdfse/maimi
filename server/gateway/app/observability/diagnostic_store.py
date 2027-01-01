@@ -16,7 +16,7 @@ TITLES = {**ALERT_TITLES, **MESSAGES, **request_trace.TITLES,
     'COLLECTOR_STALE':'采集结果过期','OTHER_MONITOR_ALERT':'其他巡检告警'}
 SCOPES = frozenset(('A1','A2','B1','B2','C','AP1','AP2','all','vip','domain','entry','database','storage',
                    'nas','cluster','k3s','chat','execution','users','collector','backup','production','redis','B1/B2','A1/A2',
-                   'ew-material','ew-kb'))
+                   'ew-material','ew-kb','ew-material-login'))
 def observations(view):
     found = {}
     for a in (view.get('alerts') or [])[:256]:

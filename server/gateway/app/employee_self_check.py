@@ -108,21 +108,27 @@ def help_page(request, view):
                         headers={**headers, "Content-Length": str(len(data))})
     title = "环境自检" if view == "check" else "3 分钟上手指南"
     if view == "check":
-        body = ('<p>检查公司网络、当前登录、模型目录和云端工作区。检查过程不会发送聊天消息。</p>'
-                '<p><button type="button" id="run">开始自检</button> '
+        body = ('<p>检查公司网络、当前登录、模型目录、云端工作区以及物料与知识库技能。检查过程不会发送聊天消息。</p>'
+                '<noscript>请启用 JavaScript 后刷新页面，再开始自检。</noscript>'
+                '<p class="actions"><button type="button" id="run">开始自检</button> '
                 '<button type="button" id="copy" hidden>复制诊断摘要</button></p>'
                 '<p role="status" id="status"></p><ul id="checks"></ul>'
                 '<textarea aria-label="可复制的诊断摘要" readonly hidden></textarea>'
                 '<script defer src="?view=check-js"></script>')
     else:
         body = guide_html(asset("quick-start.md"))
+    guide_active = ' aria-current="page"' if view == 'guide' else ''
+    check_active = ' aria-current="page"' if view == 'check' else ''
     data = ('<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1"><title>'
             + title + ' · 麦米</title><link rel="stylesheet" href="?view=help-css"></head>'
-            '<body><main><nav aria-label="帮助导航"><a href="/maimi/web/">麦米对话</a>'
-            '<a href="/maimi/download">下载客户端</a>'
-            '<a href="?view=guide">使用指南</a><a href="?view=check">环境自检</a></nav>'
-            '<h1>' + title + '</h1>' + body + '</main></body></html>').encode()
+            '<body><header><a class="wordmark" href="/maimi/" aria-label="麦格米特 · 麦米首页">MEGMEET</a>'
+            '<a href="/maimi/">返回首页</a><label><input type="checkbox" role="switch">白色背景</label></header>'
+            '<main><nav aria-label="帮助导航">'
+            '<a href="?view=guide"' + guide_active + '>使用指南</a>'
+            '<a href="?view=check"' + check_active + '>环境自检</a>'
+            '<a href="/maimi/download">下载客户端</a><a href="/maimi/web/">麦米对话</a></nav>'
+            '<article><h1>' + title + '</h1>' + body + '</article></main></body></html>').encode()
     headers["Content-Length"] = str(len(data))
     headers["Content-Security-Policy"] = ("default-src 'none'; style-src 'self'; script-src 'self'; "
                                           "connect-src 'self'; base-uri 'none'; frame-ancestors 'none'")

@@ -63,7 +63,7 @@ def main():
     # embedded SVG. Never derive an asset URL from arbitrary installed JS.
     pinned_portal = (args.portal_routes and old is not None and
                      hashlib.sha256(old).hexdigest() in
-                     (spec["previous_gateway_sha256"], spec["gateway_sha256"]))
+                     (spec["legacy_gateway_sha256"], spec["previous_gateway_sha256"], spec["gateway_sha256"]))
     for name,pin in spec["assets"].items():
         if pinned_portal and name == "wordmark.svg":
             route = ("/maimi/web/cosmos/" + pin["portal_sha256"][:20] + "-home-brand.svg").encode("ascii")
@@ -72,7 +72,7 @@ def main():
                 raise ValueError("Unexpected pinned portal wordmark")
             script = script.replace(token, route)
             continue
-        if name == "megmeet-voyage.png":
+        if name in ("megmeet-voyage.png", "voyage-ship.webp"):
             body=(src/name).read_bytes()
         elif old is None:
             body=(args.assets/name).read_bytes()
@@ -87,11 +87,12 @@ def main():
         marker=("{{MAIMI_ASSET:"+name+"}}").encode()
         if script.count(marker)!=1: raise ValueError("Unexpected template marker")
         if portal_ui:
-            # Both public URLs are already served by the gateway. Preserve the
+            # All public URLs are already served by the gateway. Preserve the
             # self-contained worker format for installs without the portal.
             public, mime = {
                 "wordmark.svg": ("home-brand.svg", "svg+xml"),
                 "megmeet-voyage.png": ("home-voyage.png", "png"),
+                "voyage-ship.webp": ("voyage-ship.webp", "webp"),
             }[name]
             expected = body.replace(b"\r\n", b"\n") if public.endswith(".svg") else body
             if name == "wordmark.svg" and hashlib.sha256(expected).hexdigest() != pin["portal_sha256"]:

@@ -24,7 +24,10 @@ const statuses = new Map([
   [504, '等待工具服务响应超时。'],
 ]);
 
+const materialTlsGuidance = '本轮未能核验物料结果。请停止重试，待管理员修复证书后再查询。无需更改账号或密钥。不得绕过证书校验、运行命令探测凭据或要求用户提供凭据。';
 const ewFailures = new Map([
+  ['ew_material_tls_expired', {status:502, detail:'EW 物料服务的 HTTPS 证书已过期。' + materialTlsGuidance}],
+  ['ew_material_tls_invalid', {status:502, detail:'EW 物料服务的 HTTPS 证书校验失败。' + materialTlsGuidance}],
   ['ew_login_unverified', {status:403, detail:'EW 未确认当前工号的物料访问身份。首次使用请先在 EW 开通，已开通请联系管理员核对物料接口。'}],
   ['ew_login_expired', {status:401, detail:'无法确认当前登录身份，请重新登录麦米。'}],
   ['ew_result_changed', {status:409, detail:'当前页的查询条件或结果已有变化，请移除续查参数后重新读取这一页。'}],

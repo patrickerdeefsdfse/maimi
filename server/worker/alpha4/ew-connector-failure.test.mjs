@@ -68,3 +68,65 @@ test('the gateway error stream is cancelled before any body read', () => {
   assert.equal(reads, 0);
   assert.deepEqual(connectorFailure(error), connectorFailure({status:409}));
 });
+
+test('EW material certificate failures stop the current query with no retry or credential request', async t => {
+  const connector = 'material-selection';
+  const requests = [
+    ['categories', {}],
+    ['search_materials', {q:'fixture'}],
+    ['search_replacements', {item_code:'fixture'}],
+    ['search_datasheets', {q:'fixture'}],
+  ];
+  const tools = requests.map(([name]) => ({name}));
+  const session_id = randomUUID(), context = {clientKey:'fixture', modelTaskAuthorized:true};
+  let code, calls = 0;
+  const toolkit = createToolkit({remote:async path => {
+    if (path === '/catalog') return {items:[{plugin_key:connector, status:'ready', tools}]};
+    assert.equal(path, '/invoke');
+    calls++;
+    throw rejected(502, code);
+  }});
+  t.after(() => toolkit.close());
+  await toolkit.execute({operation:'select', session_id, plugins:[connector]}, context);
+  for (const [failure, reason] of [
+    ['ew_material_tls_expired', '证书已过期'],
+    ['ew_material_tls_invalid', '证书校验失败'],
+  ]) {
+    code = failure;
+    for (const [action, args] of requests) {
+      const before = calls;
+      const task = {operation:'invoke', session_id, connector, action, arguments:args};
+      await assert.rejects(toolkit.execute(task, context), error => {
+        const {status, detail} = connectorFailure(error);
+        assert.equal(status, 502);
+        assert.ok(detail.includes(reason));
+        assert.match(detail, /本轮未能核验物料结果。请停止重试/);
+        assert.match(detail, /无需更改账号或密钥/);
+        assert.match(detail, /不得绕过证书校验、运行命令探测凭据或要求用户提供凭据/);
+        assert.doesNotMatch(detail, /untrusted|fixture|https?:\/\//i);
+        return true;
+      });
+      assert.equal(calls, before + 1);
+    }
+  }
+});
+
+test('only exact 502 invoke headers qualify for EW material certificate guidance', () => {
+  const fallback = {status:502, detail:'工具后端未返回有效响应。'};
+  for (const code of ['ew_material_tls_expired', 'ew_material_tls_invalid']) {
+    for (const path of ['/catalog', '/stop', '/confirm']) {
+      assert.deepEqual(connectorFailure(rejected(502, code, path)), fallback);
+    }
+    for (const bad of [null, code.toUpperCase(), code + ':extra', code + ', ' + code]) {
+      assert.deepEqual(connectorFailure(rejected(502, bad)), fallback);
+    }
+    for (const status of [401, 403, 409, 503, 504]) {
+      assert.deepEqual(connectorFailure(rejected(status, code)), connectorFailure({status}));
+    }
+    const denied = Object.assign(rejected(502, code), {code:'CLOUD_NATIVE_SCOPE_REQUIRED'});
+    assert.deepEqual(connectorFailure(denied), connectorFailure({code:denied.code}));
+    const expired = Object.assign(rejected(502, code), {loginExpired:true});
+    assert.deepEqual(connectorFailure(expired), connectorFailure({status:401}));
+    assert.deepEqual(connectorFailure({status:502, message:code}), fallback);
+  }
+});

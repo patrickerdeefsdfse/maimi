@@ -111,21 +111,35 @@ def artwork(name, override, fallback, mime):
 
 ASSETS = {PREFIX + name: ((THEME / name).read_bytes(), mime) for name, mime in PROGRAMS.items()}
 ASSETS.update({PREFIX + name: (artwork(name, *settings), settings[2]) for name, settings in ARTWORK.items()})
-# Keep the workspace login shell independent of the home page. Only these
-# exact digest URLs are public. File names are never derived from requests.
+
+
+def _theme_asset(filename, content_type):
+    # Only exact digest URLs are public. File names never come from requests.
+    payload = (THEME / filename).read_bytes()
+    public_url = PREFIX + sha256(payload).hexdigest()[:20] + "-" + filename
+    ASSETS[public_url] = (payload, content_type)
+    return public_url
+
+
 HOME_URLS = {}
 for filename, content_type in {
     "home.js": "text/javascript", "home.css": "text/css",
     "home-brand.svg": "image/svg+xml", "home-orbit.mp4": "video/mp4",
-    "home-voyage.png": "image/png",
+    "home-voyage.png": "image/png", "voyage-ship.webp": "image/webp",
     "maimi-icon.png": "image/png",
     "home-1.webp": "image/webp", "home-2.webp": "image/webp", "home-3.webp": "image/webp",
 }.items():
-    payload = (THEME / filename).read_bytes()
-    public_url = PREFIX + sha256(payload).hexdigest()[:20] + "-" + filename
-    ASSETS[public_url] = (payload, content_type)
-    HOME_URLS[filename] = public_url
-    LANDING_HTML = LANDING_HTML.replace("{{" + filename + "}}", public_url)
+    HOME_URLS[filename] = _theme_asset(filename, content_type)
+    LANDING_HTML = LANDING_HTML.replace("{{" + filename + "}}", HOME_URLS[filename])
+
+# The waiting page shares only the two brand images with the homepage.
+for filename, public_url in {
+    "home-brand.svg": HOME_URLS["home-brand.svg"],
+    "maimi-icon.png": HOME_URLS["maimi-icon.png"],
+    "waiting.css": _theme_asset("waiting.css", "text/css"),
+    "waiting.js": _theme_asset("waiting.js", "text/javascript"),
+}.items():
+    WAITING_HTML = WAITING_HTML.replace("{{" + filename + "}}", public_url)
 
 from .ai_platform import register as register_ai_platform
 from .ai_hr import router as hr_router

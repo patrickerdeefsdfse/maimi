@@ -45,14 +45,21 @@ _compressed_assets = OrderedDict()
 _asset_lock = Lock()
 
 
-def _gzip_verified_asset(data: bytes) -> bytes:
-    digest = hashlib.sha256(data).digest()
+# Deduplicate CPU work only after this request verified the exact bytes.
+# Each caller retains its own authentication, lease, headers and validator.
+_asset_jobs = {}
+
+
+def _finish_asset(key, task):
+    if not task.cancelled():
+        task.exception()  # Also consume failures if the last waiter disconnected.
     with _asset_lock:
-        cached = _compressed_assets.get(digest)
-        if cached is not None:
-            _compressed_assets.move_to_end(digest)
-            return cached
-    compressed = gzip.compress(data, compresslevel=4, mtime=0)
+        if _asset_jobs.get(key) is task:
+            del _asset_jobs[key]
+
+
+async def _compress_asset(digest, data):
+    compressed = await asyncio.to_thread(gzip.compress, data, compresslevel=4, mtime=0)
     if len(compressed) <= 2 * 1024 * 1024:
         with _asset_lock:
             _compressed_assets[digest] = compressed
@@ -60,6 +67,25 @@ def _gzip_verified_asset(data: bytes) -> bytes:
             if len(_compressed_assets) > 8:
                 _compressed_assets.popitem(last=False)
     return compressed
+
+
+async def _gzip_verified_asset(data: bytes) -> bytes:
+    digest = await asyncio.to_thread(lambda: hashlib.sha256(data).digest())
+    loop = asyncio.get_running_loop()
+    key = (loop, digest)
+    with _asset_lock:
+        cached = _compressed_assets.get(digest)
+        if cached is not None:
+            _compressed_assets.move_to_end(digest)
+            return cached
+        task = _asset_jobs.get(key)
+        if task is None and len(_asset_jobs) < 8:
+            task = loop.create_task(_compress_asset(digest, data))
+            _asset_jobs[key] = task
+            task.add_done_callback(lambda done: _finish_asset(key, done))
+    if task is None:
+        return await _compress_asset(digest, data)
+    return await asyncio.shield(task)
 
 
 async def verified_asset_representation(body, headers, request_headers):
@@ -72,7 +98,7 @@ async def verified_asset_representation(body, headers, request_headers):
     etag = headers.get('etag')
     if etag and not etag.startswith('W/'):
         headers['etag'] = 'W/' + etag
-    return await asyncio.to_thread(_gzip_verified_asset, body)
+    return await _gzip_verified_asset(body)
 
 
 async def native_program_response(upstream, validate, plan, headers, request_headers):

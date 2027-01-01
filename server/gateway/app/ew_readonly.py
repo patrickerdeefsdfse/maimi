@@ -15,6 +15,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, model_validator
 
 from .ew_origin import origin_for
+from .ew_tls import certificate_failure, observe_login
 
 
 MATERIAL = "material-selection"
@@ -151,6 +152,8 @@ _ERRORS = {
     "ew_not_found": (404, "没有找到所选资料，或其规格书尚未解析。"),
     "ew_busy": (429, "企业数据服务当前繁忙，请稍后重试。"),
     "ew_timed_out": (504, "企业数据服务查询超时，请稍后重试。"),
+    "ew_material_tls_expired": (502, "EW 物料服务证书已过期，本次未完成核验。请等待管理员续签后再查询。"),
+    "ew_material_tls_invalid": (502, "EW 物料服务证书校验失败，本次未完成核验。请联系管理员检查证书。"),
     "ew_unavailable": (502, "企业数据服务暂不可用。"),
     "ew_invalid_response": (502, "企业数据服务返回了无法识别的结果。"),
     "ew_result_too_large": (413, "结果过大，请缩小查询范围。"),
@@ -668,6 +671,7 @@ async def invoke_ew(connector: str, action: str, validated_args: dict, *, trace_
         async with asyncio.timeout(15):
             if login is not None:
                 await login.verify(reader)
+                observe_login(login.origin, None)
             data = await operation(reader, action, dict(args))
             if login is not None:
                 await login.authorize()
@@ -688,7 +692,13 @@ async def invoke_ew(connector: str, action: str, validated_args: dict, *, trace_
         raise
     except (httpx.TimeoutException, asyncio.TimeoutError):
         raise EwFailure("ew_timed_out") from None
-    except httpx.HTTPError:
+    except httpx.HTTPError as exc:
+        if connector == MATERIAL:
+            reason = certificate_failure(exc)
+            if reason in ("expired", "invalid"):
+                if login is not None:
+                    observe_login(login.origin, reason)
+                raise EwFailure("ew_material_tls_" + reason) from None
         raise EwFailure("ew_unavailable") from None
     except (UnicodeError, ValueError, RecursionError):
         raise EwFailure("ew_invalid_response") from None

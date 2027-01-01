@@ -8,7 +8,7 @@
   <title>麦米办公助手 · MEGMEET</title>
   <link rel="icon" type="image/png" href="{{maimi-icon.png}}">
   <link rel="apple-touch-icon" href="{{maimi-icon.png}}">
-  <link rel="preload" as="image" href="{{home-voyage.png}}" fetchpriority="high">
+  <link rel="preload" as="image" href="{{voyage-ship.webp}}" fetchpriority="high">
   <link rel="stylesheet" href="{{home.css}}">
   <script defer src="{{home.js}}"></script>
 </head>
@@ -16,6 +16,7 @@
 <a class="skip" href="#start">跳至网页版入口</a>
 <svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
   <defs>
+    <symbol id="search-icon" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.25"/><path d="m16 16 5 5"/></symbol>
     <symbol id="up" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
     <symbol id="right" viewBox="0 0 24 24"><path d="M3 12h18m-8-8 8 8-8 8"/></symbol>
     <symbol id="next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
@@ -36,6 +37,9 @@
       <a class="guide-mobile" href="/maimi/download?view=guide">使用指南</a>
     </nav>
     <div class="tools">
+      <button id="jump" type="button" hidden aria-label="查找入口" title="查找入口 (Ctrl+K)" aria-haspopup="dialog" aria-controls="finder" aria-keyshortcuts="Control+k Meta+k">
+        <svg class="icon" aria-hidden="true"><use href="#search-icon"/></svg><span>查找入口</span><kbd>Ctrl K</kbd>
+      </button>
       <a class="chat-shortcut" href="/maimi/web/">进入网页版 <svg aria-hidden="true" class="icon"><use href="#right"/></svg></a>
       <a class="guide" href="/maimi/download?view=guide"><svg aria-hidden="true" class="icon"><use href="#book"/></svg>使用指南</a>
       <button id="theme" type="button" hidden aria-label="切换至白色背景" title="切换至白色背景">
@@ -63,52 +67,55 @@
         </div>
         <p class="install">Windows x64<span aria-hidden="true"> · </span>使用当前账号安装</p>
       </div>
-      <svg class="voyage" viewBox="0 0 720 408" aria-hidden="true" focusable="false" fill="none">
+      <svg class="voyage" viewBox="0 0 720 420" aria-hidden="true" focusable="false" fill="none">
         <defs>
-          <mask id="hull" maskUnits="userSpaceOnUse" x="144" y="58" width="448" height="262">
-            <image href="{{home-voyage.png}}" x="144" y="58" width="448" height="262"/>
-          </mask>
-          <linearGradient id="ship-ink" x1=".2" y1=".95" x2=".8" y2=".1">
-            <stop stop-color="var(--hull)"/><stop offset="1" stop-color="currentColor"/>
-          </linearGradient>
-          <linearGradient id="jet"><stop stop-color="currentColor" stop-opacity="0"/><stop offset="1" stop-color="currentColor"/></linearGradient>
-          <radialGradient id="sphere" cx=".36" cy=".28" r=".75">
-            <stop stop-color="var(--planet)"/><stop offset=".9" stop-color="currentColor" stop-opacity=".46"/>
+          <radialGradient id="aura">
+            <stop stop-color="currentColor" stop-opacity=".33"/>
+            <stop offset="1" stop-color="currentColor" stop-opacity="0"/>
           </radialGradient>
-          <path id="spark" d="M0-12C1-4 4-1 12 0 4 1 1 4 0 12-1 4-4 1-12 0-4-1-1-4 0-12Z"/>
+          <linearGradient id="path-light" x1="0" y1="1" x2=".94" y2=".1">
+            <stop stop-color="currentColor" stop-opacity=".02"/>
+            <stop offset=".31" stop-color="currentColor" stop-opacity=".9"/>
+            <stop offset=".8" stop-color="currentColor" stop-opacity=".26"/>
+            <stop offset="1" stop-color="currentColor" stop-opacity=".75"/>
+          </linearGradient>
+          <radialGradient id="satellite" cx=".17" cy=".2" r=".95">
+            <stop stop-color="var(--hull)"/><stop offset=".42" stop-color="currentColor"/><stop offset="1" stop-color="var(--planet)"/>
+          </radialGradient>
+          <path id="spark" d="M0-10 Q1-1 8 0 Q1 1 0 10 Q-1 1-8 0 Q-1-1 0-10"/>
         </defs>
-        <g stroke="currentColor" stroke-width=".9">
-          <g transform="rotate(-13 365 211)">
-            <ellipse cx="365" cy="211" rx="349" ry="97" stroke-dasharray="211 21 247 414 280 18 67 90" opacity=".52"/>
-            <ellipse cx="365" cy="211" rx="303" ry="119" stroke-dasharray="2 7" opacity=".55"/>
-            <path d="M69 318h112m-82-5v10m464-200h120m-83-6v12" opacity=".46"/>
-          </g>
-          <path d="M17 182h100m-61-5v10m36 146h77m324-28h152m-38-7v14M117 89h35m-17-17v34M5 249h21m-10-10v20M604 192h28m-14-14v28" opacity=".53"/>
-          <path d="M123 44v82M25 199h90M447 347h130M656 130v111M198 365h125" stroke-dasharray="2 6" opacity=".55"/>
-          <g transform="translate(619 48) rotate(-18)">
-            <circle r="23" fill="url(#sphere)" stroke-opacity=".55"/>
-            <ellipse rx="44" ry="7" stroke-dasharray="88 70 88" opacity=".74"/>
-            <circle r="2.4" cx="36" cy="4" fill="currentColor" stroke="none"/>
-          </g>
+        <ellipse cx="366" cy="210" rx="313" ry="156" fill="url(#aura)" transform="rotate(-17 366 210)"/>
+        <g transform="rotate(-17 375 212)" stroke="url(#path-light)">
+          <ellipse cx="375" cy="212" rx="342" ry="112" stroke-width="1.3"/>
+          <ellipse cx="375" cy="212" rx="318" ry="137" stroke-dasharray="2 9"/>
         </g>
-        <g fill="currentColor">
-          <circle cx="25" cy="199" r="2"/><circle cx="453" cy="347" r="2"/><circle cx="501" cy="59" r="2"/>
-          <circle cx="133" cy="144" r="2.4"/><circle cx="656" cy="130" r="2.4"/><circle cx="267" cy="361" r="2"/>
-          <use href="#spark" transform="translate(450 34) scale(.43)"/><use href="#spark" transform="translate(141 351) scale(.5)"/>
+        <g fill="var(--hull)" class="glints">
+          <path d="M66 207h2m115-93h2m24-38h1m27 75h2m45-101h3m84 30h1m39-33h2m86 14h1m64 12h3m16 181h1m75-42h2m16 40h2m-195 98h3m-355 31h2M149 315h3m48 34h1m134 21h3m-212-217h3M637 90h2m-49 249h1M395 346h2" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity=".72"/>
+          <use href="#spark" transform="translate(116 249) scale(.74)"/><use href="#spark" transform="translate(303 85) scale(.5)"/>
+          <use href="#spark" transform="translate(654 168) scale(.67)"/><use href="#spark" transform="translate(437 355) scale(.85)"/>
+          <circle cx="87" cy="339" r="3"/><circle cx="536" cy="70" r="3.5"/>
         </g>
-        <g fill="#8cffab" class="glints">
-          <use href="#spark" transform="translate(175 95) scale(1.12)"/><use href="#spark" transform="translate(557 251) scale(1.35)"/>
-          <use href="#spark" transform="translate(671 162) scale(.55)"/><circle cx="589" cy="231" r="2"/>
+        <path d="M49 165l42-36 38 25 58-62 27 7" stroke="currentColor" stroke-width=".9" opacity=".38"/>
+        <g fill="currentColor" opacity=".8">
+          <circle cx="49" cy="165" r="2"/><circle cx="91" cy="129" r="3"/><circle cx="129" cy="154" r="2"/><circle cx="187" cy="92" r="2"/><circle cx="214" cy="99" r="1.8"/>
         </g>
-        <g class="ship">
-          <path d="m14 314 196-55M51 327l165-50m-108 53 122-37M23 296l150-45" stroke="url(#jet)" stroke-opacity=".68" stroke-width="1.4"/>
-          <rect x="144" y="58" width="448" height="262" mask="url(#hull)" fill="url(#ship-ink)"/>
+        <g transform="translate(163 191) rotate(-24)">
+          <circle r="16" fill="url(#satellite)"/><path d="M-15-3C-65 2-3 13 26 4Q44 0 15-3" stroke="var(--hull)" stroke-width="1.4"/>
         </g>
+        <circle cx="593" cy="298" r="7" fill="url(#satellite)"/>
+        <g transform="rotate(-17 242 280)">
+          <ellipse cx="190" cy="273" rx="148" ry="38" fill="url(#aura)"/>
+          <path d="M55 272H244M84 253H270M111 294H300" stroke="url(#path-light)" opacity=".65"/>
+        </g>
+        <image href="{{voyage-ship.webp}}" x="188" y="54" width="456" height="304"/>
       </svg>
     </div>
   </section>
   <section id="apps" class="wrap" tabindex="-1" aria-labelledby="apps-title">
-    <h2 id="apps-title">企业应用</h2>
+    <div class="apps-heading">
+      <h2 id="apps-title">企业应用</h2>
+      <a href="/maimi/ai/">查看 AI 平台<svg class="icon" aria-hidden="true"><use href="#right"/></svg></a>
+    </div>
     <nav class="apps" aria-label="企业应用">
       <a class="app" {{knowledgeLink}}>
         <div><h3>企业知识库<svg aria-hidden="true" class="icon"><use href="#up"/></svg></h3><p>{{knowledgeDescription}}</p></div>
@@ -321,5 +328,25 @@
     <a class="back" href="#top" aria-label="返回顶部" title="返回顶部"><svg aria-hidden="true" class="icon"><use href="#arrow-top"/></svg></a>
   </div>
 </footer>
+<dialog id="finder" aria-label="查找入口">
+  <div class="find-row">
+    <svg class="icon" aria-hidden="true"><use href="#search-icon"/></svg>
+    <input id="query" type="search" maxlength="60" placeholder="输入功能或应用名称" aria-label="查找入口" autocomplete="off" spellcheck="false" autofocus aria-controls="destinations">
+    <button type="button" aria-label="关闭查找" title="关闭查找 (Esc)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+  </div>
+  <nav id="destinations" aria-label="可用入口">
+    <a href="/maimi/web/" data-keywords="聊天 办公 工作区 文件">进入网页版<small>开始对话</small></a>
+    <a href="/maimi/ai/" data-keywords="HR 人力 BI 绩效 CE 物料 材料部品部 散热器 型材">AI 平台<small>部门应用与看板</small></a>
+    <a href="#apps" data-keywords="资料 检索 文档 EW">企业应用<small>企业知识库与工具</small></a>
+    <a href="/maimi/download" data-keywords="软件 版本 更新 安装">下载客户端<small>Windows x64</small></a>
+    <a href="/maimi/admin/?view=skills" data-keywords="插件中心">插件与技能<small>查看已授权的功能</small></a>
+    <a href="#models" data-keywords="模型目录 权限">我的模型<small>查看可用模型</small></a>
+    <a href="/maimi/download?view=check" data-keywords="网络 诊断 登录 连接">环境自检<small>检查连接状态</small></a>
+    <a href="/maimi/download?view=guide" data-keywords="帮助 教程">使用指南<small>了解常用操作</small></a>
+    <a href="#help" data-keywords="报错 代理 管理员 隐私">常见问题<small>登录与安装</small></a>
+  </nav>
+  <p id="no-match" role="status" hidden>没找到对应入口，请换个关键词。</p>
+  <p class="key-hint">↑ ↓ 选择　Enter 打开　Esc 关闭</p>
+</dialog>
 </body>
 </html>

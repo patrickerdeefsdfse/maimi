@@ -1,6 +1,7 @@
 """Offline checks for employee-scoped TokenKey calls to the approved EW material service."""
 import json
 import os
+import ssl
 import time
 import unittest
 from dataclasses import replace
@@ -12,6 +13,7 @@ import httpx
 from cryptography.fernet import Fernet
 
 from app import enterprise_connectors as api, ew_credentials, ew_readonly as ew, iam_oauth as iam
+from app import ew_tls
 from app.desktop_auth import TrustedActor
 from app.personal_model_proxy import PersonalCredential
 
@@ -27,6 +29,7 @@ MANUAL_KEY = "fixture-manual-material"
 
 class EmployeeTokenKey(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        self.enterContext(patch.object(ew_tls, "_login_issue", None))
         self.enterContext(patch.dict(os.environ, {
             "IAM_IDENTITY_MODE": "sso_tokenkey",
             "PERSONAL_KEY_ADAPTER": "tokenkey",
@@ -113,6 +116,66 @@ class EmployeeTokenKey(unittest.IsolatedAsyncioTestCase):
 
     def assert_personal_calls(self, *paths):
         self.assertEqual(self.calls, [(ORIGIN + path, TOKEN) for path in paths])
+
+    def certificate_error(self, code):
+        cert = ssl.SSLCertVerificationError("private-fixture")
+        cert.verify_code = code
+        wrapped = OSError("opaque")
+        wrapped.__context__ = cert
+        error = httpx.ConnectError("opaque")
+        error.__cause__ = wrapped
+        raise error
+
+    async def test_expired_login_certificate_stops_all_bom_actions_before_lookup(self):
+        self.grants.add("bom-optimization")
+        for action, args in (("categories", {}), ("search_materials", {"q": "fixture"}),
+                             ("search_replacements", {"item_code": "TEST"}), ("search_datasheets", {"q": "fixture"})):
+            with self.subTest(action=action), patch.dict(self.after, {IDENTITY: lambda: self.certificate_error(10)}):
+                with self.assertRaises(api.HTTPException) as caught:
+                    await api.respond(self.invoke("bom-optimization", action, **args))
+                self.assertEqual(caught.exception.status_code, 502)
+                self.assertEqual(caught.exception.headers, {"X-Maimi-EW-Error": "ew_material_tls_expired"})
+                self.assertNotIn("private-fixture", caught.exception.detail)
+                self.assertNotIn(TOKEN, caught.exception.detail)
+        self.assert_personal_calls(*([IDENTITY] * 4))
+        catalog = await self.service.catalog(self.actor)
+        item = next(i for i in catalog["items"] if i["plugin_key"] == "bom-optimization")
+        self.assertIn("证书已过期", item["reason"])
+        self.assertTrue(all(not t["available"] for t in item["tools"]))
+        self.assertIsNone(ew_tls.recent_login_issue(MANUAL_ORIGIN))
+        # A successful revalidation restores availability immediately.
+        self.assertEqual((await self.invoke())["status"], "completed")
+        self.assertIsNone(ew_tls.recent_login_issue(ORIGIN))
+
+    async def test_invalid_certificate_during_query_is_not_expiry_or_login_loss(self):
+        self.after[METADATA] = lambda: self.certificate_error(62)
+        with self.assertRaises(api.ConnectorFailure) as caught:
+            await self.invoke()
+        self.assertEqual(caught.exception.ew_error, "ew_material_tls_invalid")
+        self.assert_personal_calls(IDENTITY, METADATA)
+        self.assertEqual(ew_tls.recent_login_issue(ORIGIN), "invalid")
+        with patch.object(ew_tls.time, "monotonic", return_value=time.monotonic() + 61):
+            self.assertIsNone(ew_tls.recent_login_issue(ORIGIN))
+
+    async def test_personal_binding_does_not_inherit_login_outage(self):
+        ew_tls.observe_login(ORIGIN, "expired")
+        self.bind()
+        item = next(i for i in (await self.service.catalog(self.actor))["items"] if i["plugin_key"] == ew.MATERIAL)
+        self.assertEqual(item["status"], "ready")
+        await self.invoke()
+        self.assertEqual(self.calls, [(MANUAL_ORIGIN + METADATA, MANUAL_KEY)])
+
+    async def test_generic_connection_error_is_not_a_certificate_signal(self):
+        def fail():
+            raise httpx.ConnectError("certificate has expired")
+        self.after[IDENTITY] = fail
+        with self.assertRaises(api.ConnectorFailure) as caught:
+            await self.invoke()
+        self.assertEqual(caught.exception.ew_error, "ew_unavailable")
+        self.assertIsNone(ew_tls.recent_login_issue(ORIGIN))
+        cycle = RuntimeError()
+        cycle.__context__ = cycle
+        self.assertIsNone(ew_tls.certificate_failure(cycle))
 
     async def test_current_session_identity_precedes_every_material_lookup(self):
         for _ in range(2):

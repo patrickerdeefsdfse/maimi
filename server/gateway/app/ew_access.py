@@ -75,7 +75,10 @@ def setup_issue(skill, source, *, bound, _cache=None):
     try:
         repo_codes(skill, source, bound=bound)
         if not bound and ew_tokenkey.enabled(source):
-            ew_tokenkey.origin()
+            from .ew_tls import recent_login_issue
+            reason = recent_login_issue(ew_tokenkey.origin())
+            if reason:
+                return EwFailure("ew_material_tls_" + reason).message
             return ""
     except EwFailure as exc:
         return exc.message

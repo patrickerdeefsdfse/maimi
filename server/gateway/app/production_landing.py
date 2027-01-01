@@ -80,8 +80,14 @@ async def home(request: Request):
     except ValueError:
         pass
     body = LANDING_HTML.replace('{{knowledgeDescription}}', description).replace('{{knowledgeLink}}', link).encode()
+    # Hint only the tiny public bootstrap. Never request login, models, or
+    # workspace admission until the employee actually enters the web app.
+    if request.headers.get('save-data', '').lower() != 'on':
+        from .personal_cloud_web import ENTRY_PROGRAM_URL
+        hint = '<link rel="prefetch" fetchpriority="low" href="' + ENTRY_PROGRAM_URL + '">'
+        body = body.replace(b'</head>', hint.encode() + b'</head>', 1)
     return HTMLResponse(body if request.method == 'GET' else b'', headers={
-        'Cache-Control': 'no-store', 'Content-Length': str(len(body)),
+        'Cache-Control': 'no-store', 'Content-Length': str(len(body)), 'Vary': 'Save-Data',
         'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',
         'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; "
                                    "img-src 'self'; media-src 'self'; connect-src 'self'; "
@@ -100,24 +106,48 @@ def navigation(request: Request):
 # Keep these overrides specific to the download page. The shared workbench
 # stylesheet is also loaded by the administration and sign-in flows.
 _DOWNLOAD_STYLE = """
-:root{color-scheme:dark}
-.mm-download{background:radial-gradient(ellipse at top,#103528,#07110e 76%);color:#eefbf5}
-.mm-download .download-card{background:#0e211b;border-color:#28483e;border-top-color:#46dba3;width:min(560px,calc(100% - 28px));margin:16px 0;padding:clamp(20px,4vw,32px)}
-.mm-download .download-specs,.mm-download nav{border-color:#28483e}
-.mm-download p,.mm-download dt,.mm-download .download-features span{color:#b7cfc4}
-.mm-download .wordmark,.mm-download a:not(.primary){color:#6ce1b0}
-.mm-download h1{margin-top:16px}
-.mm-download .download-platform{margin-bottom:16px}
-.mm-download .primary{border-radius:10px;font-weight:600;background:#52dfaa;color:#042b1d}
-.mm-download .primary:hover{background:#94f3c9}
-.mm-download .back{display:inline-flex;align-items:center;min-height:44px;justify-content:center}
-.mm-download a:focus-visible{outline:3px solid currentColor;outline-offset:4px}
-.mm-download .primary:focus-visible{outline-color:#6ce1b0}
-.mm-download .download-check{background:#12392c;color:#defbef;border-color:#52dfaa}
-.mm-download .install-tip{margin:0 0 16px;font-size:14px}
-.mm-download .download-features{margin:18px 0}
-@media(max-width:450px){.mm-download .back{margin-top:4px}}
-@media(forced-colors:active){.mm-download .primary{border:1px solid LinkText}}
+:root{color-scheme:dark;--page:#191d20;--panel:#22272a;--ink:#edf3f3;--muted:#b3bdbf;--line:#3c4548;--accent:#59dfbe;--solid:#37d5af;--on:#07110e;--halo:#19584c40;--warn:#ffc69b;--alert:#3b2e25}
+:root:has(input:checked){color-scheme:light;--page:#fff;--panel:#fff;--ink:#192625;--muted:#51615f;--line:#dbe3e2;--accent:#006c57;--solid:#00775f;--on:#fff;--halo:#b8eee34d;--warn:#853a0c;--alert:#fff3ea}
+.mm-download{display:flex;flex-direction:column;min-height:100svh;background:radial-gradient(ellipse 65% 55% at 50% 40%,var(--halo),transparent),var(--page);color:var(--ink)}
+.mm-download header{display:flex;align-items:center;gap:20px;min-height:68px;width:min(90%,1180px);font-size:14px}
+.mm-download a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;text-decoration:none}
+.mm-download .wordmark{margin-right:auto;font:800 18px "Segoe UI",sans-serif;letter-spacing:.07em}
+.mm-download label{display:none;align-items:center;gap:6px;font-size:13px;min-height:44px;color:var(--muted);cursor:pointer}
+@supports selector(:root:has(input:checked)){.mm-download label{display:flex}}
+.mm-download input{accent-color:var(--solid);width:16px;height:16px;margin:0;cursor:pointer}
+@media(forced-colors:none){
+ .mm-download input{appearance:none;width:32px;height:18px;border:1px solid var(--muted);border-radius:10px;background:radial-gradient(circle at 8px 50%,var(--muted) 5px,transparent 6px)}
+ .mm-download input:checked{background:radial-gradient(circle at 22px 50%,var(--on) 5px,transparent 6px),var(--solid);border-color:var(--solid)}
+}
+.mm-download .download-card{background:var(--panel);border:1px solid var(--line);width:min(600px,calc(100% - 32px));margin:clamp(16px,5vh,55px) auto;padding:clamp(20px,4vw,36px);box-shadow:0 16px 45px -20px #08121030}
+.mm-download .download-specs,.mm-download nav{border-color:var(--line)}
+.mm-download p,.mm-download dt,.mm-download .download-features span{color:var(--muted)}
+.mm-download a:not(.primary){color:var(--accent)}
+.mm-download header a:not(.wordmark){color:var(--ink)}
+.mm-download a:not(.primary):hover{text-decoration:underline;text-underline-offset:4px}
+.mm-download h1{margin:0;font-size:clamp(23px,3vw,30px);letter-spacing:.02em}
+.mm-download .download-platform{margin:4px 0 20px}
+.mm-download .art{float:right;width:30%;max-width:150px;color:var(--accent);pointer-events:none}
+.mm-download .download-specs{clear:both}
+.mm-download .download-specs dd{font-size:17px}
+.mm-download .primary{border-radius:10px;padding:11px 22px;font-weight:600;background:var(--solid);color:var(--on)}
+.mm-download .primary:hover{filter:brightness(.94)}
+.mm-download .back{margin-left:16px}
+.mm-download :focus-visible{outline:3px solid var(--accent);outline-offset:4px}
+.mm-download .download-check{background:var(--alert);color:var(--warn);border-color:var(--warn);border-radius:8px}
+.mm-download .install-tip{margin:0 0 16px;font-size:14px;line-height:1.75}
+.mm-download .download-features{margin:22px 0}
+.mm-download nav{padding-top:12px}
+@media(max-width:500px){
+ .mm-download header{width:calc(100% - 32px);gap:12px;min-height:60px}
+ .mm-download .wordmark{font-size:16px}
+ .mm-download .download-card{margin:10px auto 24px}
+ .mm-download .back{margin:4px 0 0}
+ .mm-download nav{font-size:14px}
+ .mm-download .art{display:none}
+}
+@media(max-width:360px){.mm-download header{gap:8px;font-size:13px}}
+@media(forced-colors:active){.mm-download .primary{border:1px solid LinkText}.mm-download .art{display:none}}
 """
 _DOWNLOAD_HASH = base64.b64encode(hashlib.sha256(_DOWNLOAD_STYLE.encode()).digest()).decode('ascii')
 
@@ -157,7 +187,15 @@ def download(request: Request):
     body = version_links('<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1"><title>下载 Windows 版 · 麦米</title>'
         '<link rel="stylesheet" href="/maimi/plugins/assets/workbench.css"><style>' + _DOWNLOAD_STYLE + '</style></head>'
-        '<body class="mm-entry mm-download"><main class="download-card"><span class="wordmark">MEGMEET</span>'
+        '<body class="mm-entry mm-download"><header><a class="wordmark" href="/maimi/" aria-label="麦格米特 · 麦米首页">MEGMEET</a>'
+        '<a href="/maimi/">返回首页</a><label><input type="checkbox" role="switch">白色背景</label></header>'
+        '<main class="download-card">'
+        '<svg class="art" aria-hidden="true" viewBox="0 0 160 66" fill="none" stroke="currentColor">'
+        '<ellipse cx="80" cy="33" rx="73" ry="15" transform="rotate(-12 80 33)" opacity=".48"/>'
+        '<ellipse cx="80" cy="33" rx="54" ry="25" transform="rotate(-8 80 33)" opacity=".5" stroke-dasharray="2 4"/>'
+        '<circle cx="80" cy="33" r="24" fill="var(--panel)"/>'
+        '<path d="M80 20v18m-8-8 8 8 8-8m-19 10v5h22v-5" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4"/>'
+        '<path d="M38 18h10m-5-5v10m80 22h8m-4-4v8"/><circle cx="22" cy="54" r="2.5" fill="#ff925b" stroke="none"/></svg>'
         '<h1>麦米办公助手</h1><p class="download-platform">Windows x64 · ' + source + '</p>'
         '<dl class="download-specs"><div><dt>' + version_label + '</dt><dd>' + version + '</dd></div>'
         '<div><dt>' + detail_label + '</dt><dd>' + detail + '</dd></div></dl>'

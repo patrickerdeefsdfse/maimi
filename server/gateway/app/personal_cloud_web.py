@@ -395,8 +395,14 @@ async def entry(request:Request):
         html = html.replace('</body>', '<script async fetchpriority="high" src="'+ENTRY_PROGRAM_URL+'"></script></body>', 1)
     else:
         html = html.replace('src="/maimi/web/entry.js"', 'src="'+ENTRY_PROGRAM_URL+'"', 1)
+    # Fetch only cacheable, public presentation files while the owner-bound
+    # host starts. Never pre-open the host or speculate on authenticated URLs.
+    if request.headers.get('save-data', '').lower() != 'on':
+        hint = ('<link rel="prefetch" fetchpriority="low" href="/maimi/plugins/assets/entry.css">'
+                '<link rel="prefetch" fetchpriority="low" href="' + web_idle.PROGRAM_URL + '">')
+        html = html.replace('</head>', hint + '</head>', 1)
     html = version_links(html)
-    return HTMLResponse(html,headers={**HEADERS,'Content-Security-Policy':"default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
+    return HTMLResponse(html,headers={**HEADERS,'Vary':'Save-Data','Content-Security-Policy':"default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
 
 @router.head('/maimi/web/entry.js', include_in_schema=False)
 @router.get('/maimi/web/entry.js')

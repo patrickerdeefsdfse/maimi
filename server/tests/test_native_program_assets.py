@@ -1,3 +1,5 @@
+import asyncio
+import gzip
 import hashlib
 import json
 import os
@@ -105,3 +107,79 @@ class NativeAssetTests(IsolatedAsyncioTestCase):
             expired = AsyncMock(side_effect=IAMFailure(401, "authentication_required"))
             with self.assertRaises(IAMFailure):
                 await cloud.native_program_response(ScriptResponse(source), expired, plan, dict(cloud.HEADERS), req)
+
+    async def test_verified_requests_share_compression_but_not_access(self):
+        raw = b"known-module" * 1024
+        pin = (len(raw), hashlib.sha256(raw).hexdigest())
+        plan = {assets.COMPANY_FILE}
+
+        async def request(check, headers=None):
+            return await cloud.native_program_response(
+                ScriptResponse(raw), check, plan, dict(cloud.HEADERS),
+                headers or {"accept-encoding": "gzip"})
+
+        with (patch.dict(assets.PUBLIC_ASSETS, {assets.COMPANY_FILE: pin}),
+              patch.object(cloud, "_compressed_assets", cloud.OrderedDict()),
+              patch.object(cloud, "_compress_asset", wraps=cloud._compress_asset) as encode):
+            checks = [AsyncMock() for _ in range(8)]
+            replies = await asyncio.gather(*(request(check) for check in checks))
+            for reply, check in zip(replies, checks):
+                self.assertGreaterEqual(check.await_count, 1)
+                self.assertEqual(gzip.decompress(reply.body), raw)
+                self.assertEqual(reply.headers["etag"], 'W/"' + pin[1] + '"')
+                self.assertEqual(reply.headers["cache-control"], "private, no-cache, must-revalidate")
+            with self.assertRaises(IAMFailure):
+                await request(AsyncMock(side_effect=IAMFailure(401, "authentication_required")))
+            for headers in ({"accept-encoding":"gzip;q=0"}, {"range":"bytes=0-5", "accept-encoding":"gzip"}):
+                self.assertEqual((await request(AsyncMock(), headers)).body, raw)
+            encode.assert_awaited_once()
+
+    async def test_waiter_cancellation_does_not_cancel_shared_compression(self):
+        started = asyncio.Event()
+        resume = asyncio.Event()
+        # Pin the exact join point, independent of thread-pool timing.
+        both = asyncio.Event()
+        original = asyncio.shield
+        jobs = []
+
+        def join(task):
+            jobs.append(task)
+            if len(jobs) == 2:
+                both.set()
+            return original(task)
+
+        raw = b"coalesced test module"
+
+        async def work(digest, body):
+            started.set()
+            await resume.wait()
+            return gzip.compress(body)
+
+        with (patch.object(cloud, "_asset_jobs", {}),
+              patch.object(cloud, "_compressed_assets", cloud.OrderedDict()),
+              patch.object(cloud, "_compress_asset", side_effect=work) as encode,
+              patch.object(cloud.asyncio, "shield", side_effect=join)):
+            first = asyncio.create_task(cloud._gzip_verified_asset(raw))
+            await asyncio.wait_for(started.wait(), 10)
+            second = asyncio.create_task(cloud._gzip_verified_asset(raw))
+            await asyncio.wait_for(both.wait(), 10)
+            self.assertIs(jobs[0], jobs[1])
+            first.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await first
+            self.assertFalse(next(iter(cloud._asset_jobs.values())).cancelled())
+            resume.set()
+            self.assertEqual(gzip.decompress(await second), raw)
+            self.assertFalse(cloud._asset_jobs)
+            encode.assert_awaited_once()
+
+    async def test_failed_compression_does_not_poison_subsequent_attempts(self):
+        raw = b"module with transient failure"
+        with (patch.object(cloud, "_asset_jobs", {}),
+              patch.object(cloud, "_compressed_assets", cloud.OrderedDict())):
+            with patch.object(cloud, "_compress_asset", side_effect=ValueError("fixture")):
+                with self.assertRaises(ValueError):
+                    await cloud._gzip_verified_asset(raw)
+            self.assertFalse(cloud._asset_jobs)
+            self.assertFalse(cloud._compressed_assets)
+            self.assertEqual(gzip.decompress(await cloud._gzip_verified_asset(raw)), raw)

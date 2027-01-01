@@ -1,3 +1,60 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#eef6ed"><title>进入个人工作区 · 麦米</title>
-<link rel="stylesheet" href="/maimi/plugins/assets/workbench.css">__PRELOAD__<script src="/maimi/web/entry.js" defer></script></head>
-<body class="mm-entry" data-auto-login="__AUTO_LOGIN__"><div class="skeleton" aria-hidden="true"><aside><b>MEGMEET</b><i></i><i></i><i></i></aside><section><i></i><i></i><i></i></section></div><main class="opening"><h1>进入个人工作区</h1><ol class="steps"><li aria-current="step" class="current">验证登录态</li><li>唤醒工作区</li><li>载入会话</li></ol><p id="state" role="status" aria-live="polite">正在验证登录态…</p><span id="elapsed"></span><a id="login" class="primary" hidden href="/v1/iam/login?return_to=%2Fmaimi%2Fweb%2F">通过公司账号登录</a><button class="primary" id="retry" type="button" hidden>重新连接</button></main></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#191d20">
+  <meta name="color-scheme" content="dark">
+  <title>进入个人工作区 · 麦米</title>
+  <link rel="icon" type="image/png" href="{{maimi-icon.png}}">
+  <link rel="stylesheet" href="{{waiting.css}}">
+  __PRELOAD__
+  <script defer src="{{waiting.js}}"></script>
+  <script src="/maimi/web/entry.js" defer></script>
+</head>
+<body class="mm-entry" data-auto-login="__AUTO_LOGIN__">
+  <header>
+    <a href="/maimi/" aria-label="麦格米特 · 麦米首页"><img src="{{home-brand.svg}}" width="155" height="15" alt="MEGMEET"></a>
+    <a class="back" href="/maimi/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>返回首页</a>
+    <button type="button" id="theme" hidden title="切换至白色背景" aria-label="切换至白色背景">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path class="moon" d="M20.8 14.2A9 9 0 0 1 9.8 3.1a9 9 0 1 0 11 11.1Z"/>
+        <g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></g>
+      </svg>
+    </button>
+  </header>
+  <main class="opening">
+    <div class="sky" aria-hidden="true">
+      <svg viewBox="0 0 440 126" fill="none">
+        <g stroke="currentColor">
+          <ellipse cx="220" cy="63" rx="172" ry="32" transform="rotate(-10 220 63)" opacity=".42" stroke-dasharray="98 5 2 9 220 11 2 12 132"/>
+          <ellipse cx="220" cy="63" rx="132" ry="49" transform="rotate(-6 220 63)" opacity=".48" stroke-dasharray="2 6"/>
+          <path d="M20 65h102m157 17h145m-363 26h94m136-87h64m-237 5v68m218-61v91" opacity=".28" stroke-dasharray="2 5"/>
+          <path d="M130 78h12m-6-6v12m242-12h10m-5-5v10M97 19h8m-4-4v8M56 51h7m-3-4v8"/>
+          <circle cx="344" cy="27" r="8"/><path d="M332 31l24-8"/>
+        </g>
+        <g fill="currentColor">
+          <circle cx="88" cy="100" r="2"/><circle cx="313" cy="88" r="2.5"/><circle cx="319" cy="56" r="1.5"/>
+          <circle cx="111" cy="44" r="2"/><circle cx="404" cy="40" r="1.6"/><circle cx="199" cy="112" r="1.7"/>
+          <path d="M153 25q1 9 11 10-10 1-11 10-1-9-11-10 10-1 11-10Zm138 32q1 7 8 8-7 1-8 8-1-7-8-8 7-1 8-8Z"/>
+        </g>
+        <g fill="var(--hot)"><circle cx="103" cy="67" r="2.6"/><circle cx="274" cy="13" r="3"/></g>
+      </svg>
+      <img src="{{maimi-icon.png}}" width="68" height="68" alt="">
+    </div>
+    <h1>进入个人工作区</h1>
+    <div class="panel">
+      <ol class="steps" aria-label="连接进度">
+        <li aria-current="step" class="current">验证登录态</li>
+        <li>唤醒工作区</li>
+        <li>载入会话</li>
+      </ol>
+      <p id="state" role="status" aria-live="polite">正在验证登录态…</p>
+      <span id="elapsed"></span>
+      <a id="login" class="primary" hidden href="/v1/iam/login?return_to=%2Fmaimi%2Fweb%2F">通过公司账号登录</a>
+      <button class="primary" id="retry" type="button" hidden>重新连接</button>
+      <noscript>请启用 JavaScript 后刷新页面，继续进入个人工作区。</noscript>
+    </div>
+  </main>
+</body>
+</html>

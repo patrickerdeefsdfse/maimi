@@ -108,8 +108,12 @@ class PortalRefresh(unittest.TestCase):
         tags = Tags(cosmic_entry.LANDING_HTML)
         urls = cosmic_entry.HOME_URLS
         preload = [item['href'] for item in tags.find('link') if item.get('rel') == 'preload']
-        self.assertEqual(preload, [urls['home-voyage.png']])
-        self.assertIn(urls['home-voyage.png'], {item.get('href') for item in tags.find('image')})
+        self.assertEqual(preload, [urls['voyage-ship.webp']])
+        self.assertIn(urls['voyage-ship.webp'], {item.get('href') for item in tags.find('image')})
+        data, mime = cosmic_entry.ASSETS[preload[0]]
+        self.assertEqual((mime, data[:4], data[8:12]), ('image/webp', b'RIFF', b'WEBP'))
+        self.assertLess(len(data), 768 * 1024)
+        self.assertNotIn(urls['home-voyage.png'], cosmic_entry.LANDING_HTML)
         self.assertIn(urls['home-brand.svg'], {item.get('src') for item in tags.find('img')})
         self.assertFalse(any('data-src' in item for item in tags.find('button')))
         self.assertFalse(tags.find('video'))
@@ -118,6 +122,20 @@ class PortalRefresh(unittest.TestCase):
             self.assertNotIn(urls[asset], cosmic_entry.LANDING_HTML)
         script = cosmic_entry.ASSETS[urls['home.js']][0].decode()
         self.assertNotIn('video.play', script)
+
+    def test_entry_search_uses_only_existing_public_routes(self):
+        source, picker = cosmic_entry.LANDING_HTML.split('<dialog id="finder"', 1)
+        targets = {a['href'] for a in Tags(source).find('a') if 'href' in a}
+        for link in Tags('<dialog ' + picker).find('a'):
+            destination = link['href']
+            self.assertTrue(destination in targets or destination == '#help')
+            self.assertIn('data-keywords', link)
+        self.assertNotIn('<form', picker)
+        self.assertIn('aria-controls="finder"', source)
+        script = cosmic_entry.ASSETS[cosmic_entry.HOME_URLS['home.js']][0].decode()
+        pick = script.split('const finder = ', 1)[1].split('function syncNavigation', 1)[0]
+        self.assertIn('finder.showModal()', pick)
+        self.assertNotRegex(pick, r'fetch\(|Storage|innerHTML')
 
     def test_model_list_is_opt_in_and_does_not_persist_grants(self):
         tags = Tags(cosmic_entry.LANDING_HTML)

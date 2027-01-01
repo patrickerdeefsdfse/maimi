@@ -322,7 +322,8 @@ async def respond(operation):
         return await operation
     except ConnectorFailure as exc:
         headers = None
-        if exc.ew_error in {"ew_result_changed", "ew_result_too_large", "ew_repo_denied",
+        if exc.ew_error in {"ew_material_tls_expired", "ew_material_tls_invalid",
+                            "ew_result_changed", "ew_result_too_large", "ew_repo_denied",
                             "ew_user_key_missing", "ew_user_key_invalid", "ew_login_unverified", "ew_login_expired"}:
             headers = {"X-Maimi-EW-Error": exc.ew_error}
         raise HTTPException(exc.status, exc.code, headers=headers) from None

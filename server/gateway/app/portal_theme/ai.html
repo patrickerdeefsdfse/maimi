@@ -7,11 +7,12 @@
   <meta name="theme-color" content="#07110e">
   <title>麦米 AI 平台 · MEGMEET</title>
   <link rel="icon" type="image/png" href="{{maimi-icon.png}}">
+  <link rel="apple-touch-icon" href="{{maimi-icon.png}}">
   <link rel="stylesheet" href="{{ai.css}}">
   <link rel="stylesheet" href="{{departments.css}}">
   <script defer src="{{ai.js}}"></script>
 </head>
-<body>
+<body class="directory">
 <a class="skip" href="#departments">跳至部门入口</a>
 <svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
   <defs>
@@ -37,18 +38,34 @@
 </header>
 <main class="wrap" id="departments" tabindex="-1">
   <div class="heading">
-    <h1><img src="{{maimi-icon.png}}" width="60" height="60" alt="">麦米 AI 平台</h1>
-    <p>按部门查阅资料、查看报表或使用提问模板。</p>
+    <div>
+      <h1><img src="{{maimi-icon.png}}" width="60" height="60" alt="">麦米 AI 平台</h1>
+      <p>选择部门应用，或使用下方的<a href="#templates">提问模板</a>。</p>
+    </div>
+    <svg class="constellation" viewBox="0 0 400 116" fill="none" aria-hidden="true">
+      <g stroke="currentColor" stroke-width="1">
+        <ellipse cx="214" cy="59" rx="167" ry="24" transform="rotate(-11 214 59)" stroke-dasharray="74 9 2 7 125 24 4 8 180 5 12" opacity=".48"/>
+        <ellipse cx="214" cy="59" rx="126" ry="41" transform="rotate(-7 214 59)" stroke-dasharray="2 5" opacity=".54"/>
+        <path d="M7 61h112m179 15h81M107 23h51m134 4v67m-157-48v39m74-72v24" stroke-dasharray="3 5" opacity=".36"/>
+        <path d="M52 38h10m-5-5v10m88 27h8m-4-4v8m175-17h10m-5-5v10m-122 30h8m-4-4v8"/>
+        <g transform="rotate(-20 244 55)">
+          <circle cx="244" cy="55" r="19" fill="var(--soft)"/>
+          <path d="M225 50c-26 9-14 14 19 14s45-5 19-14m-28-6q6-5 14-3"/>
+        </g>
+      </g>
+      <g fill="currentColor">
+        <circle cx="28" cy="91" r="1.6"/><circle cx="178" cy="32" r="2"/>
+        <circle cx="291" cy="86" r="3"/><circle cx="362" cy="45" r="2"/>
+        <path d="M109 39q1 9 10 10-9 1-10 10-1-9-10-10 9-1 10-10Zm71 22q1 6 7 7-6 1-7 7-1-6-7-7 6-1 7-7Z"/>
+      </g>
+      <g fill="var(--hot)"><circle cx="111" cy="93" r="3"/><circle cx="325" cy="21" r="2.5"/></g>
+    </svg>
   </div>
   <div class="applications">
   <section id="hr" class="app" aria-labelledby="hr-title">
     <div class="overview">
-      <p class="department">HR <span></span> 人力资源</p>
       <h2 id="hr-title">人力 BI 与绩效</h2>
-      <p class="description">查看人力概况、绩效进度和历史评估。<span>各看板按公司账号分别授权。</span></p>
-      <a class="primary" href="{{entry.hr}}">进入人力 BI<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
-      <a class="primary" href="/maimi/ai/hr/performance/">职员绩效看板<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
-      <p class="access"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg>使用公司账号登录，无需另输看板密码。</p>
+      <p class="description">查看人力概况、<span>绩效进度和历史评估。</span></p>
     </div>
     <svg class="org" viewBox="0 0 480 300" fill="none" aria-hidden="true" focusable="false">
       <defs>
@@ -97,14 +114,16 @@
       <use href="#star" x="131" y="65"/><use href="#star" x="407" y="106"/>
       <g fill="currentColor"><circle cx="57" cy="117" r="3"/><circle cx="316" cy="78" r="3"/><circle cx="102" cy="245" r="3"/><circle cx="397" cy="238" r="3"/></g>
     </svg>
+    <div class="actions">
+      <a class="primary" href="{{entry.hr}}">进入人力 BI<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
+      <a class="primary" href="/maimi/ai/hr/performance/">职员绩效看板<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
+      <p class="access"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg>HR 看板按公司账号分别授权，无需另输密码。</p>
+    </div>
   </section>
   <section id="materials" class="app" aria-labelledby="materials-title">
     <div class="overview">
-      <p class="department">部门协作</p>
       <h2 id="materials-title">材料部品部数据库</h2>
-      <p class="description">器件选型、评审记录、优选资源<span>与供应商产品路线图。</span></p>
-      <a class="primary" href="{{entry.materials}}">进入数据库<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
-      <p class="access"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg>公司账号登录，仅限材料部品部成员。</p>
+      <p class="description">查找优选器件、评审记录<span>和供应商产品路线图。</span></p>
     </div>
     <svg class="org" viewBox="0 0 480 300" fill="none" aria-hidden="true" focusable="false">
       <defs>
@@ -135,6 +154,10 @@
       </g>
       <use href="#star" x="128" y="50"/><use href="#star" x="383" y="79"/>
     </svg>
+    <div class="actions">
+      <a class="primary" href="{{entry.materials}}">进入数据库<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
+      <p class="access"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg>请使用公司账号登录，仅限材料部品部成员。</p>
+    </div>
   </section>
   </div>
   <div class="boards">
@@ -144,20 +167,8 @@
     </svg>
     <div class="board-info">
       <h2 id="ce-title">CE 物料风险与进展看板</h2>
-      <p class="access">查询物料、跟进解决措施和结案进度。附件按授权查看。</p>
+      <p class="access">查询物料、跟进解决措施和结案进度。<span>附件按授权查看。</span></p>
     </div>
-    <svg class="trend" viewBox="0 0 280 62" fill="none" aria-hidden="true">
-      <defs>
-        <linearGradient id="trend-fill" x1="0" y1="0" x2="0" y2="1">
-          <stop stop-color="currentColor" stop-opacity=".32"/>
-          <stop offset="1" stop-color="currentColor" stop-opacity="0"/>
-        </linearGradient>
-      </defs>
-      <path stroke="currentColor" opacity=".3" stroke-dasharray="3 5" d="M4 12h270M4 32h270M4 52h270"/>
-      <path fill="url(#trend-fill)" d="M4 47l34-12 34 6 34-16 34 5 34-15 34 10 34-5 31-12v54H4z"/>
-      <path stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M4 47l34-12 34 6 34-16 34 5 34-15 34 10 34-5 31-12"/>
-      <circle cx="273" cy="8" r="4" fill="currentColor"/>
-    </svg>
     <a class="primary" href="{{entry.ce}}">进入看板<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
   </section>
   <section id="heatsink-board" class="board-card" aria-labelledby="heatsink-title">
@@ -166,22 +177,21 @@
     </svg>
     <div class="board-info">
       <h2 id="heatsink-title">散热器型材库</h2>
-      <p class="access">尺寸与米重相似匹配、多厂家截面检索及铆脚参考。授权成员可见。</p>
+      <p class="access">按尺寸和米重查找相近截面及铆脚参考。<span>仅限授权成员。</span></p>
     </div>
-    <svg class="trend heatsink-fin" viewBox="0 0 220 62" fill="none" aria-hidden="true">
-      <rect x="8" y="42" width="204" height="12" rx="3" fill="currentColor" fill-opacity=".22" stroke="currentColor" stroke-width="1.6"/>
-      <path stroke="currentColor" stroke-width="4" stroke-linecap="round" d="M18 42V14M38 42V8M58 42V8M78 42V8M98 42V12M122 42V12M142 42V8M162 42V8M182 42V8M202 42V14" opacity=".78"/>
-      <path stroke="currentColor" stroke-dasharray="3 4" opacity=".35" d="M8 6h204"/>
-    </svg>
     <a class="primary" href="{{entry.heatsink}}">进入型材库<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
   </section>
   </div>
-  <section class="guides" aria-label="部门提问模板">
+  <section class="guides" id="templates" aria-labelledby="templates-title">
+    <div class="template-heading">
+      <h2 id="templates-title">部门提问模板</h2>
+      <p class="note">模板不会自动读取业务数据。<span>请只补充已获授权的资料。</span></p>
+    </div>
     <details id="supply" name="templates">
       <summary>
         <svg class="icon badge" aria-hidden="true"><use href="#box"/></svg>
         <span class="topic">供应链<span>交期跟进、缺料梳理</span></span>
-        <span class="expand">提问模板<svg class="icon" aria-hidden="true"><use href="#down"/></svg></span>
+        <span class="expand"><svg class="icon" aria-hidden="true"><use href="#down"/></svg></span>
       </summary>
       <div class="contents">
         <article>
@@ -199,7 +209,7 @@
       <summary>
         <svg class="icon badge" aria-hidden="true"><use href="#review"/></svg>
         <span class="topic">CE<span>问题复盘、行动跟踪</span></span>
-        <span class="expand">提问模板<svg class="icon" aria-hidden="true"><use href="#down"/></svg></span>
+        <span class="expand"><svg class="icon" aria-hidden="true"><use href="#down"/></svg></span>
       </summary>
       <div class="contents">
         <article>
@@ -213,7 +223,6 @@
         <a href="/maimi/web/">前往网页版粘贴提问<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
       </div>
     </details>
-    <p class="note">提问模板不会自动读取业务数据。<span>请只补充已获授权的资料。</span></p>
   </section>
   <p class="live" role="status"></p>
 </main>

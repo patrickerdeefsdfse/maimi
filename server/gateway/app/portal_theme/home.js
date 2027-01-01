@@ -52,6 +52,70 @@
   mast.addEventListener("focusout", e => {
     if (e.relatedTarget && !mast.contains(e.relatedTarget)) toggleMenu(false);
   });
+  // Search only the public destinations above. No employee data or requests.
+  const finder = $("#finder");
+  const jump = $("#jump");
+  if (typeof finder.showModal === "function") {
+    const query = $("#query");
+    const targets = Array.from(finder.querySelectorAll("a"));
+    const normalize = text => text.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+    const index = targets.map(a => normalize(a.textContent + a.dataset.keywords));
+    function filterTargets() {
+      const term = normalize(query.value);
+      targets.forEach((a, i) => { a.hidden = !index[i].includes(term); });
+      $("#no-match").hidden = targets.some(a => !a.hidden);
+    }
+    function showFinder() {
+      if (finder.open) return;
+      toggleMenu(false);
+      query.value = "";
+      filterTargets();
+      finder.showModal();
+      query.focus();
+    }
+    if (/Mac|iPhone|iPad/.test(navigator.platform)) {
+      jump.querySelector("kbd").textContent = "⌘ K";
+      jump.title = "查找入口 (⌘ K)";
+    }
+    jump.hidden = false;
+    jump.addEventListener("click", showFinder);
+    query.addEventListener("input", filterTargets);
+    document.addEventListener("keydown", e => {
+      if (e.isComposing || e.defaultPrevented || e.altKey || e.shiftKey) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        showFinder();
+      }
+    });
+    finder.addEventListener("keydown", e => {
+      if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const matches = targets.filter(a => !a.hidden);
+      if (!matches.length) return;
+      if (e.key === "Enter" && e.target === query) {
+        e.preventDefault();
+        matches[0].click();
+      } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const i = matches.indexOf(e.target);
+        if (i < 0) matches[e.key === "ArrowDown" ? 0 : matches.length - 1].focus();
+        else (matches[i + (e.key === "ArrowDown" ? 1 : -1)] || query).focus();
+      }
+    });
+    finder.addEventListener("click", e => {
+      const anchor = e.target.closest("a");
+      if (anchor || e.target.closest("button") || e.target === finder) {
+        finder.close();
+        if (anchor?.hash) $(anchor.hash).focus({preventScroll:true});
+      }
+    });
+    finder.addEventListener("close", () => {
+      if (!finder.open) {
+        query.value = "";
+        if (document.activeElement === document.body) jump.focus({preventScroll:true});
+      }
+    });
+    addEventListener("pagehide", () => { if (finder.open) finder.close(); });
+  }
   function syncNavigation() {
     const top = mast.offsetHeight + 60;
     const rects = panels.map(el => el.getBoundingClientRect());
