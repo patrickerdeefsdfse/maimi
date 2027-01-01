@@ -66,15 +66,19 @@
     Delete "$INSTDIR\.maimi-swap.ini"
     ; Retire only application entries also present in our verified payload.
     ; An unrecognised file or locked item remains in the previous folder.
+    StrCpy $maimiLiveCount 0
     StrCpy $maimiLivePhase "正在核对旧版文件"
     !ifdef MAIMI_PAYLOAD_ENTRIES
+      ; A fresh install has no old-copy phase. Still run the same safe
+      ; comparison below in case anything changed during the switch.
+      StrCmp $maimiExtractLimit 9500 MaimiComparePrevious
       StrCpy $maimiLiveRetiring 1
       StrCmp $maimiLiveBar 0 +2
         SendMessage $maimiLiveBar 0x402 7500 0
     !endif
-    StrCpy $maimiLiveCount 0
     StrCmp $maimiLiveText 0 +2
       SendMessage $maimiLiveText 0x000C 0 "STR:正在核对旧版文件…"
+    MaimiComparePrevious:
     Push ""
     Call MaimiRetireTree
     ClearErrors

@@ -17,7 +17,7 @@ import {readAheadWorkspace} from './workspace-read-ahead.mjs';
 import {prepareHistoryEpoch,historyIssue} from './history-epoch.mjs';
 import {beginWorkspaceStartup,startupFailure,watchHostTermination} from './workspace-startup.mjs';
 import nativeDigests from './trusted-native-digests.json' with {type:'json'};
-const DESKTOP_VERSION='0.15.51';
+const DESKTOP_VERSION='0.15.54';
 const require=createRequire(import.meta.url);
 const companyAuth=require('./company-auth/auth.cjs');
 const MARKER='maimi-native-desktop-isolated-candidate-state-v1';

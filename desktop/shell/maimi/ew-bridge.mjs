@@ -9,7 +9,10 @@ const catalog = '/v1/ew/catalog', invoke = '/v1/ew/invoke';
 export function isEwRoute(path) { return path === catalog || path === invoke; }
 
 // Proxy error bodies can include upstream diagnostics. Send only local messages to tools.
+const materialTlsNote = '本轮物料信息未经 EW 核验，请停止重复调用，待管理员修复后再查询。无需更换账号或密钥，请勿探测凭据。';
 const failures = new Map([
+  ['ew_material_tls_expired',[502,'EW 物料服务的 HTTPS 证书已过期。' + materialTlsNote]],
+  ['ew_material_tls_invalid',[502,'EW 物料服务的 HTTPS 证书校验失败。' + materialTlsNote]],
   ['ew_login_unverified',[403,'EW 未确认当前工号的物料访问身份。首次使用请先在 EW 开通，已开通请联系管理员核对物料接口。']],
   ['ew_login_expired',[401,'无法确认当前登录身份，请重新登录麦米。']],
   ['ew_result_changed',[409,'当前页已变化，请移除续查参数后重新查询这一页。']],

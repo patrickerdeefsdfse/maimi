@@ -54,6 +54,13 @@ test('EW identity failures are local, status-bound and never echo raw provider e
     assert.doesNotMatch(await run(),/物料访问身份/);
     code='ew_login_expired';
     assert.match(await run(),/重新登录/);
+    status=502;code='ew_material_tls_expired';
+    assert.match(await run(),/证书已过期.*未经 EW 核验.*停止重复调用/);
+    assert.doesNotMatch(await run(true),/证书已过期/);
+    code='ew_material_tls_invalid';
+    assert.match(await run(),/证书校验失败/);
+    status=403;
+    assert.doesNotMatch(await run(),/证书校验失败/);
     status=503;code='not_known';
     assert.match(await run(),/暂不可用/);
   } finally { await bridge.close(); }

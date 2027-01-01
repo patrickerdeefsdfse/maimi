@@ -1008,7 +1008,7 @@ async function main(): Promise<void> {
       url.pathname === '/design-platform.css' ? 'lib/welcome' : 'renderer'))
     if (url.hostname === 'app') {
       if (['/maimi-light.css', '/maimi-icon.png', '/megmeet-wordmark.svg', '/chat-hero.png',
-        '/maimi-shell.css', '/maimi-home.css', '/megmeet-voyage.png', '/maimi-seasons.css',
+        '/maimi-shell.css', '/maimi-home.css', '/megmeet-voyage.png', '/voyage-ship.webp', '/maimi-seasons.css',
         '/maimi-seasons.js'].includes(url.pathname)) return serveWebDocument(request, join(app.getAppPath(), 'renderer'))
       if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname.startsWith('/assets/')
         || ['/favicon.svg', '/manifest.webmanifest'].includes(url.pathname)) {

@@ -14,18 +14,25 @@
   <main>
     <section aria-labelledby="title" class="panel">
       <div class="mark" aria-hidden="true">
-        <svg viewBox="0 0 540 168" fill="none" focusable="false">
-          <g stroke="currentColor" stroke-width="1.1">
-            <ellipse cx="270" cy="89" rx="215" ry="41" transform="rotate(-10 270 89)" stroke-dasharray="160 16 3 10 260 12" opacity=".38"/>
-            <ellipse cx="270" cy="89" rx="181" ry="54" transform="rotate(-10 270 89)" stroke-dasharray="2 6" opacity=".4"/>
-            <path d="M35 111h65m-36-5v10M417 93h95m-41-6v12M120 48h40m-25-11v22M345 138h48m-17-6v12" opacity=".36"/>
-            <circle cx="443" cy="35" r="8" opacity=".72"/>
-            <path d="M428 41l30-12" opacity=".8"/>
-            <path class="flare" pathLength="1" d="M60 125Q129 161 325 121T480 54"/>
+        <svg viewBox="0 0 640 206" fill="none" focusable="false">
+          <g stroke="currentColor" stroke-linecap="round">
+            <ellipse cx="319" cy="110" rx="263" ry="43" transform="rotate(-11 319 110)" stroke-dasharray="135 10 4 8 310 15 4 8 320 8 2 7 180" opacity=".39"/>
+            <ellipse cx="319" cy="115" rx="221" ry="66" transform="rotate(-8 319 115)" stroke-dasharray="1 6" opacity=".55"/>
+            <path d="M24 134h109m365-31h106M93 151h110m279-98h88M172 35v110m300-84v94" stroke-dasharray="3 5" opacity=".25"/>
+            <path d="M114 84h16m-8-8v16m378 41h10m-5-5v10M73 163h8m-4-4v8M438 29h8m-4-4v8" opacity=".78"/>
+            <path d="M90 177l119-36M131 176l100-30M154 182l62-17" opacity=".3"/>
+            <circle cx="536" cy="49" r="8" opacity=".8"/>
+            <path d="M525 53l22-8"/>
+            <path class="flare" pathLength="1" d="M61 160a263 43 -11 0 0 516-100"/>
+          </g>
+          <g fill="currentColor">
+            <circle cx="99" cy="112" r="1.7"/><circle cx="167" cy="58" r="1.6"/><circle cx="212" cy="78" r="1.7"/>
+            <circle cx="407" cy="168" r="1.6"/><circle cx="558" cy="79" r="1.8"/><circle cx="54" cy="101" r="1.2"/>
+            <circle cx="458" cy="132" r="1.3"/><circle cx="250" cy="41" r="1.4"/>
           </g>
           <g class="stars">
-            <path d="M165 20q0 8 8 8-8 0-8 8 0-8-8-8 8 0 8-8M400 108q0 6 6 6-6 0-6 6 0-6-6-6 6 0 6-6"/>
-            <circle cx="82" cy="81" r="2"/><circle cx="172" cy="146" r="2"/><circle cx="479" cy="59" r="2"/>
+            <path d="M204 36q1 8 9 9-8 1-9 9-1-8-9-9 8-1 9-9M488 78q1 7 8 8-7 1-8 8-1-7-8-8 7-1 8-8"/>
+            <circle cx="147" cy="176" r="3"/><circle cx="566" cy="60" r="2.6"/><circle cx="449" cy="155" r="2.5"/>
           </g>
         </svg>
         <img src="chat-hero.png" width="84" height="84" alt="" decoding="async">
@@ -47,10 +54,20 @@
       </div>
     </section>
   </main>
-  <footer><span>麦米办公助手 <span id="duration" hidden aria-live="off"></span></span><button id="diagnose" class="text-button" type="button">环境自检</button><button id="update" class="text-button">检查更新</button></footer>
+  <footer>
+    <span>麦米办公助手 <span id="duration" hidden aria-live="off"></span></span>
+    <button id="diagnose" class="text-button" type="button">环境自检</button>
+    <button id="update" class="text-button" type="button">检查更新</button>
+  </footer>
   <dialog id="confirmation" aria-labelledby="confirm-title" aria-describedby="confirm-detail">
-    <h2 id="confirm-title">打开公司登录页？</h2>
-    <p id="confirm-detail">请在系统浏览器完成 IAM 登录，确认网页显示的验证码与这里一致。</p>
+    <h2 id="confirm-title">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+        <path d="M12 2.5c2 1.7 5 2.8 8 3.3v6.1c0 4.5-3.7 7.8-8 9.6-4.3-1.8-8-5.1-8-9.6V5.8c3-.5 6-1.6 8-3.3Z"/>
+        <path d="m8.6 11.9 2.3 2.4 4.8-4.9"/>
+      </svg>
+      打开公司登录页？
+    </h2>
+    <p id="confirm-detail">请在浏览器中完成公司 IAM 登录。核对网页与这里的验证码，确认一致后再继续。</p>
     <div class="code"><span>本次验证码</span><strong id="confirm-code"></strong></div>
     <div class="actions"><button id="cancel" class="secondary">取消</button><button id="authorize" class="primary">打开公司登录页</button></div>
   </dialog>

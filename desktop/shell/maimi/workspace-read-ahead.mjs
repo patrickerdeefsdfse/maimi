@@ -29,8 +29,18 @@ export async function readAheadWorkspace(runtimeRoot, signal) {
   try {
     const meta = await fs.lstat(manifest);
     if (!active() || !meta.isFile() || meta.size > 160 * 1024) return;
-    const files = JSON.parse(await fs.readFile(manifest, 'utf8'));
+    let files = JSON.parse(await fs.readFile(manifest, 'utf8'));
     if (!Array.isArray(files) || files.length < sample || files.length > limit) return;
+
+    // A source pack is a hint here, never a trusted source. The child checks
+    // its SHA-256 separately. Avoid rereading thousands of individual scripts
+    // while that child loads them. Warm client assets and package metadata.
+    const packed = await fs.lstat(path.join(import.meta.dirname,'host-assets.bin')).catch(() => null);
+    if (packed?.isFile() && packed.size > 0 && packed.size <= 7 * 1024 * 1024) {
+      files = files.filter(name => typeof name === 'string' &&
+        (name.endsWith('/package.json') || (name.startsWith('@deepseek-ai/') && name.includes('/lib/client'))));
+      if (files.length < sample) return;
+    }
 
     // Only follow real directories below the packaged runtime. Sharing these
     // checks between lanes avoids walking each package tree for every file.

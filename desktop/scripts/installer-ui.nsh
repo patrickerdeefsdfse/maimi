@@ -19,6 +19,7 @@ BrandingText "麦米办公助手"
   !define /ifndef INSTALL_REGISTRY_KEY "Software\${APP_GUID}"
   !include LogicLib.nsh
   Var maimiDirectoryMessage
+  Var maimiFreshInstall
   Var maimiIssue
 
   !macro MaimiCoreFile path
@@ -120,6 +121,8 @@ BrandingText "麦米办公助手"
   FunctionEnd
 
   Function MaimiValidateDestination
+    ; Presentation only. Every commit must still revalidate the target.
+    StrCpy $maimiFreshInstall 0
     Push $0
     Push $1
     Push $2
@@ -181,6 +184,7 @@ BrandingText "麦米办公助手"
       StrCpy $maimiDirectoryMessage "将修复原位置缺少的 $2 并更新麦米。请保留当前目录。"
       Goto destinationAccepted
     newDestination:
+      StrCpy $maimiFreshInstall 1
       StrCpy $maimiDirectoryMessage "首次安装可以选择新文件夹或空文件夹。升级或修复请保留原位置。"
     destinationAccepted:
       ClearErrors

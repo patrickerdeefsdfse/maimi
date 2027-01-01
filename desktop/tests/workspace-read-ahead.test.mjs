@@ -178,3 +178,20 @@ test('a first-paint script already hinted by the plugin manifest is opened once'
   assert.equal(stats.reads, files.length + 3);
   assert.equal(stats.opened, stats.closed);
 });
+
+test('packaged startup prefers client assets and metadata over already indexed scripts',async t=>{
+  const {run,stats,files,root,manifest}=await fixture(t);
+  const pkg=path.join(path.dirname(root),'maimi');
+  await fs.writeFile(path.join(pkg,'host-assets.bin'),'presence is only a hint');
+  const metadata=[];
+  for(let i=0;i<12;i++){
+    const dir=path.join(root,'node_modules','vendor'+i);
+    await fs.mkdir(dir);
+    await fs.writeFile(path.join(dir,'package.json'),'{}');
+    metadata.push('vendor'+i+'/package.json');
+  }
+  await fs.writeFile(manifest,JSON.stringify([...files,...metadata]));
+  await run();
+  assert.equal(stats.opened,12);
+  assert.equal(stats.opened,stats.closed);
+});

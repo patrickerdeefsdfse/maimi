@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import {useStartupSources} from './startup-source.mjs';
 import { TARGET } from './native-build.mjs';
 import {managedPluginProfile} from './managed-plugin-source/profile.mjs';
 import {installEwTools} from './ew-tools.mjs';
@@ -71,17 +72,21 @@ export async function startNativeCompanyHost({ runtimeRoot, profileRoot, home, h
     process.env.DSH_PRIMARY_RUNTIME=primaryRuntime;
   }
   signal?.throwIfAborted();
-  progress('modules');
-  const [{loadProfileDirectory,loadLayeredEnv},{runProfile}]=await Promise.all([
-    load('dsh-app-boot/lib/index.js'),load('dsh/lib/profile-boot.js'),
-  ]);
-  signal?.throwIfAborted();
-  progress('profile');
-  const installAnchor=path.join(runtimeRoot,'node_modules/@deepseek-ai/dsh/package.json');
-  const profile=loadProfileDirectory('dsh',profileRoot,installAnchor);
-  signal?.throwIfAborted();
-  progress('plugins');
-  const application=await runProfile({environment:loadLayeredEnv('dsh',profileRoot),profile:'desktop',resolvedProfile:{profile,installAnchor},patchFiles:[],args:['--no-open','--host','127.0.0.1','--port','0'],...(packageManager===undefined?{}:{packageManager:{command:process.execPath,args:['--expose-internals',packageManager.pnpm],env:{ELECTRON_RUN_AS_NODE:'1',DSH_DESKTOP_NODE_EXECUTABLE:process.execPath,PATH:packageManager.nodeBin+path.delimiter+(process.env.PATH??'')}}})});
+  let application;
+  const releaseSources=useStartupSources(runtimeRoot);
+  try {
+    progress('modules');
+    const [{loadProfileDirectory,loadLayeredEnv},{runProfile}]=await Promise.all([
+      load('dsh-app-boot/lib/index.js'),load('dsh/lib/profile-boot.js'),
+    ]);
+    signal?.throwIfAborted();
+    progress('profile');
+    const installAnchor=path.join(runtimeRoot,'node_modules/@deepseek-ai/dsh/package.json');
+    const profile=loadProfileDirectory('dsh',profileRoot,installAnchor);
+    signal?.throwIfAborted();
+    progress('plugins');
+    application=await runProfile({environment:loadLayeredEnv('dsh',profileRoot),profile:'desktop',resolvedProfile:{profile,installAnchor},patchFiles:[],args:['--no-open','--host','127.0.0.1','--port','0'],...(packageManager===undefined?{}:{packageManager:{command:process.execPath,args:['--expose-internals',packageManager.pnpm],env:{ELECTRON_RUN_AS_NODE:'1',DSH_DESKTOP_NODE_EXECUTABLE:process.execPath,PATH:packageManager.nodeBin+path.delimiter+(process.env.PATH??'')}}})});
+  } finally { releaseSources(); }
   try {
     signal?.throwIfAborted();
     progress('services');
