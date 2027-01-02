@@ -19,7 +19,7 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "d1b42af2fafd2e6c18f09f49df550878409888f08575a51409a34255540d27d3"
+      "sha256": "e6b0eff2b797095c1d34071fa93c816af579f9e1dcecc42d778149a0fe7dcc33"
     },
     {
       "path": "CONTRIBUTING.md",
@@ -1075,7 +1075,7 @@
     },
     {
       "path": "desktop/shell/maimi/company-desktop-session.mjs",
-      "sha256": "0d109e7b9c12561608432215c8ee809929fc00caef589775680e4e787f78aa72"
+      "sha256": "c2ec3d951b6c7879be0fa24cf66b0d5211c51b3ea81fbd232168db07d4d85cd8"
     },
     {
       "path": "desktop/shell/maimi/company-device-login.mjs",
@@ -1247,7 +1247,7 @@
     },
     {
       "path": "desktop/shell/maimi/startup-source.mjs",
-      "sha256": "4d9beca06e5406d5d4451275d5bb74ef37fc53d071065dcd6f3af7403e14438e"
+      "sha256": "74689e01fc934dd55daaa441542eb73231b00e6f5a616bc327af3d5a2aa4bda1"
     },
     {
       "path": "desktop/shell/maimi/trusted-native-digests.json",
@@ -1295,7 +1295,7 @@
     },
     {
       "path": "desktop/shell/renderer/company-login.html",
-      "sha256": "7b2acfd40ade61d64bf39841139bb6cae7950a3067a328a169f4da5789bca3d2"
+      "sha256": "4bd38372256145cccddbffbfbb668e94432b7c697493646451483b48725784f6"
     },
     {
       "path": "desktop/shell/renderer/company-login.js",
@@ -1447,7 +1447,7 @@
     },
     {
       "path": "desktop/shell/src/company-shell-host.ts",
-      "sha256": "d699eea253f46b4e1132fc97b01289915e90443f9917067d97ad9e80e3870af5"
+      "sha256": "3074316c0dd813e72371974f0a2e8f41bc91bad3f0f10cd7db4ae628d08c9898"
     },
     {
       "path": "desktop/shell/src/company-signout.ts",
@@ -1518,6 +1518,10 @@
       "sha256": "7cf07391d8998813ea894d0e5d2f47053f5cc13dc9f48f257856cd19143b6728"
     },
     {
+      "path": "desktop/shell/src/launch-timing.ts",
+      "sha256": "43481d8612b19e9e8ad18c8c64dd97afde9ca37e3d276f5123c62be9ca7548d4"
+    },
+    {
       "path": "desktop/shell/src/locale-cache.ts",
       "sha256": "bfb2fb132b1c69b416d2536a8ebecaa1646ef0ca53eb959f43f7ff9e5354d9fa"
     },
@@ -1531,7 +1535,7 @@
     },
     {
       "path": "desktop/shell/src/main.ts",
-      "sha256": "8702fe5ea147982ab2e5588ddf06120b88686c96cfaa139c6f4b7fe4a481f26f"
+      "sha256": "be834c75f7a20f0d5c3af3502adb470ddaaa2607a22ed8a8218f68e65ce8f5ed"
     },
     {
       "path": "desktop/shell/src/mandatory-update-ipc.ts",
@@ -1659,7 +1663,7 @@
     },
     {
       "path": "desktop/shell/src/settings.ts",
-      "sha256": "a93b00013a0ddc304523a668d163ba1bdba3069bc06b00eb6e8e3309e1be039d"
+      "sha256": "f8064871c1762da4ea90fcf2a1ce249d5e8488de103b219949518b28979f3879"
     },
     {
       "path": "desktop/shell/src/single-instance.ts",
@@ -1727,7 +1731,7 @@
     },
     {
       "path": "desktop/shell/src/update-settings.ts",
-      "sha256": "19e07acc6e526dcb724de1c6cfc355341fee4f31b56b0eb78c243f7b1eb65b4b"
+      "sha256": "bc2a6bfb14e7154f51e8e29e3ffdba768613cae431fc5cc29e6128fc779e640a"
     },
     {
       "path": "desktop/shell/src/update-window.ts",
@@ -1930,6 +1934,10 @@
       "sha256": "7b3b5f5850126f3b84a8db8aa74ffec24b9ad0f78c151e4f6bbdfee16a4f65b2"
     },
     {
+      "path": "desktop/tests/login-launch.test.mjs",
+      "sha256": "ddc4b5337e2193a6b46c71e95c60afadf8a39e3a16917e05778a4fc2ba118030"
+    },
+    {
       "path": "desktop/tests/login-probe-diagnostics.test.mjs",
       "sha256": "91e4462b3071c3cb3443e1c8ea24182f448c1b1ffddb6bc311361fbaa497cadf"
     },
@@ -1938,12 +1946,16 @@
       "sha256": "98a79ad7ccc7d10c458c168d71ca737ffe3d1e92430e07e2c66575f84228b1a3"
     },
     {
+      "path": "desktop/tests/login-renderer-load.test.mjs",
+      "sha256": "3f3cc72e731205d95b2c7f26c89557df090ca59a71bc8dfa1344d63cc3f9c8d2"
+    },
+    {
       "path": "desktop/tests/login-reopen.test.mjs",
       "sha256": "4f33171d066997f3ad0a7f110b3a95250443e95c3be0c1a51be40305215fee25"
     },
     {
       "path": "desktop/tests/login-transport.test.mjs",
-      "sha256": "ee7f8316e1bdd401ede6c02069d76eb47953a713b79ee9aa532f9161621ae581"
+      "sha256": "eb73b293d1618da6bf8dd3198293fadc8a388910a7b617c3ea6f6884b1c2f93e"
     },
     {
       "path": "desktop/tests/maimi-home.test.mjs",
@@ -1987,7 +1999,7 @@
     },
     {
       "path": "desktop/tests/startup-source.test.mjs",
-      "sha256": "5955862daa2925a9442351240a6997852589df9040ccdad221323584afeb2478"
+      "sha256": "b89a5b29b458f21bd30e3c2af967b9538e4ae7a099961f7be44c2d5cc9b20d90"
     },
     {
       "path": "desktop/tests/update-transfer.test.mjs",
@@ -2031,7 +2043,7 @@
     },
     {
       "path": "docs/2027-01-02-web-entry.zh-CN.md",
-      "sha256": "fd32226c8eb55c4f78629b68ea73ba07d2988b0715c36b1446cb437c59eebb3a"
+      "sha256": "c2f9358dd4958a136d041e36b4848625c8d54e8215554a7c8d8f5cad8d81f269"
     },
     {
       "path": "docs/architecture.md",
@@ -2391,7 +2403,7 @@
     },
     {
       "path": "server/gateway/app/browser_draft.js",
-      "sha256": "eae336691781f401eb90634f0a22afc3dfb019b12a122c1ceae72defd21fc435"
+      "sha256": "bea5a6fe9f63a039d60c3b0c499ba7c6c3cdc812b2264b07e4898e9b83602320"
     },
     {
       "path": "server/gateway/app/browser_editor_timing.js",
@@ -2859,7 +2871,7 @@
     },
     {
       "path": "server/gateway/app/personal_cloud_web.py",
-      "sha256": "c2d4911c04c9c4cf782a6f9356ea79887e2295ac1c8a80e31d7fc54e70431941"
+      "sha256": "4d2c8a47fc5de5abd1f3a8c37ef67cec249f341fa65fd2c143f016b27e943ca6"
     },
     {
       "path": "server/gateway/app/personal_model_proxy.py",
@@ -3663,11 +3675,11 @@
     },
     {
       "path": "server/tests/test_browser_draft.cjs",
-      "sha256": "c0749b5e8405108930d756f8ed8c5414277bf68df5d65d0d0ba4436f727dccc7"
+      "sha256": "e85e062dd546fdd3f958907361c456e0fd3bfd5795184e91d9025e1e625175e4"
     },
     {
       "path": "server/tests/test_browser_draft.py",
-      "sha256": "469b7aed9be9965553bf6e73c819e0fa9326b4ff39a3964b504fbbf13014f962"
+      "sha256": "0f7ccb31aa223985daddb70de35614bad473465b2dd60640ad75e16295045eb3"
     },
     {
       "path": "server/tests/test_browser_entry_timing.cjs",

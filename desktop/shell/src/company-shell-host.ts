@@ -20,8 +20,11 @@ interface CompanySession extends DesktopHostReady {
 export type CompanyCatalogProblem='empty'|'denied'|'unavailable'
 export type CompanyCatalogAction='retry-models'|'switch-account'|'expired'|'cancelled'
 type BrowserOffer={verificationCode:string; expiresAt:number; signal:AbortSignal; canReopen:boolean}
+type GatewayCheck = { result: Promise<boolean | undefined>; cancel: () => void }
 interface CompanyAdapter {
+ prepareCompanyGateway(signal:AbortSignal): Promise<boolean | undefined>
  signInAndStartCompanyNativeSession(options:{
+  gatewayCheck?:Promise<boolean | undefined>
   runtimeRoot:string;stateRoot:string;safeStorage:typeof safeStorage;primaryRuntime?:string
   packageManager?:{pnpm:string;nodeBin:string};signal:AbortSignal;onFailure:(error:Error)=>void
   onProfileReady?:((profile:string)=>void)|undefined
@@ -45,6 +48,19 @@ export class CompanyNativeDesktopHost {
  }
  static preload():void {
   void this.loadAdapter().catch(()=>{this.adapter=undefined})
+ }
+ static beginGatewayCheck():GatewayCheck {
+  const controller=new AbortController()
+  const cancel=()=>controller.abort()
+  app.once('will-quit',cancel)
+  const result=this.loadAdapter().then(adapter=>{
+   controller.signal.throwIfAborted()
+   return adapter.prepareCompanyGateway(controller.signal)
+  }).finally(()=>{app.off('will-quit',cancel)})
+  // The page can fail to load before a Host adopts the pending check.
+  // Its eventual consumer still receives the original failure unchanged.
+  void result.catch(()=>{})
+  return {result,cancel}
  }
  private operation:Promise<CompanySession>|undefined
  private active:CompanySession|undefined
@@ -76,9 +92,14 @@ export class CompanyNativeDesktopHost {
   if(this.browser!==page||Date.now()>=page.expiresAt)return 'ended'
   return page.failed?'failed':'opened'
  }
- async start():Promise<DesktopHostReady & {readonly desktopCookie:string}>{
+ async start(check?:GatewayCheck):Promise<DesktopHostReady & {readonly desktopCookie:string}>{
+  if(check){
+   if(this.abort.signal.aborted)check.cancel()
+   else this.abort.signal.addEventListener('abort',check.cancel,{once:true})
+  }
   const adapter=await CompanyNativeDesktopHost.loadAdapter()
   this.operation??=adapter.signInAndStartCompanyNativeSession({
+   ...(check?{gatewayCheck:check.result}:{}),
    runtimeRoot:this.runtimeRoot,stateRoot:join(app.getPath('userData'),'native-company-state'),safeStorage,...(this.primaryRuntime===undefined?{}:{primaryRuntime:this.primaryRuntime}),...(this.packageManager===undefined?{}:{packageManager:this.packageManager}),signal:this.abort.signal,onFailure:this.onFailure,onProfileReady:this.onProfileReady,onAuthenticated:this.onAuthenticated,
    onStatus:this.onStatus,
    onCatalogProblem:(problem,expiresAt)=>this.onCatalogProblem?.(problem,expiresAt,this.abort.signal)??Promise.resolve<CompanyCatalogAction>('cancelled'),

@@ -1,5 +1,5 @@
 /** Channel-specific default and failure policy over the shared shell settings document. */
-import { DesktopSettingsFile, DesktopSettingsFileError } from './settings-file.ts'
+import { DesktopSettingsFile, DesktopSettingsFileError, type DesktopSettingsField } from './settings-file.ts'
 import { appendFileSync } from 'node:fs'
 import type { DesktopUpdateChannel } from './update-channel.ts'
 
@@ -27,7 +27,11 @@ export class DesktopUpdateSettings {
     const result = await this.file.read()
     if (result.kind === 'error') return result
     if (result.kind === 'missing') return { kind: 'ready', channel: this.packagedChannel }
-    const channel = result.fields.channel
+    return this.resolveChannel(result.fields.channel)
+  }
+
+  /** Apply the same policy to the parsed startup document and later explicit reloads. */
+  resolveChannel(channel: DesktopSettingsField<DesktopUpdateChannel>): DesktopUpdateSettingsResult {
     if (channel.kind === 'invalid') return { kind: 'error', error: channel.error }
     return { kind: 'ready', channel: channel.kind === 'valid' ? channel.value : this.packagedChannel }
   }

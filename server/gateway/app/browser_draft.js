@@ -34,7 +34,9 @@
     catch { return; }
   }
   // --- admission only ---
-  if (location.pathname === '/maimi/web/' && tag) waiting();
+  // A receive-only replica may handle an existing handoff after host
+  // recovery. Forward its locator without offering a new editor.
+  if (location.pathname === '/maimi/web/' && (tag || receipt)) waiting();
 
   function waiting() {
     const panel = document.querySelector('.opening .panel');

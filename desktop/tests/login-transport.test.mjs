@@ -13,7 +13,7 @@ const authPath=join(root,'maimi/company-auth/auth.cjs');
 const sessionPath=join(root,'maimi/company-desktop-session.mjs');
 const require=createRequire(import.meta.url);
 const real=require(authPath);
-const {signInAndStartCompanyNativeSession}=await import(pathToFileURL(sessionPath));
+const {signInAndStartCompanyNativeSession,prepareCompanyGateway}=await import(pathToFileURL(sessionPath));
 const sessionPathname='/v1/desktop/auth/session';
 const capability=()=>Response.json({protocol:1,remembered_login:true});
 const offer=()=>Response.json({flow_id:'fixture',browser_url:real.GATEWAY+'/v1/desktop/auth/authorize',
@@ -48,7 +48,7 @@ function desktop(primary,system=unavailable) {
   return {api:module.exports,calls};
 }
 
-test('first sign-in reuses the verified anonymous result, no fragile second lookup',async t=>{
+for(const overlap of [false,true])test('first sign-in consumes exactly one anonymous probe, overlap='+overlap,async t=>{
   const parent=realpathSync(tmpdir()), dir=mkdtempSync(join(parent,'maimi-login-probe-'));
   t.after(()=>{assert.equal(dirname(realpathSync(dir)),parent);rmSync(dir,{recursive:true,force:true});});
   const {api,calls}=desktop(async path=>{
@@ -64,7 +64,12 @@ test('first sign-in reuses the verified anonymous result, no fragile second look
   const end=Error('stop before opening profile');
   const safeStorage={isEncryptionAvailable:()=>true,getSelectedStorageBackend:()=> 'fixture',
     encryptString:text=>Buffer.from(text),decryptString:buf=>buf.toString()};
-  await assert.rejects(signInAndStartCompanyNativeSession({stateRoot:join(dir,'state'),safeStorage,
+  const gatewayCheck=overlap?prepareCompanyGateway(new AbortController().signal):undefined;
+  if(overlap){
+    assert.equal(await gatewayCheck,true);
+    assert.deepEqual(calls,['primary '+sessionPathname]);
+  }
+  await assert.rejects(signInAndStartCompanyNativeSession({gatewayCheck,stateRoot:join(dir,'state'),safeStorage,
     openBrowser:async()=>{},onProfileReady(){throw end;}}),e=>e===end);
   assert.equal(calls.filter(x=>x.endsWith('/session')).length,1);
   assert.equal(calls.filter(x=>x.endsWith('/exchange')).length,1);

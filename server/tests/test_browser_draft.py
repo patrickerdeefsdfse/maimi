@@ -1,16 +1,18 @@
 """The waiting page cannot read an account or authorize its own handoff."""
 import base64
 import json
+import os
 import re
 import unittest
 from unittest.mock import AsyncMock, patch
 
 from starlette.requests import Request
+from starlette.responses import StreamingResponse
 
 from app import personal_cloud_web as web
 
 
-def request(sid='', marker=None, bearer=False):
+def request(sid='', marker=None, bearer=False, path='/maimi/web/'):
     headers = []
     if sid:
         headers.append((b'cookie', b'megmeet_iam_session=' + sid.encode()))
@@ -19,7 +21,7 @@ def request(sid='', marker=None, bearer=False):
     if bearer:
         headers.append((b'authorization', b'Bearer synthetic'))
     return Request({'type': 'http', 'method': 'GET', 'scheme': 'https',
-                    'path': '/maimi/web/', 'query_string': b'', 'headers': headers})
+                    'path': path, 'query_string': b'', 'headers': headers})
 
 
 class WaitingDraft(unittest.IsolatedAsyncioTestCase):
@@ -76,3 +78,34 @@ class WaitingDraft(unittest.IsolatedAsyncioTestCase):
         with patch.object(web.cloud, 'actor_for', AsyncMock(side_effect=web.iam.IAMFailure(401, 'expired'))):
             with self.assertRaises(web.iam.IAMFailure):
                 await web.session(request(sid, here))
+
+    async def test_receive_only_replica_does_not_offer_but_can_finish_a_handoff(self):
+        sid = 'A' * 43
+        marker = rb'data-maimi-draft="([a-f0-9]{88})"'
+        async def native_index(*args):
+            async def document():
+                yield (b'<html><head><title>DSH</title><link rel="manifest" href="/manifest.webmanifest">'
+                       b'</head><body></body></html>')
+            return StreamingResponse(document(), media_type='text/html')
+
+        with (patch.object(web.cloud, 'actor_for', AsyncMock()),
+              patch.object(web.cloud, 'native_http', native_index),
+              patch.dict(os.environ, {'MAIMI_WEB_DRAFT_RECEIVE_ONLY': '0'})):
+            sending = await web.entry(request(sid))
+            tag = re.search(marker, sending.body)[1].decode()
+            active = await web.session(request(sid, tag))
+            with patch.dict(os.environ, {'MAIMI_WEB_DRAFT_RECEIVE_ONLY': '1'}):
+                waiting = await web.entry(request(sid))
+                self.assertNotIn(b'data-maimi-draft', waiting.body)
+                self.assertIn(web.ENTRY_PROGRAM_URL.encode(), waiting.body)
+                self.assertIn('no-store', waiting.headers['cache-control'])
+                self.assertEqual((await web.session(request(sid, tag))).body, active.body)
+                self.assertEqual((await web.session(request('B' * 43, tag))).status_code, 403)
+                chat = await web.chat(request(sid, path='/maimi/web/chat'))
+                self.assertIn(web.WORKSPACE_URL.encode(), chat.body)
+                receiving = re.search(marker, chat.body)[1].decode()
+                self.assertEqual((await web.session(request(sid, receiving))).body, active.body)
+            self.assertEqual((await web.session(request(sid, receiving))).body, active.body)
+            with patch.object(web, '_ACTIVE_WORKSPACE_URL', web._WORKSPACE_201_URL):
+                self.assertEqual((await web.session(request(sid, tag))).status_code, 403)
+                self.assertIsNone(re.search(marker, (await web.entry(request(sid))).body))

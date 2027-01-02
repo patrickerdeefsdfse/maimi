@@ -6,10 +6,13 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
   <title>麦格米特 MEGMEET · 公司登录</title>
   <link rel="stylesheet" href="company-login.css">
+  <script src="company-login.js" defer></script>
 </head>
 <body>
   <header>
-    <img class="wordmark" src="megmeet-wordmark.svg" width="144" height="14" alt="MEGMEET">
+    <!-- The host awaits document load before showing this window and starting
+         the workspace. Reserve both image boxes but let artwork finish later. -->
+    <img class="wordmark" src="megmeet-wordmark.svg" width="144" height="14" alt="MEGMEET" loading="lazy" decoding="async" fetchpriority="high">
   </header>
   <main>
     <section aria-labelledby="title" class="panel">
@@ -35,7 +38,7 @@
             <circle cx="147" cy="176" r="3"/><circle cx="566" cy="60" r="2.6"/><circle cx="449" cy="155" r="2.5"/>
           </g>
         </svg>
-        <img src="chat-hero.png" width="84" height="84" alt="" decoding="async">
+        <img src="chat-hero.png" width="84" height="84" alt="" decoding="async" loading="lazy" fetchpriority="high">
       </div>
       <h1 id="title">正在连接公司登录</h1>
       <p id="detail" role="status">正在准备企业身份验证，请稍候。</p>
@@ -72,6 +75,5 @@
     <div class="code"><span>本次验证码</span><strong id="confirm-code"></strong></div>
     <div class="actions"><button id="cancel" class="secondary">取消</button><button id="authorize" class="primary">打开公司登录页</button></div>
   </dialog>
-  <script src="company-login.js"></script>
 </body>
 </html>

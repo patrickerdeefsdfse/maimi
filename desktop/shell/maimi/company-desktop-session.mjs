@@ -229,6 +229,12 @@ async function discoverModels(deviceLogin,{openBrowser,signal,onStatus=()=>{},on
  }
 }
 
+// Main-process only. No state directory, stored proof or model list is
+// opened here. The validated transport remains owned by companyAuth.
+export function prepareCompanyGateway(signal){
+ return companyAuth.prepareGateway(signal);
+}
+
 /** Reuse the existing PKCE/verification-code IAM flow unchanged. Synthetic tests
  * inject neither a production URL override nor company credentials into native. */
 export async function signInAndStartCompanyNativeSession(options){
@@ -247,7 +253,8 @@ export async function signInAndStartCompanyNativeSession(options){
  try{
   let discovery;
   try {
-    const remembered=await companyAuth.prepareGateway(signal);
+    const remembered=await (options.gatewayCheck ?? prepareCompanyGateway(signal));
+    signal?.throwIfAborted();
     if(typeof remembered==='boolean')loginApi.capabilities=async()=>remembered;
     discovery=await discoverModels(deviceLogin,options);
   } catch (error) {

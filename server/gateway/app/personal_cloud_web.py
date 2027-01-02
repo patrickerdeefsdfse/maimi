@@ -417,7 +417,11 @@ async def entry(request:Request):
         return web_login_entry.signed_out_view(auto_login,HEADERS)
     preload = '<link rel="preload" as="script" fetchpriority="low" href="' + _ACTIVE_WORKSPACE_URL + '">'
     html=WAITING_HTML.replace('__AUTO_LOGIN__','true' if auto_login else 'false').replace('__PRELOAD__',preload)
-    html=html.replace('<html ', '<html data-maimi-draft="' + _draft_binding(request) + '" ', 1)
+    # During a rolling change all replicas must serve the receiving workspace
+    # and validate draft keys before any waiting page offers a new handoff.
+    # Keep reception and the key endpoint live when draining in reverse.
+    if os.getenv('MAIMI_WEB_DRAFT_RECEIVE_ONLY') != '1':
+        html=html.replace('<html ', '<html data-maimi-draft="' + _draft_binding(request) + '" ', 1)
     html = html.replace('<meta name="theme-color" content="#040815">', '<meta name="theme-color" content="#edf4e9">', 1)
     # Fetch admission first; execute asynchronously after its controls have
     # been parsed. Slow decorative styles must not gate the signed-in POST.

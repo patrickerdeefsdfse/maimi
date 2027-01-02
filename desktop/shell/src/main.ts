@@ -67,6 +67,7 @@ import { desktopClientMetadata, desktopClientVersion } from './client-metadata.t
 import { DesktopMandatoryUpdateWindow } from './mandatory-update-window.ts'
 import { DesktopPolicyTestAuth } from './policy-test-auth.ts'
 import { readDesktopSettings } from './settings.ts'
+import { beginDesktopLaunch } from './launch-timing.ts'
 import { readDesktopLocaleCache, writeDesktopLocaleCache } from './locale-cache.ts'
 import { DesktopUpdateDialog, type UpdateDialogOptions } from './update-dialog.ts'
 import { readDesktopRuntime } from './runtime-tree.ts'
@@ -428,6 +429,8 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
 }
 
 async function main(): Promise<void> {
+  let launch = beginDesktopLaunch()
+  let firstLaunch = true
   if (app.isPackaged && COMPANY_CANDIDATE) CompanyNativeDesktopHost.preload()
   const initializeOutcomes = async (): Promise<void> => {
     if (!app.isPackaged || !COMPANY_CANDIDATE) return
@@ -437,9 +440,11 @@ async function main(): Promise<void> {
       desktopOutcomes = store.initializeDesktopOutcomes(app.getPath('userData'), app.getVersion())
     } catch { /* Local diagnostics are optional during startup. */ }
   }
-  const [desktopSettings, manifestText] = await Promise.all([
+  const exitMarker = join(app.getPath('userData'), 'exit-on-close-v1')
+  const [desktopSettings, manifestText, initialClosePreference] = await Promise.all([
     readDesktopSettings(app.getPath('userData')),
     readFile(join(app.getAppPath(), 'package.json'), 'utf8'),
+    process.platform === 'win32' && COMPANY_CANDIDATE ? readClosePreference(exitMarker) : false,
     initializeOutcomes(),
   ])
   void pruneCrashReports(app.getPath('logs'))
@@ -667,6 +672,7 @@ async function main(): Promise<void> {
       updateStopFailure = error
     }
   }
+  let startupCheck: ReturnType<typeof CompanyNativeDesktopHost.beginGatewayCheck> | undefined
   let loginDiagnostic = ''
   const backend = new DesktopBackendController((onFailure) => {
     if (COMPANY_CANDIDATE) {
@@ -675,11 +681,15 @@ async function main(): Promise<void> {
         profile => {
           // This callback only runs after sign-in and model discovery have succeeded.
           if (companyActiveHost !== host) return
+          launch.mark('profile')
           companyRecoveryProfile = profile
           showCompanyPreparation('workspace')
         },
         () => {
-          if (companyActiveHost === host) showCompanyPreparation('models')
+          if (companyActiveHost === host) {
+            launch.mark('verified')
+            showCompanyPreparation('models')
+          }
         }, requestCatalogAction, stage => {
           if (companyActiveHost === host && stage === 'browser-waiting' && mainWindow && !mainWindow.isDestroyed() &&
               !mainWindow.webContents.isDestroyed()) mainWindow.webContents.send('maimi:entry-changed')
@@ -690,13 +700,16 @@ async function main(): Promise<void> {
       companyActiveHost = host
       return {
         start: async () => {
-          const ready = await host.start()
+          const check = startupCheck
+          startupCheck = undefined
+          const ready = await host.start(check)
           if (!/^dsh-desktop-session=[A-Za-z0-9_-]{43}$/u.test(ready.desktopCookie)) throw Error('Invalid Desktop session')
           hostCookie = ready.desktopCookie
           void removeLegacyHostCookies(session.defaultSession.cookies, ready.url).catch(() => undefined)
           hostUrl = ready.url
           if (ready.injections === undefined) throw new Error('Company Host did not provide native boot injections')
           injections = ready.injections
+          launch.mark('host')
           analyticsEnabled = false
         },
         stop: () => stopDesktopHost(host),
@@ -862,10 +875,14 @@ async function main(): Promise<void> {
   const reconcileBackend = (): Promise<void> => {
     startup ??= (async () => {
       if (COMPANY_CANDIDATE) {
+        if (!firstLaunch) launch = beginDesktopLaunch(true)
+        firstLaunch = false
         companyPreparation = undefined
         loginDiagnostic = ''
         await navigateMain('dsh-app://shell/company-login.html?state=waiting')
         const loginWindow = mainWindow
+        if (loginWindow && !loginWindow.isDestroyed() && !quitting &&
+            loginWindow.webContents.getURL() === 'dsh-app://shell/company-login.html?state=waiting') launch.mark('login')
         loginWindow?.show()
         // Windows can consume the first ShowWindow request on hidden launches.
         // Only retry while this same waiting page is still opening.
@@ -877,12 +894,17 @@ async function main(): Promise<void> {
         await Promise.all([COMPANY_CANDIDATE ? Promise.resolve() : manager.applyRelease(), prepareHostEnvironment()])
       })
       if (backend.host !== undefined) {
-        if (COMPANY_CANDIDATE) await navigateMain(applicationUrl)
+        if (COMPANY_CANDIDATE) {
+          await navigateMain(applicationUrl)
+          if (!quitting && mainWindow && !mainWindow.isDestroyed() &&
+              mainWindow.webContents.getURL() === applicationUrl) launch.mark('document')
+        }
         await openInitialWindow()
       }
       if (backend.host !== undefined) updateJournal?.action('workspace-ready')
       // The existing Web document resumes through the boot IPC response.
     })().catch(async (error: unknown) => {
+      launch.stop()
       updateJournal?.action('workspace-failed')
       if (COMPANY_CANDIDATE && error instanceof Error && error.name === 'CompanySignInError') {
         if (!quitting && !shuttingDown) {
@@ -908,7 +930,11 @@ async function main(): Promise<void> {
   const manifest: unknown = JSON.parse(manifestText)
   const packagedChannel = desktopUpdateChannel(manifest)
   const channelSettings = new DesktopUpdateSettings(app.getPath('userData'), packagedChannel)
-  const initialChannel = await channelSettings.load()
+  // Initialization already validated both fields. A failed initialization
+  // still gets the original independent read before suspending updates.
+  const initialChannel = desktopSettings.initialChannel
+    ? channelSettings.resolveChannel(desktopSettings.initialChannel)
+    : await channelSettings.load()
   channelState = { channel: initialChannel.kind === 'ready' ? initialChannel.channel : null,
     packagedChannel, changing: false,
     ...(initialChannel.kind === 'error' ? { error: configurationFailure(initialChannel.error) } : {}) }
@@ -1470,8 +1496,9 @@ async function main(): Promise<void> {
     owner?.setProgressBar(2)
     try {
       const check = await CompanyNativeDesktopHost.selfCheck(companyActiveHost)
-      const startup = await import(pathToFileURL(join(app.getAppPath(), 'maimi', 'workspace-startup.mjs')).href)
+      const workspace = await import(pathToFileURL(join(app.getAppPath(), 'maimi', 'workspace-startup.mjs')).href)
         .then(module => module.workspaceStartupSummary()).catch(() => '')
+      const startup = [launch.summary(), workspace].filter(Boolean).join('\n')
       const detail = ['麦米桌面版 ' + app.getVersion(), loginDiagnostic, check, startup].filter(Boolean).join('\n')
       const answer = await show({type:'info', title:'麦米环境自检', message:'环境自检结果',
         detail, buttons:['关闭','复制诊断摘要'], defaultId:0, cancelId:0})
@@ -1480,9 +1507,7 @@ async function main(): Promise<void> {
       await show({type:'warning',message:'暂时无法完成环境自检。请重开桌面客户端后再试。'})
     } finally { checkingCompanyEnvironment=false; if (owner && !owner.isDestroyed()) owner.setProgressBar(-1) }
   }
-  const exitMarker = join(app.getPath('userData'), 'exit-on-close-v1')
-  let exitOnClose = process.platform === 'win32' && COMPANY_CANDIDATE &&
-    await readClosePreference(exitMarker)
+  let exitOnClose = initialClosePreference
   let savingCloseChoice = false
   const changeCloseChoice = async (enabled: boolean): Promise<void> => {
     if (savingCloseChoice || enabled === exitOnClose) return
@@ -1942,7 +1967,16 @@ async function main(): Promise<void> {
     }).catch((error: unknown) => { console.error(error) })
   }
   automaticCheck()
-  await reconcileBackend().catch(() => undefined)
+  // Only overlap the first window load with the existing anonymous GET.
+  // Login, profile selection and Host startup still wait for the owned page.
+  const firstCheck = COMPANY_CANDIDATE && app.isPackaged && process.platform === 'win32' && !quitting && !shuttingDown
+    ? CompanyNativeDesktopHost.beginGatewayCheck() : undefined
+  startupCheck = firstCheck
+  try { await reconcileBackend().catch(() => undefined) }
+  finally {
+    startupCheck = undefined
+    firstCheck?.cancel()
+  }
   // Window lifecycle callbacks run while backend startup is pending.
   if (isQuitting()) return
   const window = currentMainWindow()
