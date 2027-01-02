@@ -5,7 +5,7 @@ import {posix} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {RemoteProcess} from './remote-execution-client.mjs';
-import {beforeDispatchError,remoteError,confirmedFailure} from './execution-outcome.mjs';
+import {beforeDispatchError,remoteError,confirmedFailure,isRead} from './execution-outcome.mjs';
 import {captureToolScope,acquireToolTicket,releaseToolTicket} from './native-task-context.mjs';
 const require=createRequire((process.env.MAIMI_DSH_RUNTIME_ROOT||'/opt/dsh')+'/package.json');
 const mod=async name=>import(pathToFileURL(require.resolve(name)).href);
@@ -58,11 +58,11 @@ export function documentResourceClass(args,lease){
  const bytes=lease.pinnedFileBytes(path);
  return Number.isSafeInteger(bytes)&&bytes>0&&bytes<=256*1024?'standard':'office';
 }
-export async function withExecutionCacheLease(sessionId,borrow,operation){
+export async function withExecutionCacheLease(sessionId,borrow,operation,{readOnly=false}={}){
  const lease=await borrow(sessionId);
  let value;
  try{value=await operation(lease);}
- catch(error){await lease.release({confirmed:Boolean(confirmedFailure(error))});throw error;}
+ catch(error){await lease.release({confirmed:Boolean(readOnly||confirmedFailure(error))});throw error;}
  await lease.release({confirmed:true});return value;
 }
 export function pinnedRemoteProcess({spec,call,borrow,sessionId}){
@@ -126,7 +126,7 @@ export async function apply(ctx){
   return withExecutionCacheLease(current.scope.rootSessionId,borrow,async lease=>{
    const resourceClass=operation==='document.read'?documentResourceClass(args,lease):executionResourceClass(current.toolName,operation,options.resourceClass);
    return (await invoke(operation,args,{...options,resourceClass})).value;
-  });
+  },{readOnly:isRead(operation)});
  };
  class RemoteFS extends FileSystem {
   get sandboxMode(){return 'workspace-write';}

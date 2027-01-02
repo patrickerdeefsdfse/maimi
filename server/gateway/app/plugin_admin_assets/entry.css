@@ -205,9 +205,24 @@ html[data-maimi-web] body:not([data-ds-dark-theme]) {
 .mm-auth button:hover { background: #234d3c; }
 .mm-auth button:focus-visible { outline: 3px solid #628e73; outline-offset: 3px; }
 .mm-auth p.mm-caution { font-size: 12px; margin-top: 16px; line-height: 1.7; }
+dialog[aria-labelledby="maimi-idle-title"] { position: fixed; inset: 0; margin: auto; width: min(24rem, 80vw); padding: 1.6rem; color: #17352d; background: #fff; border: 1px solid #cbdad5; border-radius: 16px; box-shadow: 0 12px 60px #092f3430; font: 16px/1.6 system-ui; }
 dialog[aria-labelledby="maimi-idle-title"]::backdrop { background: #162b224d; }
 dialog[aria-labelledby="maimi-idle-title"] h2 { font-size: 22px; margin: 0 0 10px; }
 dialog[aria-labelledby="maimi-idle-title"] p { color: #476155; margin: 0 0 22px; }
+dialog[aria-labelledby="maimi-idle-title"] button { border: 0; border-radius: 8px; background: #226354; color: white; padding: .6rem 1.2rem; font: inherit; cursor: pointer; }
+dialog[aria-labelledby="maimi-idle-title"] button:not(:disabled):hover { background: #1a4f43; color: #fff; border-color: transparent; }
+dialog[aria-labelledby="maimi-idle-title"] .maimi-idle-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+dialog[aria-labelledby="maimi-idle-title"] button.maimi-idle-secondary { background: #f2f7f4; color: #225447; border: 1px solid #c3d7ce; }
+dialog[aria-labelledby="maimi-idle-title"] button.maimi-idle-secondary:not(:disabled):hover { background: #e3efe9; color: #163b32; border-color: #9ec0b2; }
+#maimi-workspace-recovery { position: fixed; top: max(12px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); box-sizing: border-box; z-index: 1000; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid #cad9cd; border-radius: 8px; background: #f9faf6; color: #254337; font: 14px/1.5 system-ui; }
+#maimi-workspace-recovery button { flex: none; border: 0; border-radius: 6px; padding: 4px 8px; background: #226354; color: white; font: inherit; cursor: pointer; }
+#megmeet-connection-status { position: fixed; top: max(12px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: max-content; max-width: min(90vw, 580px); z-index: 1000; display: flex; align-items: center; gap: 10px; padding: 8px 14px; border: 1px solid #cad9cd; border-radius: 8px; background: #f9faf6; color: #254337; font: 14px/1.5 system-ui; }
+#megmeet-connection-status button { flex: none; border: 0; border-radius: 6px; padding: 4px 8px; background: #226354; color: white; font: inherit; cursor: pointer; }
+#maimi-idle-banner { position: fixed; top: max(12px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: max-content; max-width: min(92vw, 620px); z-index: 1001; display: flex; align-items: center; gap: 10px; padding: 9px 14px; border: 1px solid #d5b97d; border-radius: 8px; background: #fffaf0; color: #523b08; font: 14px/1.5 system-ui; box-shadow: 0 4px 18px #173a501a; }
+#maimi-idle-banner button { flex: none; border: 0; border-radius: 6px; padding: 4px 10px; background: #226354; color: white; font: inherit; cursor: pointer; }
+#maimi-idle-banner button:not(:disabled):hover { background: #1a4f43; }
+#maimi-workspace-recovery ~ #megmeet-connection-status, #megmeet-connection-status ~ #maimi-workspace-recovery { top: calc(max(12px, env(safe-area-inset-top)) + 52px); }
+#maimi-idle-banner ~ #maimi-workspace-recovery, #maimi-idle-banner ~ #megmeet-connection-status { top: calc(max(12px, env(safe-area-inset-top)) + 54px); }
 @media (max-width: 720px) {
   .mm-sky img { object-position: 54% 48%; }
   .mm-hero { width: min(100%, 460px); padding: 28px 20px 54px; }

@@ -6,6 +6,16 @@
   const nav = Array.from(document.querySelectorAll("#navigation a[href^='#']"));
   const panels = nav.map(a => $(a.hash));
   const start = $("#start");
+  // Write only the click time, never a URL, account, model selection or prompt.
+  document.addEventListener("click", event => {
+    if (event.defaultPrevented || document.hidden || event.button !== 0 ||
+        event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const link = event.target.closest?.('a[href="/maimi/web/"]');
+    if (!link || link.target || link.hasAttribute("download")) return;
+    try {
+      sessionStorage.setItem("maimi.portal.click.v1", String(Math.round(performance.timeOrigin + performance.now())));
+    } catch { /* Navigation still works with storage blocked. */ }
+  });
   const theme = $("#theme");
   // The public home has its own opt-in preference. Never read workspace settings.
   const themeKey = "maimi.portal.background.v1";
@@ -52,6 +62,28 @@
   mast.addEventListener("focusout", e => {
     if (e.relatedTarget && !mast.contains(e.relatedTarget)) toggleMenu(false);
   });
+  // Only copy the public installation page, without the current query or hash.
+  const copyInstall = $("#copy-install");
+  const manual = $("#install-url");
+  const copyStatus = $("#copy-status");
+  if (location.protocol === "https:" || location.protocol === "http:") {
+    const installUrl = new URL("/maimi/download", location.origin).href;
+    copyInstall.hidden = false;
+    copyInstall.addEventListener("click", async () => {
+      manual.hidden = true;
+      copyStatus.textContent = "";
+      try {
+        await navigator.clipboard.writeText(installUrl);
+        copyStatus.textContent = "链接已复制，请在公司电脑上打开。";
+      } catch {
+        copyStatus.textContent = "请长按下方链接复制，在公司电脑上打开。";
+        manual.value = installUrl;
+        manual.hidden = false;
+        manual.focus();
+        manual.select();
+      }
+    });
+  }
   // Search only the public destinations above. No employee data or requests.
   const finder = $("#finder");
   const jump = $("#jump");
@@ -59,11 +91,28 @@
     const query = $("#query");
     const targets = Array.from(finder.querySelectorAll("a"));
     const normalize = text => text.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
-    const index = targets.map(a => normalize(a.textContent + a.dataset.keywords));
+    const index = targets.map((a, i) => {
+      a.id = "destination-" + i;
+      return [a.textContent, ...a.dataset.keywords.split(" ")].map(normalize);
+    });
+    let current;
+    function highlight(next) {
+      current?.removeAttribute("aria-current");
+      current = next;
+      if (!next) {
+        query.removeAttribute("aria-describedby");
+        return;
+      }
+      next.setAttribute("aria-current", "true");
+      query.setAttribute("aria-describedby", next.id);
+      if (finder.open) next.scrollIntoView({block:"nearest"});
+    }
+    const enabled = a => !a.hidden && a.hasAttribute("href") && !a.hasAttribute("aria-disabled");
     function filterTargets() {
       const term = normalize(query.value);
-      targets.forEach((a, i) => { a.hidden = !index[i].includes(term); });
+      targets.forEach((a, i) => { a.hidden = !index[i].some(token => token.includes(term)); });
       $("#no-match").hidden = targets.some(a => !a.hidden);
+      highlight(targets.find(enabled));
     }
     function showFinder() {
       if (finder.open) return;
@@ -72,6 +121,7 @@
       filterTargets();
       finder.showModal();
       query.focus();
+      $("#destinations").scrollTop = 0;
     }
     if (/Mac|iPhone|iPad/.test(navigator.platform)) {
       jump.querySelector("kbd").textContent = "⌘ K";
@@ -80,8 +130,11 @@
     jump.hidden = false;
     jump.addEventListener("click", showFinder);
     query.addEventListener("input", filterTargets);
+    finder.addEventListener("focusin", e => {
+      if (targets.includes(e.target) && enabled(e.target)) highlight(e.target);
+    });
     document.addEventListener("keydown", e => {
-      if (e.isComposing || e.defaultPrevented || e.altKey || e.shiftKey) return;
+      if (e.isComposing || e.keyCode === 229 || e.defaultPrevented || e.altKey || e.shiftKey) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         showFinder();
@@ -89,20 +142,29 @@
     });
     finder.addEventListener("keydown", e => {
       if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-      const matches = targets.filter(a => !a.hidden);
-      if (!matches.length) return;
-      if (e.key === "Enter" && e.target === query) {
+      if (e.keyCode === 229) return;
+      if (e.key === "Escape") {
         e.preventDefault();
-        matches[0].click();
+        finder.close();
+      } else if (e.key === "Enter" && e.target === query) {
+        e.preventDefault();
+        if (current && enabled(current)) current.click();
       } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        const matches = targets.filter(enabled);
+        if (!matches.length) return;
         e.preventDefault();
-        const i = matches.indexOf(e.target);
-        if (i < 0) matches[e.key === "ArrowDown" ? 0 : matches.length - 1].focus();
-        else (matches[i + (e.key === "ArrowDown" ? 1 : -1)] || query).focus();
+        const i = matches.indexOf(current);
+        const next = matches[(i + (e.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length];
+        if (e.target === query) highlight(next);
+        else next.focus();
       }
     });
     finder.addEventListener("click", e => {
       const anchor = e.target.closest("a");
+      if (anchor && !enabled(anchor)) {
+        e.preventDefault();
+        return;
+      }
       if (anchor || e.target.closest("button") || e.target === finder) {
         finder.close();
         if (anchor?.hash) $(anchor.hash).focus({preventScroll:true});

@@ -36,7 +36,7 @@ export function buildManaged({runtimeRoot,out}) {
  client=replaceOnce(client,'zo=setTimeout(()=>{zo=null,Bo.size!==0&&Ho()},3e4*2**Math.min(Ro-1,3))','zo=null');
  fs.mkdirSync(out,{recursive:true});const files=[];
  const put=(relative,bytes)=>{const target=path.join(out,relative);fs.mkdirSync(path.dirname(target),{recursive:true});fs.writeFileSync(target,bytes,{flag:'wx'});files.push({path:relative,bytes:Buffer.byteLength(bytes),sha256:sha(bytes)});};
- for(const file of ['index.mjs','policy.mjs','client.js'])put(file,fs.readFileSync(path.join(here,file)));
+ for(const file of ['index.mjs','policy.mjs','client.js']){const src=path.join(here,file);if(fs.existsSync(src))put(file,fs.readFileSync(src));}
  const packageFor=(name,version)=>{const original=JSON.parse(read(name+'/package.json'));return {name,version,type:'module',private:true,license:original.license,main:'index.mjs',exports:{'.':'./index.mjs','./client':'./client.js','./package.json':'./package.json','./locale/*.json':'./locale/*.json'},engines:{dsh:VERSIONS.dsh},dsh:{client:original.dsh.client},maimi:{upstreamPackage:name,upstreamVersion:version,enterpriseDerivative:true}};};
  for(const [sub,pkg,version] of [['context','dsh-context',VERSIONS.context],['sidebar','dsh-better-sidebar',VERSIONS.sidebar]]){
   put(sub+'/index.mjs',fs.readFileSync(path.join(here,sub,'index.mjs')));
@@ -71,9 +71,11 @@ export function buildManaged({runtimeRoot,out}) {
  if(mediaStart<0||mediaEnd<mediaStart)throw Error('GENUI_MEDIA_PATCH_CONTEXT_CHANGED');
  genui=genui.slice(0,mediaStart)+'function fo(e){if(typeof e!==`string`||e.length>2048)return;try{const u=new URL(e,document.baseURI);if(u.origin===location.origin&&/^https?:$/.test(u.protocol))return e;}catch{}}'+genui.slice(mediaEnd);
  put('genui/client.js',genui);
- for(const file of ['index.mjs','client.js'])put('appearance/'+file,fs.readFileSync(path.join(here,'appearance',file)));
- put('appearance/package.json',JSON.stringify({name:'maimi-appearance',version:'0.0.0-r73',private:true,type:'module',main:'index.mjs',exports:{'.':'./index.mjs','./client':'./client.js','./package.json':'./package.json'},engines:{dsh:VERSIONS.dsh},dsh:{client:{platform:'web',inject:['@deepseek-ai/dsh-client-ui-slots']}}})+'\n');
- put('package.json',JSON.stringify({name:'maimi-managed-plugins',version:'0.0.0-r73',private:true,type:'module',main:'index.mjs',exports:{'.':'./index.mjs','./client':'./client.js','./package.json':'./package.json'},engines:{dsh:VERSIONS.dsh},dsh:{client:{platform:'web',inject:['@deepseek-ai/dsh-client-ui-slots','@deepseek-ai/dsh-client-ui-deliverables','@deepseek-ai/dsh-client-ui-conversation']}}})+'\n');
+ const hasAppearanceClient=fs.existsSync(path.join(here,'appearance','client.js'));
+ for(const file of hasAppearanceClient?['index.mjs','client.js']:['index.mjs'])put('appearance/'+file,fs.readFileSync(path.join(here,'appearance',file)));
+ put('appearance/package.json',JSON.stringify({name:'maimi-appearance',version:'0.0.0-r73',private:true,type:'module',main:'index.mjs',exports:{'.':'./index.mjs',...(hasAppearanceClient?{'./client':'./client.js'}:{}),'./package.json':'./package.json'},engines:{dsh:VERSIONS.dsh},...(hasAppearanceClient?{dsh:{client:{platform:'web',inject:['@deepseek-ai/dsh-client-ui-slots']}}}:{})})+'\n');
+ const hasRootClient=fs.existsSync(path.join(here,'client.js'));
+ put('package.json',JSON.stringify({name:'maimi-managed-plugins',version:'0.0.0-r73',private:true,type:'module',main:'index.mjs',exports:{'.':'./index.mjs',...(hasRootClient?{'./client':'./client.js'}:{}),'./package.json':'./package.json'},engines:{dsh:VERSIONS.dsh},...(hasRootClient?{dsh:{client:{platform:'web',inject:['@deepseek-ai/dsh-client-ui-slots','@deepseek-ai/dsh-client-ui-deliverables','@deepseek-ai/dsh-client-ui-conversation']}}}:{})})+'\n');
  const receipt={schema:'maimi-r73-managed-plugin-build/v1',runtime:VERSIONS.dsh,sourceHashes:HASHES,files,officialDshPackagesModified:false,originalNpmPluginsModified:false,disabled:['context-global-prompt-injection','context-public-balance','context-public-model-prices','context-duplicate-preview-cache','dsh-files-attachment-library','genui-durable-browser-business-state','genui-external-media','genui-automatic-model-repair','background-media-storage','unpaired-browser-execution'],serverDeployment:false};
  fs.writeFileSync(path.join(out,'build-receipt.json'),JSON.stringify(receipt,null,2)+'\n',{flag:'wx'});
  return receipt;

@@ -668,7 +668,7 @@ async def invoke_ew(connector: str, action: str, validated_args: dict, *, trace_
     snapshot = args.pop("result_snapshot", None)
     operation = _knowledge if connector == KNOWLEDGE else _material
     try:
-        async with asyncio.timeout(15):
+        async with asyncio.timeout(20 if connector == KNOWLEDGE else 15):
             if login is not None:
                 await login.verify(reader)
                 observe_login(login.origin, None)

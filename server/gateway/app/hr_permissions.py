@@ -1,4 +1,5 @@
 """IAM-only HR viewer grants. No operation can assign the two administrative roles."""
+import asyncio
 from contextlib import contextmanager
 from hashlib import sha256
 from io import BytesIO
@@ -69,15 +70,18 @@ def _name_map(raw):
 def _names():
     # These optional, private projections are for display only. A performance
     # assignment never grants BI rights, and a BI name wins on disagreement.
-    try:
-        names = _name_map(_read("names.json", 4*1024*1024))
-    except FileNotFoundError:
-        names = {}
-    try:
-        raw = performance_publish.read(performance_publish.ROOT / "names.json", 4*1024*1024)
-    except FileNotFoundError:
-        return names
-    return {**_name_map(raw), **names}
+    names = {}
+    unavailable = False
+    limit = 4 * 1024 * 1024
+    for read, path in ((performance_publish.read, performance_publish.ROOT / "names.json"),
+                       (_read, "names.json")):
+        try:
+            names.update(_name_map(read(path, limit)))
+        except (OSError, ValueError, RuntimeError, OverflowError):
+            # Discard the whole bad projection, never individual rows. Keep
+            # policy, department and grant parsing outside this fallback.
+            unavailable = True
+    return names, unavailable
 
 
 def _multi_enabled():
@@ -189,14 +193,18 @@ def locked():
         yield
 
 
-def _view(doc, revision, labels, names):
+def _view(doc, revision, labels, name_source):
+    names, unavailable = name_source
     keys = sorted(SCOPES) + sorted(labels.keys() - SCOPES, key=labels.get)
     grants = []
     for employee, value in sorted(doc["grants"].items()):
         selected = _scope_ids(value)
         grants.append(dict(employee=employee, name=names.get(employee, ""), scope=selected[0], scopes=selected))
-    return dict(revision=revision, scopes=[dict(id=k, name=labels[k]) for k in keys],
+    view = dict(revision=revision, scopes=[dict(id=k, name=labels[k]) for k in keys],
                 grants=grants, multiEnabled=_multi_enabled())
+    if unavailable and any(not item["name"] for item in grants):
+        view["nameWarning"] = True
+    return view
 
 
 def _encode(doc):
@@ -215,9 +223,15 @@ def _commit(doc, user, before, labels, *, multi=False):
     audit = _encode(dict(actor=user, time=api._now(), previous=before, next=revision,
                          state=api._object(_read("access.json"))))
     token = uuid4().hex
+    audit_path = history / (token + ".json")
     stage = ROOT / (".acl-" + token)
+    committed = False
     try:
-        for path, content in [(history / (token + ".json"), audit), (stage, body)]:
+        if _labels() != labels or _acl(labels)[1] != before:
+            api.reject(409, CONFLICT)
+        if multi and not _multi_enabled():
+            api.reject(409, MULTI_PENDING)
+        for path, content in [(audit_path, audit), (stage, body)]:
             with path.open("xb") as f:
                 os.chmod(path, 0o600)
                 f.write(content)
@@ -230,8 +244,15 @@ def _commit(doc, user, before, labels, *, multi=False):
         if multi and not _multi_enabled():
             api.reject(409, MULTI_PENDING)
         os.replace(stage, ROOT / "access.json")
+        committed = True
     finally:
         stage.unlink(missing_ok=True)
+        if not committed and audit_path.exists():
+            try:
+                os.chmod(audit_path, 0o600)
+            except OSError:
+                pass
+            audit_path.unlink(missing_ok=True)
     return revision
 
 
@@ -330,7 +351,7 @@ def _workbook(rows):
     return buffer.getvalue()
 
 
-def _export(req, actor, raw):
+def _prepare_export(raw):
     try:
         payload = api._object(raw)
         require(set(payload) == {"revision", "employees"})
@@ -341,41 +362,44 @@ def _export(req, actor, raw):
                 and len(set(ids)) == len(ids)))
     except (TypeError, ValueError, KeyError, RecursionError, OverflowError):
         api.reject(400, "请重新选择要导出的人员。")
-    if not _EXPORT.acquire(blocking=False):
-        api.reject(429, "正在导出另一份清单，请稍后再试。")
+    labels = _labels()
+    doc, revision = _acl(labels)
+    grants = doc["grants"]
+    if revision != payload["revision"] or (ids is not None and not set(ids) <= grants.keys()):
+        api.reject(409, CONFLICT)
+    if not grants:
+        api.reject(400, "暂无可导出的查看权限。")
+    name_source = _names()
+    names, _ = name_source
+    employees = sorted(grants if ids is None else ids)
+    rows = [(i, names.get(i, ""), cell) for i in employees
+            for cell in _scope_cells(grants[i], labels)]
+    return _workbook(rows), len(employees), len(rows), revision, labels, name_source
+
+
+def _finish_export(prepared):
+    data, employee_count, row_count, revision, labels, name_source = prepared
     try:
-        labels = _labels()
-        doc, revision = _acl(labels)
-        grants = doc["grants"]
-        if revision != payload["revision"] or (ids is not None and not set(ids) <= grants.keys()):
-            api.reject(409, CONFLICT)
-        if not grants:
-            api.reject(400, "暂无可导出的查看权限。")
-        names = _names()
-        employees = sorted(grants if ids is None else ids)
-        rows = [(i, names.get(i, ""), cell) for i in employees
-                for cell in _scope_cells(grants[i], labels)]
-        data = _workbook(rows)
-        _manager(req, actor)
-        if revision != _acl(labels)[1] or labels != _labels() or names != _names():
-            api.reject(409, CONFLICT)
-        return Response(data, media_type=EXCEL, headers={
-            **api.SAFE, "Content-Disposition": 'attachment; filename="hr-permissions.xlsx"',
-            "X-Maimi-Employee-Count": str(len(employees)),
-            "X-Maimi-Row-Count": str(len(rows)),
-        })
-    finally:
-        _EXPORT.release()
+        changed = labels != _labels() or name_source != _names() or revision != _acl(labels)[1]
+    except Exception:
+        api.reject(503, "无法核对权限，请刷新后重试。")
+    if changed:
+        api.reject(409, CONFLICT)
+    return Response(data, media_type=EXCEL, headers={
+        **api.SAFE, "Content-Disposition": 'attachment; filename="hr-permissions.xlsx"',
+        "X-Maimi-Employee-Count": str(employee_count),
+        "X-Maimi-Row-Count": str(row_count),
+    })
 
 
 def _handle(req, task, raw=b""):
     try:
         actor = getattr(req.state, "user", None)
-        _manager(req, actor)
+        user = _manager(req, actor)
         if req.scope.get("query_string"):
             api.reject(400)
         if task == "page":
-            return Response(PAGE.read_bytes(), headers=api.SAFE, media_type="text/html")
+            return api.html_response(PAGE.read_bytes())
         if (req.headers.getlist("x-maimi-hr") != ["1"]
                 or req.headers.get("sec-fetch-site", "same-origin") != "same-origin"):
             api.reject(403, DENIED)
@@ -386,9 +410,9 @@ def _handle(req, task, raw=b""):
         if not origin or req.headers.getlist("origin") != [origin]:
             api.reject(403, DENIED)
         if task == "authorize":
-            return
+            return user
         if task == "export":
-            return _export(req, actor, raw)
+            return _prepare_export(raw)
         with locked():
             result = _edit(raw, _manager(req, actor))
         return JSONResponse(result, headers=api.SAFE)
@@ -408,8 +432,30 @@ def state(request: Request):
     return _handle(request, "state")
 
 
+async def _recheck_manager(request, user):
+    # The original identity was resolved before the body arrived. Require
+    # the same live browser identity and current manager rights at handoff.
+    try:
+        live = await iam_oauth.authenticate_request(request)
+        if await run_in_threadpool(_manager, request, live) != user:
+            api.reject(403, DENIED)
+    except iam_oauth.IAMFailure as exc:
+        api.reject(exc.status if exc.status in (401, 403) else 503, "请重新核对登录状态。")
+    except HTTPException:
+        raise
+    except Exception:
+        api.reject(503, "请重新核对登录状态。")
+
+
+def _release_after_build(task):
+    # A cancelled request cannot stop a workbook already running in a thread.
+    _EXPORT.release()
+    if not task.cancelled():
+        task.exception()
+
+
 async def _post(request, task, limit):
-    await run_in_threadpool(_handle, request, "authorize")
+    user = await run_in_threadpool(_handle, request, "authorize")
     if (request.headers.get("content-type", "").partition(";")[0].strip().lower() != "application/json"
             or request.headers.get("content-encoding", "identity") != "identity"):
         api.reject(415)
@@ -418,7 +464,24 @@ async def _post(request, task, limit):
         if len(raw) + len(block) > limit:
             api.reject(413)
         raw.extend(block)
-    return await run_in_threadpool(_handle, request, task, bytes(raw))
+    if task == "apply":
+        await _recheck_manager(request, user)
+        return await run_in_threadpool(_handle, request, task, bytes(raw))
+
+    # Only a capacity permit spans awaits. No file or database lock is held.
+    if not _EXPORT.acquire(blocking=False):
+        api.reject(429, "正在导出另一份清单，请稍后再试。")
+    build = None
+    try:
+        build = asyncio.create_task(run_in_threadpool(_handle, request, "export", bytes(raw)))
+        prepared = await asyncio.shield(build)
+        await _recheck_manager(request, user)
+        return await run_in_threadpool(_finish_export, prepared)
+    finally:
+        if build is not None and not build.done():
+            build.add_done_callback(_release_after_build)
+        else:
+            _EXPORT.release()
 
 
 @router.post(PREFIX + "apply")

@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 /** Company policy is host configuration, never a browser preference. */
 export const CONTEXT_ROUTES = Object.freeze(['detail','fleet','skills','backfill','attachment','balance'].map(x=>'/api/dsh-context/'+x));
-export const VERSIONS = Object.freeze({dsh:'0.4.0-rc.2',sidebar:'0.28.2',genui:'0.15.0',background:'0.4.3',browser:'0.4.1',im:'5.10.0'});
+export const VERSIONS = Object.freeze({dsh:'0.4.0-rc.2',sidebar:'0.28.2',genui:'0.15.0',background:'0.4.3',browser:'0.4.1',im:'5.10.0',desktopPilot:'1.1.0'});
 export const PLUGIN_MANAGER_BLOCKED_METHODS=Object.freeze(['setVersionExemption','setPluginEnabled','setBundleEnabled','installBundle','cancelInstall','removeBundle','inspect']);
 export function installPluginManagerFence(ctx) {
  ctx.inject(['pluginManager'],scope=>{
@@ -16,6 +16,7 @@ export function installPluginManagerFence(ctx) {
  });
 }
 export const CATALOG = Object.freeze([
+ {name:'maimi-desktop-pilot',version:VERSIONS.desktopPilot,surfaces:['desktop'],state:'managed',purpose:'麦米桌面操控助手',restrictions:['仅限 Windows 桌面','需要公司技能授权与本机确认','停止后解除窗口绑定']},
  {name:'@changfenhuang/dsh-genui',version:VERSIONS.genui,surfaces:['web','desktop'],state:'managed',purpose:'交互图表、表格和流程图',restrictions:['界面表单状态仅内存，聊天仍遵循历史清理','无外部媒体自动加载','不自动反复请求模型修复']},
  {name:'@wxg-prc-cpg/browser-skill-dsh-plugin',version:VERSIONS.browser,surfaces:['desktop'],state:'installed-not-configured',purpose:'本机浏览器操作',restrictions:['需本机程序与扩展完成配对','未配对不注册浏览器执行工具','不加载到网页版']},
  {name:'dsh-better-sidebar',version:VERSIONS.sidebar,surfaces:['desktop'],state:'managed',purpose:'文件、Git与预览',restrictions:['仅本机用户权限','本机任务遵循原生权限与确认设置']},
@@ -27,7 +28,7 @@ export function surfaceOf(config={}) {
  if(!['web','desktop'].includes(config.surface))throw Error('MANAGED_PLUGIN_SURFACE_REQUIRED');
  return config.surface;
 }
-export function publicCatalog(surface){surfaceOf({surface});return {schema:'maimi-r73-managed-plugin-catalog/v1',runtime:VERSIONS.dsh,dynamic_installation:surface==='desktop',plugins:CATALOG.map(x=>({...x,available:x.surfaces.includes(surface)}))};}
+export function publicCatalog(surface){surfaceOf({surface});return {schema:'maimi-r73-managed-plugin-catalog/v1',runtime:VERSIONS.dsh,dynamic_installation:surface==='desktop',plugins:CATALOG.filter(x=>surface==='desktop'||x.name!=='maimi-desktop-pilot').map(x=>({...x,available:x.surfaces.includes(surface)}))};}
 
 /** Reject foreign session IDs before the upstream custom route can read a log.
  * The cloud gateway additionally binds the employee and active client lease.

@@ -130,6 +130,14 @@ body:has(dialog[open]) main { visibility: hidden; }
   .mark { width: min(100%, 60vh); margin-bottom: 12px; }
   .code, .actions:has(button:not([hidden])) { margin-top: 14px; }
 }
+/* Keep the recovery action and diagnostics in view on shorter windows. */
+@media (max-height: 720px) {
+  .panel:has(#reopen:not([hidden])) { padding-bottom: 0; }
+  .panel:has(#reopen:not([hidden])) .mark { width: min(100%, 45vh); }
+}
+@media (max-height: 540px) {
+  .panel:has(#reopen:not([hidden])) .mark { display: none; }
+}
 @media (max-height: 470px) { .mark { display: none; } }
 /* One reveal, independent of authentication and workspace readiness. The logo
    uses the existing green artwork; only its alpha changes. */

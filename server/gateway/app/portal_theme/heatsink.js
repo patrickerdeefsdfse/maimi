@@ -61,10 +61,12 @@
     mfrKnown: null,
   };
   const sState = {page: 1, size: 24, lastItems: []};
-  let matchState = {criteria: null, items: [], targetMeter: null, L: 100};
+  let matchState = {criteria: null, items: [], totalCount: 0, targetMeter: null, L: 100};
   const compareSet = new Set();
   let detailScale = 1;
   let toastTimer = null;
+  let editingSnapshot = null;
+  let aclBusy = false;
   let aclState = {revision: 0, admins: [], users: [], selected: new Set()};
 
   function showToast(msg) {
@@ -107,7 +109,8 @@
   }
 
   function csvCell(v) {
-    const s = String(v == null ? '' : v);
+    let s = String(v == null ? '' : v);
+    if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s) && !/^[+-]\d+(?:\.\d+)?$/.test(s)) s = "'" + s;
     return /[",\n\r]/.test(s) ? ('"' + s.replace(/"/g, '""') + '"') : s;
   }
 
@@ -139,6 +142,9 @@
     let data = null;
     try { data = await res.json(); } catch {}
     if (!res.ok) {
+      if (res.status === 401) {
+        showGate('登录已过期，请重新登录', '当前会话已失效，请重新登录公司账号后重试。', {showLogin: true, showBack: true});
+      }
       const err = new Error((data && data.detail) || '操作失败，请稍后重试。');
       err.status = res.status;
       throw err;
@@ -443,6 +449,7 @@
         if (Math.abs(w - h) > 1e-6) orients.push([h, w, '旋转90°']);
       } else orients = [[w, h, '正向']];
       let best = null;
+      const hasDim = Boolean(opts.W || opts.H);
       for (const [pw, ph, oname] of orients) {
         const dw = (opts.W && pw != null) ? Math.abs(pw - opts.W) / opts.W : null;
         const dh = (opts.H && ph != null) ? Math.abs(ph - opts.H) / opts.H : null;
@@ -458,9 +465,16 @@
           wmScore = 100 * Math.exp(-2.5 * Math.pow(wmDev / wtol, 2));
         }
         let base;
-        if (targetMeter != null && wmScore != null) base = dwWeight * dimScore + (1 - dwWeight) * wmScore;
-        else if (targetMeter != null) base = dimScore * 0.78;
-        else base = dimScore;
+        if (!hasDim && targetMeter != null) {
+          if (wmScore == null) continue;
+          base = wmScore;
+        } else if (targetMeter != null && wmScore != null) {
+          base = dwWeight * dimScore + (1 - dwWeight) * wmScore;
+        } else if (targetMeter != null) {
+          base = dimScore * 0.78;
+        } else {
+          base = dimScore;
+        }
         const prefAdj = ser === 'A' ? 3 : (ser === 'C' ? -10 : 0);
         const rotPen = oname === '旋转90°' ? 1.5 : 0;
         const score = Math.round(Math.max(0, Math.min(100, base + prefAdj - rotPen)) * 100) / 100;
@@ -509,14 +523,14 @@
 
   function runMatch() {
     const inp = getMatchInputs();
-    if (!inp.W && !inp.H && !inp.weight && !inp.geo.fin && !inp.geo.base && !inp.geo.area) {
+    if (!inp.W && !inp.H && !inp.weight && !inp.geo.fin && !inp.geo.base && !inp.geo.area && !inp.geo.wave) {
       showToast('请至少输入截面宽 W、截面高 H、参考重量或任一几何条件。');
       return;
     }
     if (!inp.classes.size) { showToast('请至少勾选一个优选类别。'); return; }
     if (!inp.mfrs.size) { showToast('请至少勾选一个厂家来源。'); return; }
     const r = matchProfiles(inp);
-    matchState = {criteria: inp, items: r.items.slice(0, 20), targetMeter: r.targetMeter, L: r.L};
+    matchState = {criteria: inp, items: r.items.slice(0, 20), totalCount: r.items.length, targetMeter: r.targetMeter, L: r.L};
     renderMatchResults();
   }
 
@@ -545,7 +559,7 @@
       el('div', '参与类别：' + clsText + ' · 厂家：' + mfrText + ' · ' +
         (inp.incDep ? '含报废/不建议型材' : '已自动排除报废/废弃/不建议型材') +
         ' · 尺寸权重 ' + Math.round(inp.dwWeight * 100) + '% / 重量权重 ' + Math.round((1 - inp.dwWeight) * 100) +
-        '% · 显示前 ' + matchState.items.length + ' 名')
+        '% · 共匹配 ' + matchState.totalCount + ' 条，显示前 ' + matchState.items.length + ' 名')
     );
     const gtext = geoDesc(inp.geo);
     if (gtext) hero.append(el('div', gtext, 'match-hero-geo'));
@@ -846,8 +860,16 @@
       const copyBtn = el('button', '复制定位命令序列', 'btn small mt-8');
       copyBtn.type = 'button';
       copyBtn.addEventListener('click', async () => {
-        try { await navigator.clipboard.writeText(cadCmd); showToast('已复制 AutoCAD 定位命令'); }
-        catch { showToast('复制失败，请手动复制坐标：' + cx + ',' + cy); }
+        try {
+          await navigator.clipboard.writeText(cadCmd);
+          const orig = copyBtn.textContent;
+          copyBtn.textContent = '已复制 ✓';
+          setTimeout(() => { if (copyBtn.isConnected) copyBtn.textContent = orig; }, 1800);
+          showToast('已复制 AutoCAD 定位命令');
+        } catch {
+          copyBtn.textContent = '复制失败，请手动复制';
+          showToast('复制失败，请手动复制坐标：' + cx + ',' + cy);
+        }
       });
       cad.append(d1, d2, copyBtn);
       left.append(cad);
@@ -933,12 +955,17 @@
     const p = state.byId.get(id);
     if (!p) return;
     const L = parseFloat($('m-L').value) || 100;
-    const meter = p.meter_kg_m || 0.5;
     $('m-W').value = p.w != null ? p.w : (p.spec_w != null ? p.spec_w : '');
     $('m-H').value = p.h != null ? p.h : (p.spec_h != null ? p.spec_h : '');
     $('m-wunit').value = 'piece_g';
-    $('m-weight').value = Math.round(meter * L * 10) / 10;
-    for (const cb of document.querySelectorAll('.m-cls')) cb.checked = (cb.value === 'A' || cb.value === 'B');
+    $('m-weight').value = p.meter_kg_m != null ? Math.round(p.meter_kg_m * L * 10) / 10 : '';
+    for (const gid of ['m-fin', 'm-base', 'm-area']) $(gid).value = '';
+    $('m-wave').value = '';
+    const ser = seriesOf(p);
+    const mf = mfrOf(p);
+    for (const cb of document.querySelectorAll('.m-cls')) cb.checked = (cb.value === 'A' || cb.value === 'B' || cb.value === ser);
+    for (const cb of document.querySelectorAll('.m-mfr')) { if (cb.value === mf) cb.checked = true; }
+    if (isDep(p)) $('m-incdep').checked = true;
     switchTab('match');
     runMatch();
   }
@@ -1031,10 +1058,11 @@
     renderSearch();
   }
 
-  function gotoMfrFilter(mfr) {
+  function gotoMfrFilter(mfr, series = '') {
     switchTab('search');
     resetSearchFilters(false);
     $('s-mfr').value = mfr;
+    if (series && series !== '未分系列') $('s-q').value = series;
     renderSearch();
   }
 
@@ -1113,7 +1141,9 @@
     for (const k of ['厂家 / 系列', '记录数', '有截面预览', '有面积', '有米重', '操作']) h2.append(el('th', k));
     const b2 = t2.createTBody();
     for (const [k, v] of Object.entries(s.by_vendor_series || {}).sort((a, b) => b[1] - a[1])) {
-      const [mf, vs] = k.split(' / ');
+      const sepIdx = k.indexOf(' / ');
+      const mf = sepIdx >= 0 ? k.slice(0, sepIdx) : k;
+      const vs = sepIdx >= 0 ? k.slice(sepIdx + 3) : '未分系列';
       const rows = state.profiles.filter(p => isVendor(p) && mfrOf(p) === mf && (p.vendor_series || '未分系列') === vs);
       const tr = b2.insertRow();
       const c0 = tr.insertCell();
@@ -1124,7 +1154,7 @@
       tr.insertCell().textContent = String(rows.filter(r => r.meter_kg_m != null).length);
       const btn = el('button', '查看', 'btn small');
       btn.type = 'button';
-      btn.addEventListener('click', () => gotoMfrFilter(mf));
+      btn.addEventListener('click', () => gotoMfrFilter(mf, vs));
       tr.insertCell().append(btn);
     }
     const w2 = el('div', null, 'table-scroll');
@@ -1344,7 +1374,14 @@
       if (cols.length > heads.length) throw new Error('CSV 数据列超出表头，请检查文件。');
       const r = Object.create(null);
       heads.forEach((h, i) => { r[h] = cols[i] || ''; });
-      const get = (...ns) => { for (const n of ns) if (r[n] != null && String(r[n]).trim() !== '') return r[n]; return ''; };
+      const get = (...ns) => {
+        for (const n of ns) {
+          if (r[n] != null && String(r[n]).trim() !== '') {
+            return String(r[n]).replace(/^'(?=[=+\-@\t\r])/, '');
+          }
+        }
+        return '';
+      };
       const waveText = get('波浪齿');
       const wave = /^有/.test(waveText) ? 'yes' : /^无/.test(waveText) ? 'no' : 'unknown';
       const srcText = get('波浪齿判定来源');
@@ -1442,6 +1479,10 @@
         throw new Error('没有可导入的记录或预览图');
       }
       const effectiveMode = (mode === 'replace' && jsonCount > 0) ? 'replace' : 'merge';
+      if (mode === 'replace' && jsonCount === 0) {
+        logs.push('提示：仅 JSON 文件支持整库替换，本次 CSV/SVG 将按合并模式导入。');
+        showToast('仅 JSON 文件支持整库替换，本次将按合并模式导入');
+      }
       if (effectiveMode === 'replace' && !confirm('整库替换将只保留本次导入的记录，并同步给所有授权成员。建议先导出当前库 JSON 备份。是否继续？')) {
         status.textContent = '已取消整库替换。';
         return;
@@ -1466,6 +1507,7 @@
   }
 
   function clearManualForm() {
+    editingSnapshot = null;
     for (const id of ['u-code','u-id','u-mfr','u-vseries','u-w','u-h','u-area','u-meter','u-fin','u-base','u-models','u-notes']) {
       $(id).value = '';
     }
@@ -1487,7 +1529,17 @@
     };
     for (const [k, v] of Object.entries(vals)) $(k).value = v == null ? '' : String(v);
     $('u-wave').value = p.wave_fin || 'unknown';
-    $('u-wavesource').value = ['manual', 'note', 'geometry'].includes(p.wave_fin_source) ? p.wave_fin_source : 'manual';
+    const uiWaveSource = ['manual', 'note', 'geometry'].includes(p.wave_fin_source) ? p.wave_fin_source : 'manual';
+    $('u-wavesource').value = uiWaveSource;
+    editingSnapshot = {
+      id: p.id,
+      w: $('u-w').value.trim(), h: $('u-h').value.trim(),
+      area: $('u-area').value.trim(), meter: $('u-meter').value.trim(),
+      fin: $('u-fin').value.trim(), base: $('u-base').value.trim(),
+      wave: $('u-wave').value, uiWaveSource,
+      dim_source: p.dim_source, area_conf: p.area_conf,
+      thickness_conf: p.thickness_conf, wave_fin_source: p.wave_fin_source,
+    };
   }
 
   async function saveManualProfile(event) {
@@ -1502,13 +1554,20 @@
       return;
     }
     if (state.byId.has(id) && !confirm('记录 ' + id + ' 已存在，是否覆盖服务端记录？')) return;
+    const snap = (editingSnapshot && editingSnapshot.id === id) ? editingSnapshot : null;
+    const wVal = val('u-w'), hVal = val('u-h'), areaVal = val('u-area'), meterVal = val('u-meter');
+    const finVal = val('u-fin'), baseVal = val('u-base');
+    const waveVal = $('u-wave').value, waveSrcVal = $('u-wavesource').value;
     const raw = {
       id, code, manufacturer: val('u-mfr') || '麦格米特', vendor_series: val('u-vseries'),
-      w: val('u-w'), h: val('u-h'), area_mm2: val('u-area'), meter_kg_m: val('u-meter'),
-      fin_thickness_mm: val('u-fin'), base_thickness_mm: val('u-base'),
-      wave_fin: $('u-wave').value, wave_fin_source: $('u-wavesource').value,
+      w: wVal, h: hVal, area_mm2: areaVal, meter_kg_m: meterVal,
+      fin_thickness_mm: finVal, base_thickness_mm: baseVal,
+      wave_fin: waveVal,
+      wave_fin_source: (snap && snap.wave === waveVal && snap.uiWaveSource === waveSrcVal && snap.wave_fin_source) ? snap.wave_fin_source : waveSrcVal,
       models: val('u-models'), notes: val('u-notes'),
-      thickness_conf: 'manual', area_conf: 'manual', dim_source: 'manual',
+      thickness_conf: (snap && snap.fin === finVal && snap.base === baseVal && snap.thickness_conf) ? snap.thickness_conf : 'manual',
+      area_conf: (snap && snap.area === areaVal && snap.meter === meterVal && snap.area_conf) ? snap.area_conf : 'manual',
+      dim_source: (snap && snap.w === wVal && snap.h === hVal && snap.dim_source) ? snap.dim_source : 'manual',
     };
     const body = {revision: state.revision, profile: raw};
     const svgFile = $('u-svg').files[0];
@@ -1519,6 +1578,7 @@
     $('u-save-btn').disabled = true;
     try {
       const res = await apiPost('profile', body);
+      editingSnapshot = null;
       await loadLibrary(true);
       switchTab('search');
       resetSearchFilters(false);
@@ -1548,9 +1608,15 @@
 
   function syncAclBulkButtons() {
     const n = aclState.selected.size;
-    $('acl-sel-read').disabled = n === 0;
-    $('acl-sel-edit').disabled = n === 0;
-    $('acl-sel-remove').disabled = n === 0;
+    $('acl-sel-read').disabled = aclBusy || n === 0;
+    $('acl-sel-edit').disabled = aclBusy || n === 0;
+    $('acl-sel-remove').disabled = aclBusy || n === 0;
+    for (const id of ['acl-add', 'acl-disable', 'acl-restore', 'acl-remove']) {
+      if ($(id)) $(id).disabled = aclBusy;
+    }
+    for (const b of $('acl-tbody').querySelectorAll('button')) b.disabled = aclBusy;
+    const base = $('acl-count').dataset.base || '';
+    if (base) $('acl-count').textContent = n > 0 ? base + ' · 已勾选 ' + n + ' 人' : base;
   }
 
   function renderAclTable() {
@@ -1558,7 +1624,9 @@
     const filtered = aclState.users.filter(u =>
       !q || u.user.includes(q) || (u.note || '').toUpperCase().includes(q) ||
       (u.admin ? '管理员' : (u.role === 'edit' ? '维护' : '查看')).includes(q));
-    $('acl-count').textContent = '共 ' + aclState.users.length + ' 人（当前显示 ' + filtered.length + ' 人）';
+    const base = '共 ' + aclState.users.length + ' 人（当前显示 ' + filtered.length + ' 人）';
+    $('acl-count').dataset.base = base;
+    $('acl-count').textContent = base;
     const tbody = $('acl-tbody');
     tbody.replaceChildren(...filtered.map(u => {
       const tr = document.createElement('tr');
@@ -1620,7 +1688,10 @@
   }
 
   async function submitAcl(action, users, extra = {}) {
+    if (aclBusy) return;
     if (!users.length) { setAclFeedback('请先填写或勾选至少一个工号。', true); return; }
+    aclBusy = true;
+    syncAclBulkButtons();
     setAclFeedback('正在保存权限变更…');
     try {
       await apiPost('access', Object.assign({action, users, revision: aclState.revision}, extra));
@@ -1629,6 +1700,9 @@
       setAclFeedback((labels[action] || '已更新') + ' ' + users.length + ' 个工号的权限。');
     } catch (err) {
       setAclFeedback(err.message || '权限更新失败，请刷新后重试。', true);
+    } finally {
+      aclBusy = false;
+      syncAclBulkButtons();
     }
   }
 
@@ -1756,7 +1830,9 @@
   });
 
   $('search-form').addEventListener('submit', e => { e.preventDefault(); sState.page = 1; renderSearch(); });
-  $('s-sort').addEventListener('change', () => { sState.page = 1; renderSearch(); });
+  for (const sid of ['s-sort', 's-cls', 's-form', 's-mfr', 's-wave', 's-wavesource', 's-incdep']) {
+    $(sid).addEventListener('change', () => { sState.page = 1; renderSearch(); });
+  }
   $('s-reset').addEventListener('click', () => resetSearchFilters(true));
   $('s-export').addEventListener('click', () => exportProfilesCsv(computeSearch(), '散热器型材搜索汇总.csv'));
 
@@ -1799,7 +1875,8 @@
     if (e.target.checked) {
       const q = ($('acl-filter').value || '').trim().toUpperCase();
       for (const u of aclState.users) {
-        if (!u.admin && (!q || u.user.includes(q) || (u.note || '').toUpperCase().includes(q))) {
+        const roleText = u.admin ? '管理员' : (u.role === 'edit' ? '维护' : '查看');
+        if (!u.admin && (!q || u.user.includes(q) || (u.note || '').toUpperCase().includes(q) || roleText.includes(q))) {
           aclState.selected.add(u.user);
         }
       }

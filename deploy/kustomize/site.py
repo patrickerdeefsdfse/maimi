@@ -195,9 +195,32 @@ def check_gateway_mounts(pod_spec):
 
 
 def check_ew_address(value):
-    endpoint = ipaddress.ip_network(value)
-    if endpoint.version != 4 or endpoint.prefixlen != 32:
-        raise ValueError('EW egress must specify a single IPv4 address with /32')
+    try:
+        endpoint = ipaddress.IPv4Network(value)
+    except (ValueError, TypeError):
+        raise ValueError('EW egress must specify a single routable IPv4 address with /32') from None
+    ip = endpoint.network_address
+    if (endpoint.prefixlen != 32 or value != str(endpoint) or ip.is_unspecified or ip.is_loopback
+            or ip.is_link_local or ip.is_multicast or ip.is_reserved):
+        raise ValueError('EW egress must specify a single routable IPv4 address with /32')
+
+
+def check_public_worker_egress(settings):
+    cidr = settings.get('/spec/egress/0/to/0/ipBlock/cidr')
+    exceptions = settings.get('/spec/egress/0/to/0/ipBlock/except')
+    try:
+        base_net = ipaddress.IPv4Network(cidr)
+    except (ValueError, TypeError):
+        raise ValueError('invalid public worker egress cidr') from None
+    if cidr != str(base_net) or not isinstance(exceptions, list) or not exceptions:
+        raise ValueError('public worker egress requires explicit IPv4 except ranges')
+    for item in exceptions:
+        try:
+            net = ipaddress.IPv4Network(item)
+        except (ValueError, TypeError):
+            raise ValueError('invalid public worker egress except cidr') from None
+        if item != str(net):
+            raise ValueError('invalid public worker egress except cidr')
 
 
 def check_material_address(value):
@@ -354,6 +377,21 @@ def check_release(source, values):
             raise ValueError('MAIMI_GATEWAY_BUILD does not match gateway image')
         if release_env(pod, 'gateway', 'MAIMI_DSH_BASELINE') != DSH_RUNTIME:
             raise ValueError('MAIMI_DSH_BASELINE does not match release runtime')
+        for init_c in pod.get('initContainers', []):
+            if init_c.get('name') == 'private-config':
+                if init_c.get('image') != image:
+                    raise ValueError('gateway private-config initContainer image does not match gateway image')
+
+    orders_ident = 'maimi-production/Deployment/sales-orders'
+    if (source/'base'/(orders_ident+'.json')).is_file():
+        orders_pod = bound_pod(source, orders_ident, values)
+        orders_image = next(c['image'] for c in orders_pod['containers'] if c['name'] == 'sales-orders')
+        image_digest(orders_image)
+        release_file = source.parent.parent / 'server' / 'release.json'
+        if release_file.is_file():
+            expected_orders = json.loads(release_file.read_bytes()).get('deployed_components', {}).get('orders', {}).get('image')
+            if expected_orders and orders_image != expected_orders:
+                raise ValueError('sales-orders Deployment image does not match server/release.json')
 
     # Only the mounted admission is active. Historical ConfigMaps can describe older releases.
     for role, ident in MANAGERS.items():
@@ -399,6 +437,9 @@ def render(source, site_values, target):
         raise ValueError('site values do not match template bindings')
     if EW_POLICY in schema:
         check_ew_address(values[EW_POLICY][EW_CIDR])
+    public_egress = 'maimi-production-execution/NetworkPolicy/public-worker-web-egress'
+    if public_egress in schema:
+        check_public_worker_egress(values[public_egress])
     if GATEWAY_POLICY in schema:
         spec = json.loads((source/'base'/(GATEWAY_POLICY+'.json')).read_bytes())['spec']
         check_model_egress(spec)

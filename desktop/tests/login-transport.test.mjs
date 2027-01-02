@@ -126,6 +126,33 @@ test('time spent confirming counts toward login expiry; stale requests do not po
   assert.equal(calls.length,1);
 });
 
+test('browser recovery is opt-in and ends on both successful exchange and denial',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:100_000});
+  for(const capability of [undefined,'true',true]){
+    for(const approved of [false,true]){
+      let details;
+      const {api,calls}=desktop(async path=>{
+        if(path.endsWith('/start')){
+          t.mock.timers.tick(15_000);
+          return Response.json({...await offer().json(),browser_reopen:capability});
+        }
+        assert.equal(details.signal.aborted,false);
+        return approved
+          ?Response.json({token_type:'bearer',access_token:'fixture',expires_in:300,user:{user_no:'sample'}})
+          :Response.json({detail:'desktop_flow_unavailable'},{status:410});
+      });
+      const deadline=Date.now()+300_000;
+      const login=api.signIn(async(_,value)=>{details=value;});
+      if(approved)await login;
+      else await assert.rejects(login,e=>api.loginProblem(e)==='expired');
+      assert.equal(details.expiresAt,deadline);
+      assert.equal(details.canReopen,capability===true);
+      assert.equal(details.signal.aborted,true);
+      assert.equal(calls.length,2);
+    }
+  }
+});
+
 test('cancel during start never opens the browser',async()=>{
   const stop=new AbortController();
   const {api}=desktop(async()=>{stop.abort();return offer();});

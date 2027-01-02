@@ -73,6 +73,14 @@ class PortalHome(unittest.IsolatedAsyncioTestCase):
         os.environ['MAIMI_EW_PORTAL_URL'] = portal
         get = await self.client.get('/')
         self.assertIn(portal, {link.rstrip('/') for link in Links(get.text).targets if link})
+        self.assertEqual(get.text.count(f'href="{portal}" target="_blank" rel="noopener noreferrer"'), 2)
+        for bad in ('http://knowledge.invalid', 'https://knowledge.invalid?x=1', 'javascript:void(0)'):
+            os.environ['MAIMI_EW_PORTAL_URL'] = bad
+            disabled = await self.client.get('/')
+            picker = disabled.text.split('<dialog id="finder"', 1)[1]
+            self.assertIn('aria-disabled="true"', picker)
+            self.assertIn('知识库入口尚未配置', picker)
+            self.assertNotIn(bad, picker)
         self.assertNotIn('internal-service.invalid', get.text)
         self.auth.assert_not_awaited()
 

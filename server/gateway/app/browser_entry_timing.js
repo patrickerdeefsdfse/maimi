@@ -7,6 +7,7 @@ globalThis.maimiLoginEditorHandoff = (() => {
     const iam = location.hash === '#maimi-workspace-return';
     if (document.hidden || location.pathname !== '/maimi/web/' || location.search ||
         (!iam && location.hash)) return () => '';
+    globalThis.maimiEntryPhase?.('start', iam);
     if (iam) history.replaceState(history.state, '', location.pathname);
     const nav = performance.getEntriesByType('navigation')[0];
     if (nav?.type !== 'navigate' || !(nav.responseStart > 0)) return () => '';
@@ -15,6 +16,7 @@ globalThis.maimiLoginEditorHandoff = (() => {
     return () => {
       if (document.hidden || start === null) return '';
       try { sessionStorage.setItem(key, String(start)); } catch { return ''; }
+      globalThis.maimiEntryPhase?.('leave');
       start = null;
       return iam ? '#maimi-editor-sample' : '#maimi-workspace-sample';
     };

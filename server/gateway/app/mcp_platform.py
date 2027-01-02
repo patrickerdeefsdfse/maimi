@@ -1,4 +1,5 @@
 """Personal, service-scoped MCP bridges. Only the same person's IAM browser commits a change."""
+import atexit
 import hashlib
 import hmac
 import json
@@ -37,8 +38,26 @@ PREFIX = 'megmeet:iam:mcp:'
 GRANTS = materials_store.ROOT.parent / '.mcp-grants-v2'
 LEGACY_LIMIT = 8 * 3600
 PREVIEW_TTL = 600
+PREVIEW_TOOLS = ('ce_preview', 'materials_preview')
 AUDIT = logging.getLogger('uvicorn.error')
-_audit_key = secrets.token_bytes(32)
+
+
+def _audit_material():
+    """An optional dedicated, read-only site secret. Never use a grant or IAM key."""
+    source = os.getenv("MAIMI_MCP_AUDIT_KEY_FILE")
+    if source is None:
+        return secrets.token_bytes(32), "process"
+    try:
+        with open(source, "rb") as stream:
+            key = stream.read(33)
+    except OSError:
+        raise RuntimeError("MCP audit key is unreadable") from None
+    if len(key) != 32 or len(set(key)) < 2:
+        raise RuntimeError("Invalid MCP audit key")
+    return key, "site-" + hmac.digest(key, b"maimi-mcp/audit-id/v1", "sha256").hex()[:12]
+
+
+_audit_key, _audit_scope = _audit_material()
 _buckets = OrderedDict()
 _bucket_lock = threading.Lock()
 REVIEW = dict(name='review_status', description='查询本人最近一次修改预览的确认结果。不能替用户确认。',
@@ -102,14 +121,79 @@ def enabled():
             os.getenv('MAIMI_DEPLOYMENT_MODE') == 'production-ha', 404, '服务未启用。')
 
 
+class _Clients:
+    """Bound idle clients only. Never pool authentication or share an active lease."""
+    limit = 4
+    max_idle = 20
+
+    def __init__(self):
+        self.idle = []
+        self.lock = threading.Lock()
+
+    def take(self, key):
+        stale = []
+        found = None
+        with self.lock:
+            while self.idle:
+                deadline, previous, cache = self.idle.pop()
+                if key is not None and key == previous and deadline > time.monotonic():
+                    found = cache
+                    break
+                stale.append(cache)
+        for cache in stale:
+            cache.close()
+        return found
+
+    def release(self, key, cache):
+        if key is not None:
+            with self.lock:
+                if len(self.idle) < self.limit:
+                    self.idle.append((time.monotonic() + self.max_idle, key, cache))
+                    return
+        cache.close()
+
+    def close(self):
+        self.take(None)
+
+
+_clients = _Clients()
+atexit.register(_clients.close)
+if hasattr(os, 'register_at_fork'):
+    os.register_at_fork(after_in_child=_clients.__init__)
+
+
+def _reuse_key():
+    if os.getenv('MAIMI_MCP_REDIS_REUSE') != '1':
+        return None
+    # Include the identity of projected secrets to notice rotations. Never store
+    # secret values or URLs in pool metadata. Fail closed on unavailable files.
+    config = []
+    for name, value in os.environ.items():
+        if name.startswith('MAIMI_REDIS_') or name == 'REDIS_URL':
+            config.append((name, value))
+            if name.endswith('_FILE') and value:
+                info = os.stat(value)
+                config.append((name + '/stat', (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)))
+    return os.getpid(), shared_redis.sync_client, sha(encode(sorted(config)))
+
+
 @contextmanager
 def store():
-    cache = shared_redis.sync_client(os.environ['REDIS_URL'], decode_responses=True,
-                                     socket_timeout=3, socket_connect_timeout=3)
+    key = _reuse_key()
+    cache = _clients.take(key)
+    if cache is None:
+        cache = shared_redis.sync_client(os.environ['REDIS_URL'], decode_responses=True,
+                                         socket_timeout=3, socket_connect_timeout=3)
     try:
+        if key and os.getenv('MAIMI_REDIS_MODE') == 'sentinel' and os.getenv('MAIMI_REDIS_SECURITY_FENCE') == 'postgres-v1':
+            # Never carry a cached quorum vote across security requests.
+            cache.quorum.invalidate()
         yield cache
-    finally:
+    except BaseException:
         cache.close()
+        raise
+    else:
+        _clients.release(key, cache)
 
 
 def slot(user, service, client):
@@ -117,11 +201,11 @@ def slot(user, service, client):
 
 
 def audit(action, actor, subject, service='all', client='all', count=1):
-    # Correlate within one process without writing identities, tokens, slots or payloads.
+    # Record only pseudonyms and a rotation tag. Default scope stays process-local.
     def alias(user):
         return hmac.digest(_audit_key, user.encode(), 'sha256').hex()[:24]
-    AUDIT.info('mcp event=%s actor=%s subject=%s platform=%s client=%s count=%d at=%d',
-               action, alias(actor), alias(subject), service, client, count, int(time.time()))
+    AUDIT.info('mcp event=%s actor=%s subject=%s platform=%s client=%s count=%d at=%d scope=%s',
+               action, alias(actor), alias(subject), service, client, count, int(time.time()), _audit_scope)
 
 
 def throttle(key, rate, burst):
@@ -311,6 +395,7 @@ def valid_ticket(ticket, link):
 
 def catalog(user, cache):
     services, pending = [], []
+    permanent = issuance_enabled()
     for service, (title, description, api) in PLATFORMS.items():
         try:
             api.check_access(user)
@@ -325,13 +410,16 @@ def catalog(user, cache):
             link = grant(cache, sid)
             clients[client] = dict(active=bool(link), expires=link['expires'] if link else 0,
                                    permanent=bool(link and link['expires'] is None))
+            if not permanent and grant_path(sid).exists():
+                # Persistent records, including revocations, must shadow restored mm1 keys.
+                clients[client]['issuancePaused'] = True
             if link and status == 'ready' and service not in ('hr', 'heatsink'):
                 ticket = read_json(cache, 'review:' + sid)
                 if valid_ticket(ticket, link):
                     pending.append(dict(id=ticket['id'], service=service, client=client, expires=ticket['expires']))
         services.append(dict(id=service, title=title, description=description, url=origin()+BASE+service,
                              tools=tools(service), allowed=status=='ready', status=status, clients=clients, configs=templates(service)))
-    return dict(services=services, pending=pending, permanentEnabled=issuance_enabled())
+    return dict(services=services, pending=pending, permanentEnabled=permanent)
 
 
 def manage(user, cache, action, data, session):
@@ -342,13 +430,14 @@ def manage(user, cache, action, data, session):
     sid = slot(user, service, client)
     if action == 'revoke':
         with grant_lock(sid):
-            if grant_path(sid).exists() or issuance_enabled():
+            persistent = grant_path(sid).exists() or issuance_enabled()
+            if persistent:
                 save_grant(cache, sid, None)
             else:
                 cache.delete(PREFIX + 'grant:' + sid)
                 cache.delete(PREFIX + 'review:' + sid)
         audit('revoke', user, user, service, client)
-        return dict(ok=True)
+        return dict(ok=True, persistent=persistent)
     require(action == 'issue')
     PLATFORMS[service][2].check_access(user)
     with grant_lock(sid):
@@ -357,7 +446,7 @@ def manage(user, cache, action, data, session):
         permanent = issuance_enabled()
         require(permanent == data.get('permanent', False), 409, '授权方式已更新，请刷新页面后重新生成。')
         if not permanent:
-            require(not grant_path(sid).exists(), 409, '永久令牌签发暂停，请稍后刷新。')
+            require(not grant_path(sid).exists(), 409, '永久令牌签发已暂停。为保留撤销记录，此连接不能改签临时令牌，请在恢复签发后重试。')
             token = 'mm1.' + sid + '.' + secrets.token_urlsafe(32)
             expires = int(time.time()) + LEGACY_LIMIT
             link = dict(user=user, service=service, client=client, digest=sha(token), expires=expires, binding=binding)
@@ -422,6 +511,8 @@ def administer(request, command, data):
 
 def prepare(cache, sid, link, args, preview):
     if not preview.get('canApply', True):
+        require(grant(cache, sid) == link, 401, '授权已变化，请重新连接。')
+        PLATFORMS[link['service']][2].check_access(link['user'])
         return dict(status='unchanged', preview=preview)
     identifier = secrets.token_hex(16)
     now = int(time.time())
@@ -492,7 +583,7 @@ def call_tool(cache, service, sid, link, name, args):
             return dict(status='pending')
         return dict(status='unknown', message='未确认结果。请先核对实际数据，不要重复提交。')
     result = PLATFORMS[service][2].call(link['user'],name,args)
-    if name in ('ce_preview','materials_preview'):
+    if name in PREVIEW_TOOLS:
         return prepare(cache,sid,link,args,result)
     return result
 
@@ -535,9 +626,17 @@ def rpc(msg, cache, service, sid, link):
             if isinstance(data,dict):
                 result['structuredContent'] = data
         except HTTPException as ex:
+            if ex.status_code == 401:
+                raise
             result = dict(content=[dict(type='text',text=ex.detail if isinstance(ex.detail,str) else '操作未完成。')],isError=True)
         except Exception:
             result = dict(content=[dict(type='text',text='结果暂时无法确认，请先核对原数据。')],isError=True)
+        if not result['isError']:
+            if name not in PREVIEW_TOOLS:
+                # A read can overlap revocation, rotation or a change of access.
+                # Check the exact link authenticated at entry. Never replay a tool.
+                require(grant(cache, sid) == link, 401, '授权已变化，请重新连接。')
+            PLATFORMS[service][2].check_access(link['user'])
     else:
         return err(-32601,'Method not found')
     return response(dict(jsonrpc='2.0',id=ident,result=result))

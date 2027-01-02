@@ -1,4 +1,5 @@
 import gzip
+import json
 import os
 import re
 from unittest.mock import patch
@@ -18,6 +19,14 @@ class WorkspaceProgramRollover(unittest.IsolatedAsyncioTestCase):
 
     def test_prior_deployed_urls_keep_exact_bytes_when_assets_are_bundled(self):
         theme = cosmic_entry.THEME
+        originals = json.loads((theme / 'portal_201.json').read_bytes())
+        self.assertEqual(set(originals), {'home.css', 'home.js', 'waiting.css', 'ce.js',
+                                          'heatsink.css', 'heatsink.js', 'materials.js'})
+        for name, source in originals.items():
+            data = source.encode()
+            url = cosmic_entry.PREFIX + hashlib.sha256(data).hexdigest()[:20] + '-' + name
+            self.assertIn(url, web.PUBLIC_WEB_PATHS)
+            self.assertEqual(cosmic_entry.ASSETS[url][0], data)
         aliases = {
             "sibling-departments.css": "departments.css",
             "sibling-home.css": "home.css", "sibling-home.js": "home.js",
@@ -40,7 +49,8 @@ class WorkspaceProgramRollover(unittest.IsolatedAsyncioTestCase):
 
     async def test_previous_and_current_immutable_programs_have_their_advertised_bytes(self):
         urls = (web._PRIOR_WORKSPACE_URL, web._V1_WORKSPACE_URL, web._SITE_V1_URL, web.WORKSPACE_URL, *web._R4_REPRESENTATIONS)
-        self.assertEqual(len(set(urls)), 13)
+        self.assertEqual(len(set(urls)), 15)
+        self.assertIn(web._WORKSPACE_201_URL, urls)
         self.assertEqual(web._LEGACY_WORKSPACE_URL, '/maimi/web/static/8f87f70433fd3f94ebd5c64e5b6a68f6fedc8101933ab3063a04dedbfe2dd399-workspace.js')
         self.assertIn('/maimi/web/static/d9680dc94015a31af6ad550fbf9c86a2a877943b1b156cb4e934e40516020b37-workspace.js', urls)
         self.assertIn('/maimi/web/static/d0160901fe7234f55082416c1b1af678bf84a21b89744ff90af99328ffa97cc9-workspace.js', urls)
@@ -73,7 +83,13 @@ class WorkspaceProgramRollover(unittest.IsolatedAsyncioTestCase):
                 hinted = re.compile(r'<link rel="prefetch" [^>]*href="([^"]+)"')
                 home_links = hinted.findall(home.body.decode())
                 links = hinted.findall(waiting.body.decode())
-                self.assertEqual(home_links, [] if save_data else [web.ENTRY_PROGRAM_URL])
+                self.assertEqual(home_links, [] if save_data else [
+                    web.ENTRY_PROGRAM_URL, cosmic_entry.WAITING_URLS['waiting.css'],
+                    cosmic_entry.WAITING_URLS['waiting.js']])
+                self.assertEqual(b'rel="preload" as="image"' in home.body, not save_data)
+                for url in home_links[1:]:
+                    self.assertIn(url, web.PUBLIC_WEB_PATHS)
+                    self.assertIn(url.encode(), waiting.body)
                 if save_data:
                     self.assertEqual(links, [])
                 else:

@@ -42,7 +42,16 @@ export async function relayAttachment(req,res,{scopes,token,modelBase,readJson})
  }
  // Recheck after body transfer, before quota admission/publication.
  await scopes.resolve(scope.session);
- const response=await fetch(new URL(path,modelBase),{method,redirect:'error',headers,body,signal:AbortSignal.timeout(30000)});
- const bytes=Buffer.from(await response.arrayBuffer());if(bytes.length>32*1024*1024)throw Error('attachment response too large');
+ const response=await fetch(new URL(path,modelBase),{method,redirect:'error',headers,body,signal:AbortSignal.timeout(42000)});
+ const maxBytes=32*1024*1024;
+ const respLen=response.headers.get('content-length');
+ if(respLen&&(!/^[0-9]{1,8}$/.test(respLen)||Number(respLen)>maxBytes)){await response.body?.cancel();throw Error('attachment response too large');}
+ const chunks=[];let total=0;
+ for await(const chunk of response.body??[]){
+  total+=chunk.byteLength;
+  if(total>maxBytes){await response.body?.cancel();throw Error('attachment response too large');}
+  chunks.push(chunk);
+ }
+ const bytes=Buffer.concat(chunks,total);
  res.writeHead(response.status,{'Content-Type':response.headers.get('content-type')||'application/json','Content-Length':String(bytes.length),'Cache-Control':'no-store'});res.end(bytes);
 }

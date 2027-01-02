@@ -426,10 +426,10 @@ BrandingText "麦米办公助手"
         ${EndIf}
       ${EndIf}
       IntOp $R0 $R0 + 1
-      ${If} $R0 < 20
+      ${If} $R0 < 60
         !ifdef MAIMI_PAYLOAD_ENTRIES
           ${IfNot} ${Silent}
-            SendMessage $mui.InstFilesPage.Text 0x000C 0 "STR:等待麦米退出  ·  请保存工作并完全退出麦米（$R0/20）"
+            SendMessage $mui.InstFilesPage.Text 0x000C 0 "STR:等待麦米退出  ·  请保存工作并完全退出麦米（$R0/60）"
           ${EndIf}
         !endif
         Sleep 500

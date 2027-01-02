@@ -207,10 +207,10 @@ def summarize(rows):
         total = sum(counts.get(metric, (0, 0))[0] for metric in METRICS)
         if not total:
             continue
-        def percentile(q):
-            position = math.ceil(total * q)
+        def percentile(q, *, _total=total, _counts=counts):
+            position = math.ceil(_total * q)
             for index, metric in enumerate(METRICS):
-                count, high = counts.get(metric, (0, 0))
+                count, high = _counts.get(metric, (0, 0))
                 position -= count
                 if position <= 0:
                     return min(high, BOUNDS_MS[index]) if index < len(BOUNDS_MS) else high

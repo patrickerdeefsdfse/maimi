@@ -3,10 +3,17 @@
   const endpoint = '/v1/iam/web-activity';
   const request = window.fetch.bind(window);
   let timer, lastSent = 0, inFlight = false, touched = false, trailing;
-  let confirmed = false, dialog;
+  let confirmed = false, dialog, dismissed = false, banner;
   const passivePage = ['/maimi/', '/maimi/plugins/', '/maimi/monitor/'].includes(location.pathname);
+  function loginUrl() {
+    let dest = ['/maimi/monitor/', '/maimi/plugins/', '/maimi/admin/', '/v1/personal-cloud/history/view'].includes(location.pathname)
+      ? location.pathname : '/maimi/web/';
+    if (dest === '/maimi/admin/' && ['skills','logs','monitor','system','mcp'].includes(document.body.dataset.tab))
+      dest += '?view=' + document.body.dataset.tab;
+    return '/v1/iam/login?return_to=' + encodeURIComponent(dest);
+  }
   function expired() {
-    if (dialog || (!confirmed && passivePage)) return;
+    if (dialog || dismissed || (!confirmed && passivePage)) return;
     clearTimeout(timer);
     clearTimeout(trailing);
     window.dispatchEvent(new Event('maimi:web-session-ended'));
@@ -18,21 +25,39 @@
     copy.textContent = '当前网页版会话已结束。重新加载后可继续使用。';
     const button = document.createElement('button');
     button.type = 'button'; button.autofocus = true; button.textContent = '重新加载';
-    button.onclick = () => {
-      let dest = ['/maimi/monitor/', '/maimi/plugins/', '/maimi/admin/'].includes(location.pathname)
-        ? location.pathname : '/maimi/web/';
-      if (dest === '/maimi/admin/' && ['skills','logs','monitor','system'].includes(document.body.dataset.tab))
-        dest += '?view=' + document.body.dataset.tab;
-      location.assign('/v1/iam/login?return_to=' + encodeURIComponent(dest));
-    };
-    dialog.style.cssText = 'position:fixed;inset:0;margin:auto;width:min(24rem,80vw);padding:1.6rem;color:#17352d;background:#fff;border:1px solid #cbdad5;border-radius:16px;box-shadow:0 12px 60px #092f3430;font:16px/1.6 system-ui';
-    button.style.cssText = 'border:0;border-radius:8px;background:#226354;color:white;padding:.6rem 1.2rem;font:inherit;cursor:pointer';
+    button.onclick = () => { location.assign(loginUrl()); };
     dialog.addEventListener('cancel', event => event.preventDefault());
-    dialog.append(title, copy, button);
+    if (location.pathname === '/maimi/web/chat') {
+      const actions = document.createElement('div');
+      actions.className = 'maimi-idle-actions';
+      const defer = document.createElement('button');
+      defer.type = 'button'; defer.className = 'maimi-idle-secondary';
+      defer.textContent = '暂不刷新（先复制内容）';
+      defer.onclick = () => {
+        dismissed = true;
+        try { dialog.close?.(); } catch {}
+        dialog.remove(); dialog = undefined;
+        if (banner) return;
+        banner = document.createElement('section');
+        banner.id = 'maimi-idle-banner';
+        banner.setAttribute('role', 'alert');
+        const note = document.createElement('span');
+        note.textContent = '当前网页版会话已结束，可先复制页面内容，完成后点击重新登录。';
+        const relogin = document.createElement('button');
+        relogin.type = 'button'; relogin.textContent = '重新登录';
+        relogin.onclick = () => { location.assign(loginUrl()); };
+        banner.append(note, relogin);
+        document.body.append(banner);
+      };
+      actions.append(button, defer);
+      dialog.append(title, copy, actions);
+    } else {
+      dialog.append(title, copy, button);
+    }
     document.body.append(dialog); dialog.showModal(); button.focus();
   }
   async function check() {
-    if (dialog || inFlight) return;
+    if (dialog || dismissed || inFlight) return;
     clearTimeout(timer);
     clearTimeout(trailing);
     inFlight = true;
@@ -54,14 +79,14 @@
       timer = setTimeout(check, 10000);
     } finally {
       inFlight = false;
-      if (touched && !dialog) schedule();
+      if (touched && !dialog && !dismissed) schedule();
     }
   }
   // A resource 401 can be from a workspace or plugin. A passive IAM check
   // settles whether this browser needs to sign in, without extending its idle deadline.
   let verification, lastVerification = -Infinity;
   async function verify() {
-    if (dialog || verification || performance.now() - lastVerification < 5000) return;
+    if (dialog || dismissed || verification || performance.now() - lastVerification < 5000) return;
     lastVerification = performance.now();
     verification = true;
     try {
@@ -76,7 +101,7 @@
     trailing = setTimeout(check, Math.max(0, 15000 - (Date.now() - lastSent)));
   }
   function activity(event) {
-    if (event.isTrusted && !dialog && (confirmed || !passivePage)) {
+    if (event.isTrusted && !dialog && !dismissed && (confirmed || !passivePage)) {
       touched = true; schedule();
     }
   }
@@ -110,12 +135,10 @@
       notice = document.createElement('section');
       notice.id = 'maimi-workspace-recovery';
       notice.setAttribute('role', 'status');
-      notice.style.cssText = 'position:fixed;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 24px);box-sizing:border-box;z-index:1000;display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid #cad9cd;border-radius:8px;background:#f9faf6;color:#254337;font:14px/1.5 system-ui';
       const text = document.createElement('span');
       text.textContent = '工作区连接未恢复，当前输入已保留。';
       const button = document.createElement('button');
       button.type = 'button'; button.textContent = '重新连接';
-      button.style.cssText = 'flex:none;border:0;border-radius:6px;padding:4px 8px;background:#226354;color:white;font:inherit;cursor:pointer';
       button.onclick = () => session.resume();
       notice.append(text, button);
       document.body.append(notice);

@@ -179,7 +179,7 @@
                 "value": "site-value"
               }
             ],
-            "image": "docker.io/library/maimi-secured-sales-orders@sha256:696c9c05584fb22f92b3c3dbe1386e8d0649eb616458d9c7a3eb2625eefb7a78",
+            "image": "docker.io/library/maimi-secured-sales-orders@sha256:2fc74f31cbc6acfacd5c001a09ca6b3be84ceb58da7c85211a42bb49def69f83",
             "imagePullPolicy": "Never",
             "livenessProbe": {
               "exec": {

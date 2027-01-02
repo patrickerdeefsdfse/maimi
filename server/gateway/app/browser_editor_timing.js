@@ -16,6 +16,7 @@
       sessionStorage.removeItem(key);
       if (nav.type === 'navigate' && saved > 0 && saved <= performance.timeOrigin && clock() - saved < cap) {
         source = iam ? 'iam' : 'workspace';
+        window.maimiEntryPhase?.('arrive', iam);
         start = saved;
       }
     } catch { /* The chat document can still be measured without storage. */ }
@@ -83,6 +84,7 @@
       if (age() > cap) { stop(); return; }
       if (editable() !== editor) { pendingTimer = setTimeout(measure, 100); return; }
       elapsed = Math.round(age());
+      if (window.__MEGMEET_CLOUD_RECOVERY__?.readyForSend?.()) window.maimiEntryPhase?.('ready');
       stop();
       window.dispatchEvent(new Event('maimi:editor-sample-ready'));
     }); });

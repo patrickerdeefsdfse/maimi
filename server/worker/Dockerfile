@@ -1,5 +1,5 @@
-ARG CHAT_RUNTIME_IMAGE=docker.io/library/maimi-task-files@sha256:c44ae9a87517296dda162c1bc0b41f63c0fe6a5f3ea37d8ad7151c4771fb3353
-ARG EXECUTION_RUNTIME_IMAGE=docker.io/library/maimi-task-files@sha256:a1a5a2ab9517bf5d2479e1fa8786a7a430731f1231f16cc36114bbd89eba9004
+ARG CHAT_RUNTIME_IMAGE=docker.io/library/maimi-task-files@sha256:dde8c34e5244e164ba654af84b1a3d9f46edd28a978419b62088b17e82b87d75
+ARG EXECUTION_RUNTIME_IMAGE=docker.io/library/maimi-task-files@sha256:1d4a6ab5397f1eed4d4f90af65ba5cba2650cf5fa866d416654a6944fe2c8bb5
 
 # Upgrade the exact two published parents. The execution agent retains its own
 # entry point, which is different from the chat host.

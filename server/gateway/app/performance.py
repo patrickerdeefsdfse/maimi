@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-import gzip
 from hashlib import sha256
+from io import BytesIO
 import json
 import logging
 import os
@@ -15,7 +15,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
-from . import ai_hr, hr_refresh as api, performance_publish as pub
+from . import ai_hr, hr_refresh as api, iam_oauth, performance_publish as pub
 
 router = APIRouter(include_in_schema=False)
 PREFIX = "/maimi/ai/hr/performance/"
@@ -25,7 +25,21 @@ LOGGER = logging.getLogger(__name__)
 
 
 def actor(req):
-    user = getattr(req.state, "user", None)
+    return _identity(req, getattr(req.state, "user", None))
+
+
+async def _live_actor(request):
+    try:
+        return _identity(request, await iam_oauth.authenticate_request(request))
+    except iam_oauth.IAMFailure as exc:
+        api.reject(exc.status if exc.status in (401, 403) else 503, "请重新核对登录状态。")
+    except HTTPException:
+        raise
+    except Exception:
+        api.reject(503, "请重新核对登录状态。")
+
+
+def _identity(req, user):
     if not isinstance(user, dict):
         api.reject(401, "请先登录公司账号。")
     key = user.get("user_no")
@@ -50,23 +64,28 @@ def admin(req, post=False):
 
 
 @router.api_route(PREFIX, methods=["GET", "HEAD"])
-def board(request: Request):
+async def board(request: Request):
     try:
         key = actor(request)
-        cfg = pub.config()
+        cfg = await run_in_threadpool(pub.config)
         if key not in cfg["grants"]:
             return ai_hr._message(403, "当前账号暂无绩效看板权限", "请联系绩效看板管理员核对工号和可查看部门。")
-        nonce, data = pub.report(key, cfg)
+        compressed = ai_hr.accepts_gzip(request.headers.get("accept-encoding", ""))
+        nonce, data, length, current = await run_in_threadpool(
+            pub.load_report, key, cfg, compressed, request.method == "HEAD")
         headers = dict(ai_hr.HEADERS)
         csp = headers["Content-Security-Policy"].replace("script-src 'unsafe-inline'", "script-src 'nonce-" + nonce + "'")
         pub.require("'nonce-" + nonce + "'" in csp)
         headers["Content-Security-Policy"] = csp
-        if ai_hr.accepts_gzip(request.headers.get("accept-encoding", "")):
+        if compressed:
             headers["Content-Encoding"] = "gzip"
-        else:
-            data = gzip.decompress(data)
-        headers["Content-Length"] = str(len(data))
-        return Response(data if request.method == "GET" else b"", media_type="text/html", headers=headers)
+        headers["Content-Length"] = str(length)
+        # Reading or inflating a large report can overlap logout, revocation,
+        # department reassignment or cutover. Re-resolve the actual IAM cookie.
+        if (await _live_actor(request) != key or actor(request) != key
+                or not await run_in_threadpool(pub.still_current, cfg, current)):
+            return ai_hr._message(403, "登录、权限或报表版本已变化", "请刷新页面后重试。")
+        return Response(data, media_type="text/html", headers=headers)
     except HTTPException:
         raise
     except Exception:
@@ -108,10 +127,9 @@ def _clear(job):
             f.unlink(missing_ok=True)
 
 
-def _verify_candidate(job, current):
+def _verify_candidate(job, current, folder):
     """Check the immutable snapshot and live policy under the publication lock."""
     pub.require(current["revision"] == job["id"] and pub.ID.fullmatch(job["id"]))
-    folder = pub.ROOT / job["id"]
     raw = pub.read(folder / "index.json")
     pub.require(sha256(raw).hexdigest() == current["index"])
     index = json.loads(raw, object_pairs_hook=pub.pairs)
@@ -121,16 +139,27 @@ def _verify_candidate(job, current):
     pub.require(grants[job["user"]]["admin"] is True)
     pub.require(index["policy"] == sha256(pub.dump(policy).encode()).hexdigest())
     pub.require(set(index["mappings"]) == set(grants))
-    checked = set()
-    for pin in index["mappings"].values():
+    checked, by_scope = {}, {}
+    for employee, pin in index["mappings"].items():
+        grant = grants[employee]
+        scope = grant["admin"], tuple(sorted(grant["paths"]))
         digest = pin["sha256"]
-        pub.require(pub.HEX.fullmatch(digest) and pub.ID.fullmatch(pin["nonce"]))
+        pub.require(by_scope.setdefault(scope, digest) == digest)
         if digest not in checked:
-            data = pub.read(folder / (digest + ".gz"), pub.LIMIT)
-            pub.require(sha256(data).hexdigest() == digest)
-            del data
-            checked.add(digest)
+            pub.payload(folder, pin, compressed=True, verify=True)
+            checked[digest] = (scope, pub.dump(pin))
+        else:
+            pub.require(checked[digest] == (scope, pub.dump(pin)))
     pub.require(pub.config() == policy)
+
+
+def _source(job):
+    upload = BytesIO()
+    for part in _parts(job):
+        upload.write(pub.read(part, CHUNK))
+    raw = upload.getvalue()
+    pub.require(len(raw) == job["size"] and sha256(raw).hexdigest() == job["digest"])
+    return raw
 
 
 def _publish(job):
@@ -145,18 +174,29 @@ def _publish(job):
                 _save(own(), count=n, total=total)
 
     try:
-        raw = b"".join(pub.read(p, CHUNK) for p in _parts(job))
-        pub.require(len(raw) == job["size"] and sha256(raw).hexdigest() == job["digest"])
-        current = pub.generate(raw, job["id"], pulse)
-        with lock():
-            state = own()
-            before = pub.meta(pub.ROOT / "current.json")
-            pub.require(before["revision"] == job["before"])
-            _verify_candidate(job, current)
-            pub.write(pub.ROOT / job["id"] / "previous.json", before)
-            pub.write(pub.ROOT / job["id"] / "publisher.json", dict(user=job["user"], at=int(time.time())))
-            pub.write(pub.ROOT / "current.json", current)
-            _save(state, phase="published")
+        with pub.staging() as folder:
+            current = pub.generate(_source(job), job["id"], pulse, folder)
+            with lock():
+                state = own()
+                pointer = pub.ROOT / "current.json"
+                before = pub.meta(pointer)
+                pub.require(before["revision"] == job["before"])
+                _verify_candidate(job, current, folder)
+                pub.write(folder / "previous.json", before)
+                pub.write(folder / "publisher.json", dict(user=job["user"], at=int(time.time())))
+                pub.require(pub.meta(pointer) == before)
+                owner = folder.lstat()
+                installed = pub.install(folder, job["id"])
+                try:
+                    pub.write(pointer, current)
+                except Exception:
+                    # An NFS error may occur after the pointer changed. Only
+                    # reclaim our own unreferenced staging tree on a proven miss.
+                    if (pub.meta(pointer) == before and before["revision"] != job["id"]
+                            and os.path.samestat(owner, installed.lstat()) and not os.path.lexists(folder)):
+                        installed.rename(folder)
+                    raise
+                _save(state, phase="published")
     except Exception as exc:
         LOGGER.warning("performance build stopped: %s", type(exc).__name__)
         with lock():
@@ -208,7 +248,7 @@ def _action(req, task, body, background):
 def manage(request: Request):
     admin(request)
     page = Path(__file__).parent / "portal_theme" / "performance_update.html"
-    return Response(page.read_bytes(), media_type="text/html", headers=api.SAFE)
+    return api.html_response(page.read_bytes())
 
 
 @router.get(ADMIN + "status")
@@ -218,7 +258,11 @@ def status(request: Request):
     phase = job["phase"]
     if phase in ("upload", "building") and not _busy(job):
         phase = "expired"
-    return JSONResponse(dict(phase=phase, revision=pub.meta(pub.ROOT / "current.json")["revision"],
+    try:
+        revision = pub.meta(pub.ROOT / "current.json")["revision"]
+    except FileNotFoundError:
+        revision = ""
+    return JSONResponse(dict(phase=phase, revision=revision,
                              count=job.get("count", 0), total=job.get("total", 0)), headers=api.SAFE)
 
 
@@ -226,7 +270,7 @@ def status(request: Request):
 async def update(request: Request, task: str, background: BackgroundTasks):
     if task not in ("start", "part", "publish", "cancel"):
         api.reject(404)
-    await run_in_threadpool(admin, request, True)
+    user = await run_in_threadpool(admin, request, True)
     if (request.headers.get("content-type") != "application/octet-stream" or
             request.headers.get("content-encoding", "identity") != "identity"):
         api.reject(415)
@@ -235,6 +279,9 @@ async def update(request: Request, task: str, background: BackgroundTasks):
         if len(body) + len(block) > (CHUNK if task == "part" else 1024):
             api.reject(413)
         body.extend(block)
+    # Uploads can outlive a browser session. Recheck before queuing any write.
+    if await _live_actor(request) != user or actor(request) != user:
+        api.reject(403, "登录账号已变化，请刷新重试。")
     try:
         result = await run_in_threadpool(_action, request, task, body, background)
     except (ValueError, TypeError, KeyError):

@@ -162,8 +162,8 @@ async def sweep():
     work = await rpc("pending",{},source="scheduler")
     for row in work.get("items",[]):
         employee = row["employee"]
-        async def check():
-            if not await granted(employee):
+        async def check(_employee=employee):
+            if not await granted(_employee):
                 raise OrderCallFailed("员工授权已撤销。")
         try:
             await check()

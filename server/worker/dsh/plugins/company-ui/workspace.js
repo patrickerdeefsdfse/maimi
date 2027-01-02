@@ -1,7 +1,7 @@
 // Web-only presentation in the registered DSH slots. The workspace owns all
 // conversation and account state. No network, model or skill operation here.
 function installWorkspace(ctx,require) {
-  const {createElement:h,useEffect,useRef}=require('react');
+  const {createElement:h,useEffect,useRef,useState}=require('react');
   let ornaments;
   ctx.effect(()=>{
    const sheet=document.createElement('style');
@@ -222,29 +222,132 @@ function installWorkspace(ctx,require) {
    ['translate','翻译润色','请翻译并润色以下内容，保留专业术语、型号、数字和单位。请先确认目标语言与使用场景，再给出译文。\n\n',
     'M3 6h12M9 3v3m3 0c-1 5-4 9-9 12M6 10l5 5m1 6 5-12 5 12m-8-4h6'],
   ];
+  const editable='[data-composer-card] [data-composer-input][contenteditable="true"]';
+  function homeEditor(button) {
+   const seat=button.closest('[data-composer-seat]');
+   if(!seat?.closest('[data-conversation-variant="main"][data-content-phase="hero"]'))return null;
+   return seat.querySelector(editable);
+  }
+  // Remember DOM endpoints, not the selected text. A prefix changes only the
+  // length before each endpoint. Never rebuild the editor or its inline chips.
+  function rememberSelection(editor) {
+   const selection=editor.ownerDocument.getSelection();
+   if(!selection || !editor.contains(selection.anchorNode) || !editor.contains(selection.focusNode))return null;
+   const point=(node,offset)=>({node,tail:nodeLength(node)-offset});
+   return [point(selection.anchorNode,selection.anchorOffset),point(selection.focusNode,selection.focusOffset)];
+  }
+  function nodeLength(node) {
+   return node.nodeType===3 ? node.length : node.childNodes.length;
+  }
+  function returnToDraft(editor,points) {
+   editor.focus({preventScroll:true});
+   if(!points || !points.every(({node,tail})=>editor.contains(node) && nodeLength(node)>=tail))return;
+   const [a,b]=points;
+   editor.ownerDocument.getSelection()?.setBaseAndExtent(a.node,nodeLength(a.node)-a.tail,b.node,nodeLength(b.node)-b.tail);
+  }
+  function TemplateMenu({input,inputActions,ime}) {
+   const dialog=useRef(null);
+   const [choice,setChoice]=useState(0);
+   const [preview,setPreview]=useState(null);
+   const [undo,setUndo]=useState(null);
+   const [notice,setNotice]=useState('');
+   const valid=record=>record && record.owner===inputActions && record.rev===input.draftRev;
+   const canUndo=valid(undo) && input.draft.startsWith(undo.prompt);
+   // Session switches, edits and native undo invalidate the pending operation.
+   useEffect(()=>{
+    if(preview && !valid(preview)) {
+     dialog.current?.close();
+     setPreview(null);
+    }
+    if(undo && !canUndo)setUndo(null);
+    setNotice('');
+   },[inputActions,input.draftRev]);
+   useEffect(()=>{
+    if(valid(preview) && dialog.current && !dialog.current.open)dialog.current.showModal();
+   },[preview]);
+   function open(event) {
+    const editor=homeEditor(event.currentTarget);
+    if(!editor || ime.current || !dialog.current?.showModal)return;
+    const span=inputActions.captureInsertion();
+    if(span.draftRev!==input.draftRev)return;
+    setPreview({owner:inputActions,rev:span.draftRev,editor,points:rememberSelection(editor)});
+    setNotice('');
+   }
+   function change(event,remove) {
+    const record=remove?undo:preview;
+    const editor=homeEditor(event.currentTarget);
+    const prompt=tasks[choice][2];
+    if(!remove)dialog.current.close();
+    if(!editor || ime.current || !valid(record) || record.editor!==editor ||
+       (remove && !canUndo) || inputActions.captureInsertion().draftRev!==record.rev ||
+       !inputActions.insertText(remove?'':prompt,{start:0,end:remove?record.prompt.length:0,draftRev:record.rev})) {
+     setNotice('未更改草稿，请核对内容后重试。');
+     return;
+    }
+    // DSH inserts one paste-history step. Only its immediate successor may
+    // remove this exact prefix. Later edits stay under native undo control.
+    setUndo(remove?null:{...record,rev:record.rev+1,prompt});
+    returnToDraft(editor,record.points);
+   }
+   return h('div',{className:'mm-template'},
+    canUndo?h('div',{className:'mm-template-applied'},
+     h('span',{role:'status'},'已套用「'+tasks[choice][1]+'」'),
+     h('button',{type:'button',onClick:e=>change(e,true)},'撤销模板')):
+    h('button',{type:'button','aria-haspopup':'dialog',onClick:open},
+     h('svg',{viewBox:'0 0 24 24',width:16,height:16,fill:'none',stroke:'currentColor',strokeWidth:1.7,
+      strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},h('path',{d:'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3'})),
+     '套用模板'),
+    notice && h('span',{role:'status'},notice),
+    h('dialog',{className:'mm-template-dialog',ref:dialog,'aria-label':'套用模板',onClose:()=>setPreview(null)},
+     preview && h('div',null,
+      h('h2',null,'套用模板'),
+      h('div',{className:'mm-template-grid',role:'group','aria-label':'选择办公任务'},
+       ...tasks.map(([id,label],index)=>h('button',{key:id,type:'button','aria-pressed':choice===index,
+        onClick:()=>setChoice(index)},label))),
+      h('p',{className:'mm-template-preview','aria-live':'polite'},tasks[choice][2].trim()),
+      h('p',null,'指令会加在原文前，保留附件。确认后由你发送。'),
+      h('div',{className:'mm-template-actions'},
+       h('button',{type:'button',onClick:()=>dialog.current.close()},'取消'),
+       h('button',{type:'button',onClick:e=>change(e,false)},'插入原文前')))));
+  }
   function HomeTasks({input,inputActions}) {
+   const root=useRef(null),ime=useRef(false);
+   useEffect(()=>{
+    const seat=root.current?.closest('[data-composer-seat]');
+    if(!seat)return;
+    const composing=event=>{
+     if(event.target.closest('[data-composer-input]'))ime.current=event.type==='compositionstart';
+    };
+    seat.addEventListener('compositionstart',composing,true);
+    seat.addEventListener('compositionend',composing,true);
+    return ()=>{
+     ime.current=false;
+     seat.removeEventListener('compositionstart',composing,true);
+     seat.removeEventListener('compositionend',composing,true);
+    };
+   },[inputActions]);
    if(!input || !inputActions?.captureInsertion || !inputActions.insertText) return null;
-   const filled=input.draft.length>0 || input.phase!=='plain';
+   const busy=input.phase!=='plain';
+   const filled=input.draft.length>0 || !!input.occurrences?.length || busy;
    const compact=input.attachmentIds.length>0 || input.draft.length>96;
    function choose(event,prompt) {
-    const seat=event.currentTarget.closest('[data-composer-seat]');
-    if(filled || !seat?.closest('[data-conversation-variant="main"][data-content-phase="hero"]')) return;
-    const editor=seat.querySelector('[data-composer-card] [data-composer-input][contenteditable="true"]');
-    if(!editor) return;
-    // The editor may already have received a paste or an IME commit since
-    // this render. Reject a stale revision or a nonempty selection.
+    const editor=homeEditor(event.currentTarget);
+    if(!editor || filled || ime.current)return;
     const span=inputActions.captureInsertion();
     if(span.draftRev!==input.draftRev || span.start!==0 || span.end!==0) return;
     if(inputActions.insertText(prompt,span)) editor.focus({preventScroll:true});
    }
-   return h('div',{'data-maimi-home-tasks':'','data-compact':compact?'':undefined,
-    'data-writing':filled?'':undefined,'aria-hidden':filled||undefined},
+   return h('div',{ref:root,'data-maimi-home-tasks':'','data-compact':compact?'':undefined,
+    'data-writing':filled?'':undefined,'aria-hidden':busy||undefined,
+    onPointerDown:event=>{if(ime.current)event.preventDefault();},
+    onMouseDown:event=>{if(!event.target.closest('dialog'))event.preventDefault();}},
     !filled && h('div',{className:'mm-home-list',role:'group','aria-label':'常用办公任务'},
      ...tasks.map(([id,label,prompt,icon])=>h('button',{key:id,type:'button','data-maimi-task':id,
       title:'填入“'+label+'”模板，可修改后发送',onClick:event=>choose(event,prompt)},
       h('svg',{viewBox:'0 0 24 24',width:17,height:17,fill:'none',stroke:'currentColor',
        strokeWidth:1.7,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true,focusable:false},
-       h('path',{d:icon})),label))));
+       h('path',{d:icon})),label))),
+    filled && !busy && h(TemplateMenu,{input,inputActions,ime}));
   }
   // The artwork is part of the pinned client. Keep its namespace local and
   // defer calendar work until the composer is mounted or settings are opened.

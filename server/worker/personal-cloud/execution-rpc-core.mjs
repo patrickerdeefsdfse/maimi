@@ -41,7 +41,7 @@ export class ExecutionRPC {
   need(UUID.test(body.request_id)&&SESSION.test(body.session_id)&&typeof body.operation==='string'&&body.args&&typeof body.args==='object');
   const digest=createHash('sha256').update(JSON.stringify(body)).digest('hex'),old=this.records.get(body.request_id);
   if(old){need(old.digest===digest,'EXECUTION_REQUEST_ID_REUSED');return old.promise;}
-  if(['fs.resolve','fs.lstat','fs.stat','fs.readText','fs.readBytes','fs.readByteRange','fs.listDir','process.environment','process.resolve','process.poll'].includes(body.operation)){
+  if(['fs.resolve','fs.lstat','fs.stat','fs.readText','fs.readBytes','fs.readByteRange','fs.listDir','document.read','process.environment','process.resolve','process.poll'].includes(body.operation)){
    this.inflight++;try{return await this.perform(body.operation,body.args,body.session_id);}finally{this.inflight--;}
   }
   // IDs are never silently forgotten and replayed within this generation.
@@ -58,7 +58,29 @@ export class ExecutionRPC {
  async perform(operation,args,session){
   const f=this.fs;
   if(operation==='fs.resolve'){const target=await f.resolve(safePath(args.path),{cwd:'/workspace'});safePath(f.processPath(target));return target;}
-  if(operation==='fs.lstat')return await f.lstat(safePath(args.path),{cwd:'/workspace'})??null;
+  if(operation==='fs.lstat'){
+   const rawPath=safePath(args.path);
+   const parent=posix.dirname(rawPath);
+   let cur=parent,parentExists=true;
+   while(cur&&cur!=='.'&&cur!=='/'){
+    try{
+     safePath(f.processPath(await f.resolve(cur,{cwd:'/workspace'})));
+     break;
+    }catch(error){
+     if(error?.code==='ENOENT'||error?.code==='FS_NOT_FOUND'){
+      parentExists=false;
+      const up=posix.dirname(cur);
+      if(up===cur)break;
+      cur=up;
+      continue;
+     }
+     throw error;
+    }
+   }
+   if(!parentExists)return null;
+   try{return await f.lstat(rawPath,{cwd:'/workspace'})??null;}
+   catch(error){if(error?.code==='ENOENT'||error?.code==='FS_NOT_FOUND')return null;throw error;}
+  }
   if(operation.startsWith('fs.')){
    const write=['fs.writeText','fs.editText'].includes(operation),t=await this.target(args.target,write);
    if(operation==='fs.stat')return await f.stat(t)??null;

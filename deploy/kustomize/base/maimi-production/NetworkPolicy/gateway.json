@@ -143,12 +143,22 @@
               "matchLabels": {
                 "kubernetes.io/metadata.name": "maimi-production"
               }
+            },
+            "podSelector": {
+              "matchLabels": {
+                "maimi.megmeet.com/mode": "worker"
+              }
             }
           },
           {
             "namespaceSelector": {
               "matchLabels": {
                 "kubernetes.io/metadata.name": "maimi-production-execution"
+              }
+            },
+            "podSelector": {
+              "matchLabels": {
+                "maimi.megmeet.com/mode": "worker"
               }
             }
           }

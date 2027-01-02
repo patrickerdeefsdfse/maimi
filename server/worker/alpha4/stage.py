@@ -47,6 +47,8 @@ for relative in (
     "dsh/company-ppt-template/index.mjs",
     "dsh/company-ppt-template/skills/company-ppt-template/SKILL.md",
     "dsh/company-ppt-template/skills/company-ppt-template/references/template-guide.md",
+    "personal-cloud/attachment-bridge.mjs",
+    "personal-cloud/task-control-plugin.mjs",
     "personal-cloud/distributed-skills.mjs",
     "personal-cloud/catalog.mjs",
     "personal-cloud/company-workspace-controller.mjs",

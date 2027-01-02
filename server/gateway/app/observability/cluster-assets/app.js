@@ -188,9 +188,11 @@ function render(v){
   table('production-db',['B1','B2'].map(role=>{const p=v.postgres_hosts?.[role]??{};return [role,p.status==='observed'?(p.recovery?'备库':'主库'):'状态未知',p.connections??'未知',V.bytes(p.database_bytes),p.recovery?(p.receiver??[]).map(x=>x.status).join(' / ')||'未取得复制状态':(p.replication??[]).map(x=>x.name+' '+x.state+' / '+x.sync_state).join('；')||'未取得副本状态'];}));
   table('production-backups',['B1','B2'].map(role=>{const b=v.database_backup_hosts?.[role]??{};return [role,V.label(b.status??'unavailable'),V.timestamp(b.last_success_at),b.restore_status==='verified'?'验证通过':b.restore_status==='failed'?'验证失败':'未验证',V.timestamp(b.restore_verified_at),({local_same_host:'同机备份',shared_nas:'共享 NAS（共用存储故障范围）',independent_off_host:'独立异机位置'})[b.destination_scope]??'未确认'];}));
   const hasOwners = Array.isArray(v.owners?.rows) && v.owners.rows.length > 0;
-  $('production-owners').closest('section').hidden = !hasOwners;
+  const ownersUnavailable = !Array.isArray(v.owners?.rows) || v.owners?.status === 'unavailable';
+  $('production-owners').closest('section').hidden = !hasOwners && !ownersUnavailable;
   $('owner-ranking').closest('article').hidden = !hasOwners;
   if (hasOwners) table('production-owners',V.ownerRows(v));
+  else if (ownersUnavailable) table('production-owners',[]);
   $('owners-summary').textContent=!Array.isArray(v.owners?.rows)?'用户资源统计尚未取得；不显示为零。':(v.owners?.rows?.length??0)+' 个有实例或正在排队的用户；'+(v.owners?.page_complete?'当前列表完整。':'仅显示前 500 个用户，列表不完整。');
  }
  $('single-backup').hidden=production;

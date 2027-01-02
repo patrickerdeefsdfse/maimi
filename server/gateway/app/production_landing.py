@@ -80,12 +80,16 @@ async def home(request: Request):
     except ValueError:
         pass
     body = LANDING_HTML.replace('{{knowledgeDescription}}', description).replace('{{knowledgeLink}}', link).encode()
-    # Hint only the tiny public bootstrap. Never request login, models, or
+    # Warm the fixed bootstrap and its CSS/JS only. Never request login, models, or
     # workspace admission until the employee actually enters the web app.
     if request.headers.get('save-data', '').lower() != 'on':
         from .personal_cloud_web import ENTRY_PROGRAM_URL
-        hint = '<link rel="prefetch" fetchpriority="low" href="' + ENTRY_PROGRAM_URL + '">'
+        from .cosmic_entry import WAITING_URLS
+        urls = (ENTRY_PROGRAM_URL, WAITING_URLS['waiting.css'], WAITING_URLS['waiting.js'])
+        hint = ''.join('<link rel="prefetch" fetchpriority="low" href="' + url + '">' for url in urls)
         body = body.replace(b'</head>', hint.encode() + b'</head>', 1)
+    else:
+        body = re.sub(rb'<link rel="preload" as="image" [^>]*>', b'', body, count=1)
     return HTMLResponse(body if request.method == 'GET' else b'', headers={
         'Cache-Control': 'no-store', 'Content-Length': str(len(body)), 'Vary': 'Save-Data',
         'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',

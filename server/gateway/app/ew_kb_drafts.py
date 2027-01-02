@@ -241,7 +241,10 @@ async def review_list(request: Request):
     durable=await ledger("recent",owner)
     entries={str(r["draft_id"]):(r["action_code"],r["state"],str(r["draft_id"])[:8]) for r in durable}
     for draft in await Drafts(svc.store,owner).ids():
-        _,content=await content_for(owner,svc,draft)
+        try:
+            _,content=await content_for(owner,svc,draft)
+        except Exception:
+            continue
         if content:
             payload=content["payload"]
             brief=payload["code"]+" · "+payload.get("doc_title",payload.get("table",draft[:8]))[:90]

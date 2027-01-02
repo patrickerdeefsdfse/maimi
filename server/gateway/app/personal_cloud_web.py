@@ -1,8 +1,12 @@
 """Browser entry for the employee's existing native cloud Host and data."""
+import base64
+from html.parser import HTMLParser
 import os
 import hashlib
+import hmac
 import json
 import re
+import secrets
 import httpx
 from fastapi import APIRouter, Request, WebSocket
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -21,13 +25,22 @@ WEB_SCRIPTS = {'entry_script': "const status = document.getElementById('state');
 
 from .personal_cloud_queue import ENTRY_SCRIPT, with_queue_recovery
 from pathlib import Path
-WEB_SCRIPTS['entry_script'] = Path(__file__).with_name('browser_entry_timing.js').read_text(encoding='utf8') + '\n' + ENTRY_SCRIPT
+# Omit the composer from the admission path and vice versa. Keep the shared
+# handoff implementation inside its closure, with no additional script fetch.
+_draft_source = Path(__file__).with_name('browser_draft.js').read_text(encoding='utf8')
+_draft_common, _draft_pages = _draft_source.split('  // --- admission only ---\n')
+_draft_start, _draft_finish = _draft_pages.split('  // --- workspace only ---\n')
+_WAITING_DRAFT = _draft_common + _draft_start + '})();\n'
+_WORKSPACE_DRAFT = _draft_common + _draft_finish
+WEB_SCRIPTS['entry_script'] = '\n;\n'.join((
+    Path(__file__).with_name('browser_entry_timing.js').read_text(encoding='utf8'), _WAITING_DRAFT, ENTRY_SCRIPT))
 WEB_SCRIPTS['session_script'] = with_queue_recovery(WEB_SCRIPTS['session_script'])
 
 # These programs contain no server-rendered identity or business data. The
 # content address changes whenever a reviewed bridge changes, including files.
 LOAD_TIMING_SCRIPT = "/* R54: bounded local timings only; no account, request body, URL or token. */\n(function installEntryTiming(target) {\n  'use strict';\n  if (target.__MEGMEET_ENTRY_TIMING__) return;\n  const phases = new Set(['entry_start','workspace_request','workspace_ready',\n    'bridge_ready','dom_ready','page_loaded','transport_ready']);\n  const now = () => Number.isFinite(target.performance?.now?.()) ? target.performance.now() : Date.now();\n  const started = now(), values = Object.create(null), handoffKey = 'megmeet.entry.timings.r54';\n  let previousOpenMs = null;\n  try {\n    const stored = target.sessionStorage?.getItem(handoffKey);\n    target.sessionStorage?.removeItem(handoffKey);\n    const raw = JSON.parse(stored || 'null');\n    if (raw && Object.keys(raw).length === 2 && raw.version === 1 &&\n        Number.isInteger(raw.workspace_ms) && raw.workspace_ms >= 0 && raw.workspace_ms <= 600000)\n      previousOpenMs = raw.workspace_ms;\n  } catch {}\n  function mark(phase) {\n    if (!phases.has(phase) || Object.hasOwn(values, phase)) return;\n    values[phase] = Math.max(0, Math.min(600000, Math.round(now() - started)));\n    try { target.performance?.mark?.('megmeet.entry.' + phase); } catch {}\n  }\n  target.__MEGMEET_ENTRY_TIMING__ = Object.freeze({\n    mark,\n    getSnapshot: () => Object.freeze({version:1, previous_workspace_ms:previousOpenMs, phases:Object.freeze({...values})}),\n    handoff() {\n      if (!Object.hasOwn(values,'workspace_ready')) return;\n      try { target.sessionStorage?.setItem(handoffKey, JSON.stringify({version:1,workspace_ms:values.workspace_ready})); } catch {}\n    },\n  });\n  target.document?.addEventListener?.('DOMContentLoaded', () => mark('dom_ready'), {once:true});\n  target.addEventListener?.('load', () => mark('page_loaded'), {once:true});\n})(globalThis);\n"
-WEB_SCRIPTS['entry_script'] = LOAD_TIMING_SCRIPT + WEB_SCRIPTS['entry_script']
+_JOURNEY = Path(__file__).with_name('browser_journey.js').read_text(encoding='utf8') + '\n;\n'
+WEB_SCRIPTS['entry_script'] = LOAD_TIMING_SCRIPT + _JOURNEY + WEB_SCRIPTS['entry_script']
 WEB_SCRIPTS['entry_script'] = WEB_SCRIPTS['entry_script'].replace(
     'async function enter() {', "async function enter() {\n  globalThis.__MEGMEET_ENTRY_TIMING__?.mark('entry_start');")
 WEB_SCRIPTS['entry_script'] = WEB_SCRIPTS['entry_script'].replace(
@@ -281,7 +294,7 @@ _SITE_V1_BYTES = _SITE_V1_PROGRAM.encode()
 _SITE_V1_DIGEST = hashlib.sha256(_SITE_V1_BYTES).hexdigest()
 _SITE_V1_URL = '/maimi/web/static/' + _SITE_V1_DIGEST + '-workspace.js'
 BRIDGE_ASSETS[_SITE_V1_URL] = (_SITE_V1_PROGRAM, _SITE_V1_DIGEST)
-WORKSPACE_PROGRAM += "\n;\n" + Path(__file__).with_name('browser_editor_timing.js').read_text(encoding='utf8')
+WORKSPACE_PROGRAM += "\n;\n" + _JOURNEY + _WORKSPACE_DRAFT + "\n;\n" + Path(__file__).with_name('browser_editor_timing.js').read_text(encoding='utf8')
 WORKSPACE_BYTES = WORKSPACE_PROGRAM.encode("utf-8")
 WORKSPACE_DIGEST = hashlib.sha256(WORKSPACE_BYTES).hexdigest()
 WORKSPACE_URL = "/maimi/web/static/" + WORKSPACE_DIGEST + "-workspace.js"
@@ -306,8 +319,15 @@ def _workspace_with_session(script, timing=_timing_132):
     return "\n;\n".join((BRIDGE_PROGRAMS['upload'], script, BRIDGE_PROGRAMS['image'],
                           BRIDGE_PROGRAMS['files'], timing['editor']))
 _legacy_workspace = _workspace_with_session(_legacy_session, _timing_134)
+# 201 is still served by the peer during a rolling change. Keep the old
+# immutable URLs byte-exact, including the old session and editor pair.
+_timing_201 = json.loads(Path(__file__).with_name('web_timing_201.json').read_bytes())
+_session_201 = _session_prefix + _timing_201['session']
+_workspace_201 = _workspace_with_session(_session_201, _timing_201)
+_WORKSPACE_201_URL = '/maimi/web/static/' + hashlib.sha256(_workspace_201.encode()).hexdigest() + '-workspace.js'
 _R4_REPRESENTATIONS = {}
-for _kind, _text in (('workspace', _previous_workspace), ('session', _previous_programs['session']),
+for _kind, _text in (('workspace', _workspace_201), ('session', _session_201),
+                     ('workspace', _previous_workspace), ('session', _previous_programs['session']),
                      ('workspace', _workspace_with_session(_session_130)), ('session', _session_130),
                      ('workspace', _workspace_with_session(_session_132)), ('session', _session_132),
                      ('workspace', _legacy_workspace), ('session', _legacy_session), ('session', BRIDGE_PROGRAMS['session'])):
@@ -317,7 +337,8 @@ for _kind, _text in (('workspace', _previous_workspace), ('session', _previous_p
     _R4_REPRESENTATIONS[_url] = (_raw, _gzip.compress(_raw, mtime=0), _hash)
     BRIDGE_ASSETS[_url] = (_text, _hash)
 _LEGACY_WORKSPACE_URL = '/maimi/web/static/' + hashlib.sha256(_legacy_workspace.encode()).hexdigest() + '-workspace.js'
-_ACTIVE_WORKSPACE_URL = _LEGACY_WORKSPACE_URL if os.getenv('MAIMI_WEB_USE_PRIOR_PROGRAM') == '1' else WORKSPACE_URL
+_ACTIVE_WORKSPACE_URL = {'1': _LEGACY_WORKSPACE_URL, '201': _WORKSPACE_201_URL}.get(
+    os.getenv('MAIMI_WEB_USE_PRIOR_PROGRAM'), WORKSPACE_URL)
 
 
 _PRIOR_WORKSPACE_BYTES = _PRIOR_WORKSPACE_PROGRAM.encode()
@@ -378,6 +399,17 @@ async def entry_head(request: Request):
     page = await entry(request)
     return HTMLResponse(content=b'', status_code=page.status_code, headers=dict(page.headers))
 
+def _draft_binding(request, nonce=None):
+    # An admission document is public. Bind it to the presenting browser
+    # cookie without looking up an account or exposing the cookie to JS.
+    sid = request.cookies.get(iam.SESSION_COOKIE, '')
+    if _ACTIVE_WORKSPACE_URL != WORKSPACE_URL or not re.fullmatch(r'[a-zA-Z0-9_-]{43}', sid):
+        return ''
+    nonce = nonce or secrets.token_hex(12)
+    proof = hmac.digest(sid.encode(), b'maimi-draft-page-v1:' + nonce.encode(), 'sha256')
+    return nonce + proof.hex()
+
+
 @router.get('/maimi/web/')
 async def entry(request:Request):
     auto_login=request.cookies.get('megmeet_web_signed_out') != '1'
@@ -385,6 +417,7 @@ async def entry(request:Request):
         return web_login_entry.signed_out_view(auto_login,HEADERS)
     preload = '<link rel="preload" as="script" fetchpriority="low" href="' + _ACTIVE_WORKSPACE_URL + '">'
     html=WAITING_HTML.replace('__AUTO_LOGIN__','true' if auto_login else 'false').replace('__PRELOAD__',preload)
+    html=html.replace('<html ', '<html data-maimi-draft="' + _draft_binding(request) + '" ', 1)
     html = html.replace('<meta name="theme-color" content="#040815">', '<meta name="theme-color" content="#edf4e9">', 1)
     # Fetch admission first; execute asynchronously after its controls have
     # been parsed. Slow decorative styles must not gate the signed-in POST.
@@ -423,9 +456,63 @@ async def bridge_script(request:Request):
 @router.get('/v1/personal-cloud/web/session')
 async def session(request:Request):
     actor=await cloud.actor_for(request)
+    if 'x-maimi-draft' in request.headers:
+        # Only an explicit handoff uses this branch. No plaintext, account
+        # details, or bearer tokens travel in the draft request or response.
+        tag = request.headers['x-maimi-draft']
+        if (request.headers.get('authorization') or not re.fullmatch(r'[0-9a-f]{88}', tag)
+                or not hmac.compare_digest(tag, _draft_binding(request, tag[:24]))):
+            return Response(status_code=403, headers=HEADERS)
+        key = hmac.digest(request.cookies[iam.SESSION_COOKIE].encode(), b'maimi-draft-key-v1', 'sha256')
+        return JSONResponse({'key': base64.b64encode(key).decode()}, headers=HEADERS)
     from . import persistent_login
     response = JSONResponse({'user':actor.public(),'client':'web','mode':'cloud'},headers=HEADERS)
     return persistent_login.refresh_cookie(response, request, iam.IAMConfig.from_env().secure_cookie)
+
+class _InlineScriptHasher(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=False)
+        self._in_inline = False
+        self._chunks: list[str] = []
+        self.hashes: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() != 'script':
+            return
+        if any(k.lower() == 'src' for k, _ in attrs):
+            self._in_inline = False
+            return
+        self._in_inline = True
+        self._chunks = []
+
+    def handle_data(self, data):
+        if self._in_inline:
+            self._chunks.append(data)
+
+    def handle_endtag(self, tag):
+        if tag.lower() != 'script' or not self._in_inline:
+            return
+        body = ''.join(self._chunks).replace('\r\n', '\n').replace('\r', '\n')
+        if body:
+            digest = base64.b64encode(hashlib.sha256(body.encode('utf-8')).digest()).decode('ascii')
+            self.hashes.append(f"'sha256-{digest}'")
+        self._in_inline = False
+        self._chunks = []
+
+
+def _chat_csp(html: str) -> str:
+    parser = _InlineScriptHasher()
+    parser.feed(html)
+    parser.close()
+    script_src = " ".join(["'self'", *dict.fromkeys(parser.hashes), "'unsafe-eval'"])
+    return (
+        f"default-src 'self'; script-src {script_src}; style-src 'self' 'unsafe-inline'; "
+        "connect-src 'self' https: wss: blob: data:; worker-src 'self' blob:; "
+        "img-src 'self' https: data: blob:; media-src 'self' https: blob: data:; "
+        "font-src 'self' data: blob:; frame-src 'self' https: blob: data:; "
+        "form-action 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+    )
+
 
 @router.get('/maimi/web/chat')
 async def chat(request:Request):
@@ -458,13 +545,13 @@ async def chat(request:Request):
         if count!=1:raise iam.IAMFailure(502,'native_index_invalid')
     from .web_identity import chat_document
     html = chat_document(credential_manifest(html))
-    html = re.sub(r'<html\b', '<html data-maimi-web', html, count=1, flags=re.I)
+    html = re.sub(r'<html\b', '<html data-maimi-web data-maimi-draft="' + _draft_binding(request) + '"', html, count=1, flags=re.I)
     html = html.replace('</head>', version_links('<link rel="stylesheet" href="/maimi/plugins/assets/entry.css">')+'</head>', 1)
     html = html.replace('</head>', '<script defer src="'+web_idle.PROGRAM_URL+'"></script></head>', 1)
     # Install the standard upload adapter before native transport creation.
     html = html.replace('</head>', '<script src="' + _ACTIVE_WORKSPACE_URL + '"></script></head>', 1)
     # Validate the ordinary route before its image bridge can upload prompt parts.
-    return HTMLResponse(html,headers={**HEADERS,'Content-Security-Policy':"object-src 'none'; base-uri 'self'; frame-ancestors 'none'",**{
+    return HTMLResponse(html,headers={**HEADERS,'Content-Security-Policy':_chat_csp(html),**{
         key:value for key,value in upstream.headers.items() if key.lower()=='server-timing'}})
 
 @router.head('/maimi/web/upload.js', include_in_schema=False)

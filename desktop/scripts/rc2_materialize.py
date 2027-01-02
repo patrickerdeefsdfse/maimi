@@ -49,8 +49,10 @@ def stage():
     extract(upstream/'resources/app.asar',app,pins['dsh']['release'])
     shutil.copytree(upstream/'resources/runtime',resources/'runtime')
     for name in ['icon.png','tray.ico','elevate.exe']:shutil.copyfile(previous/'resources'/name,resources/name)
-    shutil.copytree(old/'maimi',app/'maimi')
-    shutil.copytree(repo/'shell/maimi',app/'maimi',dirs_exist_ok=True)
+    # The Windows shell build stages the reviewed Pilot files before runtime sealing.
+    skip_pilot=shutil.ignore_patterns('desktop-pilot')
+    shutil.copytree(old/'maimi',app/'maimi',ignore=skip_pilot)
+    shutil.copytree(repo/'shell/maimi',app/'maimi',dirs_exist_ok=True,ignore=skip_pilot)
     source=repo/'shell/renderer'
     for name in ['company-login.html','company-login.css','company-login.js','maimi-icon.png']:
         shutil.copyfile(source/name if (source/name).is_file() else old/'renderer'/name,app/'renderer'/name)
@@ -58,8 +60,8 @@ def stage():
         shutil.copyfile(source/name,app/'renderer'/name)
     shutil.copyfile(source/'update-dialog.rc2.css',app/'renderer/update-dialog.css')
     dsh=app/'dsh';previous_dsh=old/'dsh'
-    shutil.copytree(previous_dsh/'plugins',dsh/'plugins',dirs_exist_ok=True)
-    shutil.copytree(repo/'runtime/plugins',dsh/'plugins',dirs_exist_ok=True)
+    shutil.copytree(previous_dsh/'plugins',dsh/'plugins',dirs_exist_ok=True,ignore=skip_pilot)
+    shutil.copytree(repo/'runtime/plugins',dsh/'plugins',dirs_exist_ok=True,ignore=skip_pilot)
     for group in (previous_dsh/'node_modules').iterdir():
         if group.name.startswith('.'):continue
         for pkg in group.iterdir() if group.name.startswith('@') else [group]:

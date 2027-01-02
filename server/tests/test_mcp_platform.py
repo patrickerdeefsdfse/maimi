@@ -406,6 +406,28 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.call(temp)).status_code,401)
         self.assertEqual((await self.call(short,service='hr')).status_code,401)
 
+    async def test_pause_after_admin_revoke_all_never_reissues_legacy(self):
+        self.enable(False)
+        old = await self.issue(permanent=False)
+        previous = self.cache.records.copy()
+        with patch.object(mcp.plugin_admin, "configured_admin", return_value=USER):
+            mcp.administer(None, "revoke-all", {"employee": USER})
+        self.cache.records.update(previous)
+        self.assertEqual((await self.call(old)).status_code, 401)
+        data = (await self.browser.get(mcp.ADMIN + "/catalog")).json()
+        self.assertFalse(data["permanentEnabled"])
+        for service in data["services"]:
+            for client in service["clients"].values():
+                self.assertFalse(client["active"])
+                self.assertTrue(client["issuancePaused"])
+        denial = await self.browser.post(mcp.ADMIN + "/issue", headers=WRITE,
+                                         json=dict(service="ce", client="dsh"))
+        self.assertEqual(denial.status_code, 409)
+        self.enable(True)
+        new = await self.issue()
+        self.assertEqual((await self.call(new)).status_code, 200)
+        self.assertEqual((await self.call(old)).status_code, 401)
+
     async def test_admin_lookup_revoke_and_redaction(self):
         target={'employee': USER}
         async def post(action,body=target,headers=WRITE):
@@ -462,6 +484,46 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
             return dict(jsonrpc='2.0',id=1,method='ping')
         with patch.object(mcp,'payload',revoked):
             self.assertEqual((await self.call(h)).status_code,401)
+
+    async def test_read_result_rechecks_same_grant_and_access_without_replaying(self):
+        params = dict(name='hr_summary')
+        for change, status in (('rotate', 401), ('revoke', 401), ('access', 403), ('offline', 503)):
+            with self.subTest(change=change):
+                self.checks['hr'].side_effect = None
+                auth = await self.issue('hr')
+
+                def read_once(*args):
+                    data = dict(service='hr', client='dsh')
+                    if change == 'revoke':
+                        mcp.manage(USER, self.cache, 'revoke', data, 'synthetic')
+                    elif change == 'rotate':
+                        mcp.manage(USER, self.cache, 'issue', dict(data, permanent=True), 'synthetic')
+                    elif change == 'access':
+                        self.checks['hr'].side_effect = HTTPException(403, 'denied')
+                    else:
+                        self.checks['hr'].side_effect = TimeoutError()
+                    return dict(months=['synthetic-result'])
+
+                with patch.object(mcp.mcp_hr, 'call', side_effect=read_once) as tool:
+                    reply = await self.call(auth, 'tools/call', params, 'hr')
+                tool.assert_called_once()
+                self.assertEqual(reply.status_code, status)
+                self.assertNotIn('synthetic-result', reply.text)
+        self.write.assert_not_called()
+
+    async def test_legacy_session_ending_during_read_suppresses_result(self):
+        self.enable(None)
+        auth = await self.issue('hr', permanent=False)
+
+        def read_once(*args):
+            self.cache.delete(self.session)
+            return dict(months=['synthetic-result'])
+
+        with patch.object(mcp.mcp_hr, 'call', side_effect=read_once) as tool:
+            reply = await self.call(auth, 'tools/call', dict(name='hr_summary'), 'hr')
+        tool.assert_called_once()
+        self.assertEqual(reply.status_code, 401)
+        self.assertNotIn('synthetic-result', reply.text)
 
     async def test_throttling_is_bounded_and_replenished(self):
         h=await self.issue()

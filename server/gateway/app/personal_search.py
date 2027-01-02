@@ -520,7 +520,9 @@ def service():
     global _service
     if _service is None:
         from .enterprise_connectors import service as connectors
-        _service = PersonalSearch(budget=connectors().store.budget)
+        async def _live_budget(owner):
+            return await connectors().store.budget(owner)
+        _service = PersonalSearch(budget=_live_budget)
     return _service
 
 

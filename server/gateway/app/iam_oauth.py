@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable
 from urllib.parse import urlencode, urlsplit
 
 import httpx
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
@@ -43,7 +43,8 @@ FIXED_RETURNS = {**ADMIN_RETURNS, '/maimi/ai/hr/':'hr.', '/maimi/ai/materials/':
                  '/maimi/ai/hr/performance/':'performance.',
                  '/maimi/ai/hr/performance/manage/':'performance-manage.',
                  '/v1/connectors/ew/credentials':'ew-settings.',
-                 '/v1/connectors/ew/reviews':'ew-reviews.'}
+                 '/v1/connectors/ew/reviews':'ew-reviews.',
+                 '/v1/personal-cloud/history/view':'history.'}
 OPAQUE = re.compile(r"^[A-Za-z0-9_-]{40,128}$")
 LOGIN_PATH = "/v1/iam/login"
 CALLBACK_PATH = "/v1/iam/callback"
@@ -332,13 +333,21 @@ class IAMAccessCredential:
     expires_at: int
 
 
-def _token_cipher() -> Fernet:
-    """Independent server secret; stored credentials stay encrypted in Redis AOF."""
+def _token_cipher():
+    """Independent server secret; stored credentials stay encrypted in Redis AOF.
+    Supports a single Fernet key or multiple newline-separated keys (MultiFernet)
+    for zero-downtime key rotation (first key encrypts, any listed key decrypts).
+    """
     try:
         path = Path(os.environ["IAM_TOKEN_ENCRYPTION_KEY_FILE"])
-        if not stat.S_ISREG(path.lstat().st_mode) or path.stat().st_size > 128:
+        if not stat.S_ISREG(path.lstat().st_mode) or path.stat().st_size > 1024:
             raise ValueError()
-        return Fernet(path.read_bytes().strip())
+        keys = [line.strip() for line in path.read_bytes().splitlines() if line.strip()]
+        if not keys or len(keys) > 8:
+            raise ValueError()
+        if len(keys) == 1:
+            return Fernet(keys[0])
+        return MultiFernet([Fernet(k) for k in keys])
     except (KeyError, OSError, ValueError, TypeError):
         raise IAMFailure(503, "iam_token_encryption_unavailable") from None
 

@@ -25,6 +25,7 @@ async function test(browser,width,mode){
     {employee:C,scope:'s02',name:'测试乙',...(enabled?{scopes:['s02',Y]}:{})}
   ]};
   if(modern)state.multiEnabled=enabled;
+  if(enabled)state.nameWarning=true;
   let conflict=false;
   await page.route('**/*',async route=>{
     const req=route.request();
@@ -41,6 +42,7 @@ async function test(browser,width,mode){
     if(req.url()===origin+'apply'&&req.method()==='POST'){
       calls.push(data);
       if(conflict)return route.fulfill({status:409,json:{detail:'refresh'}});
+      delete state.nameWarning;
       const selected=data.scopes||[data.scope];
       for(const employee of data.employees){
         if(data.action==='remove')state.grants=state.grants.filter(g=>g.employee!==employee);
@@ -65,6 +67,8 @@ async function test(browser,width,mode){
   const confirm=async()=>{await click('#apply');await $('#dialog').waitFor({state:'hidden'})};
   await page.goto(origin);
   await $('#list tr').first().waitFor();
+  assert.equal(await $('#name-warning').isVisible(),enabled);
+  if(enabled)assert((await $('#name-warning').textContent()).includes('按工号核对'));
   await assertFit('body');await assertFit('#desk .table');
   assert.equal(await $('#list tr').count(),3);
   assert.equal(await $('#list tr:nth-child(2) td:nth-child(3)').innerText(),'');
@@ -112,6 +116,7 @@ async function test(browser,width,mode){
     await click('#back');assert.equal(await $('#target-tags button').count(),2);
     await click('#apply');await confirm();
     assert.deepEqual(calls[0],{revision,action:'change',employees:[A],scopes:[X,Y]});
+    assert(await $('#name-warning').isHidden());
     await click('#add');await fill('#ids',D.toLowerCase()+'，'+D);
     assert(await $('#known-people').isHidden());
     await click('#apply');assert((await $('#error').innerText()).includes('至少'));

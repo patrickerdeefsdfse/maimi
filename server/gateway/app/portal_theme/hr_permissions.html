@@ -186,6 +186,7 @@ textarea{resize:vertical;display:block;min-height:100px}
   <p id="notice" role="status" hidden></p>
   <div class="card gate" id="gate" role="status"><span id="gate-text">正在核对管理员权限…</span> <button type="button" class="text" id="retry" hidden>重新加载</button></div>
   <section class="card" aria-label="查看授权清单" id="desk" hidden>
+    <p class="hint" id="name-warning" role="status" hidden>部分姓名暂时无法读取，请按工号核对人员。导出清单中缺失的姓名将留空。</p>
     <div class="row tools">
       <input type="search" id="query" placeholder="搜索工号、姓名或部门" aria-label="搜索工号、姓名或查看范围" autocomplete="off">
       <select id="level" aria-label="按范围层级筛选" hidden>
@@ -286,7 +287,26 @@ textarea{resize:vertical;display:block;min-height:100px}
 <script>
 (() => {
   'use strict';
-  const $=id=>document.getElementById(id);
+  /**
+   * @typedef {'target'|'filter'} Picker
+   * @typedef {'add'|'change'|'remove'} Action
+   * @typedef {NodeListOf<HTMLInputElement> & {value:string}} ExportRadios
+   * @typedef {HTMLFormElement & {elements:HTMLFormControlsCollection & {range:ExportRadios}}} ExportForm
+   * @typedef {Record<'dialog'|'scope-dialog'|'export-dialog',HTMLDialogElement> &
+   *   Record<'query'|'all'|'target-query'|'filter-query',HTMLInputElement> &
+   *   Record<'scope-form'|'form',HTMLFormElement> &
+   *   Record<Action|'refresh'|'retry'|'apply'|'back'|'cancel'|'export'|'export-close'|'export-start'|
+   *     'scope-filter'|'clear'|'target-clear'|'filter-clear'|'filter-cancel',HTMLButtonElement> &
+   *   {ids:HTMLTextAreaElement,level:HTMLSelectElement,'export-form':ExportForm}} Controls
+   * @typedef {<K extends string>(id:K) => K extends keyof Controls ? Controls[K] : HTMLElement} Lookup
+   * @typedef {{employee:string,name?:string,scope:string,scopes?:string[]}} Grant
+   * @typedef {{revision:string,scopes:{id:string,name:string}[],grants:Grant[],
+   *   multiEnabled?:boolean,nameWarning?:boolean}} PermissionState
+   * @typedef {{revision:string,employees:string[]|null}} ExportRequest
+   * @typedef {{revision:string,employees:string[],action:Action} &
+   *   ({scope:string}|{scopes:string[]})} EditRequest
+   */
+  const $=/** @type {Lookup} */ (id=>document.getElementById(id));
   const names={add:'新增授权',change:'更改范围',remove:'移除授权'};
   const max=200;
   const chosen=new Set(),filters=new Set(),draft=new Set(),targets=new Set();
@@ -296,6 +316,7 @@ textarea{resize:vertical;display:block;min-height:100px}
   const employee=/^M[0-9]{8}$/;
   let revision='', scopes=new Map(), grants=new Map(), people=new Map(), visible=[];
   let busy=false, action='', batch=null;
+  /** @template {keyof HTMLElementTagNameMap} K @param {K} type */
   const node=(type,text='')=>{const n=document.createElement(type);n.textContent=text;return n};
   function announce(text='',bad=false){
     $('notice').textContent=text;
@@ -344,7 +365,7 @@ textarea{resize:vertical;display:block;min-height:100px}
   function lock(value){
     busy=value;
     $('desk').inert=value;
-    for(const id of ['refresh','add','retry','apply','back','cancel','export-close','export-start'])$(id).disabled=value;
+    for(const id of /** @type {const} */ (['refresh','add','retry','apply','back','cancel','export-close','export-start']))$(id).disabled=value;
     $('export').disabled=value||!grants.size;
   }
   function scopeList(ids){
@@ -381,12 +402,13 @@ textarea{resize:vertical;display:block;min-height:100px}
     $('filter-tags').replaceChildren();
     $('filter').replaceChildren();
   }
+  /** @param {Picker} name */
   function picker(name){
     const filtering=name==='filter';
     const multi=filtering||multiEnabled;
     const selection=filtering?draft:targets;
     const level=filtering?$('level').value:'';
-    const box=$(name),query=$(name+'-query');
+    const box=$(name),query=/** @type {HTMLInputElement} */ ($(name+'-query'));
     const terms=query.value.trim().toUpperCase().split(/\s+/);
     const groups=new Map(),inputs=new Map();
     for(const [id,label] of scopes){
@@ -398,7 +420,7 @@ textarea{resize:vertical;display:block;min-height:100px}
     function sync(){
       tags($(name+'-tags'),selection,()=>{sync();query.focus()});
       for(const [id,input] of inputs)input.checked=selection.has(id);
-      $(name+'-clear').disabled=!selection.size;
+      /** @type {HTMLButtonElement} */ ($(name+'-clear')).disabled=!selection.size;
       $(name+'-choice').textContent='已选 '+selection.size+' 个范围 · 匹配 '+inputs.size+' 个'+
         (!multi?'。当前仅支持单选。':filtering?'':'。可多选，搜索后保留已选范围。');
     }
@@ -433,7 +455,7 @@ textarea{resize:vertical;display:block;min-height:100px}
     $(name+'-clear').onclick=()=>{selection.clear();sync();query.focus()};
     sync();
   }
-  for(const name of ['target','filter']){
+  for(const name of /** @type {const} */ (['target','filter'])){
     const query=$(name+'-query');
     query.oninput=()=>picker(name);
     query.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)e.preventDefault()};
@@ -456,6 +478,7 @@ textarea{resize:vertical;display:block;min-height:100px}
     $('scope-dialog').close();
     filterSummary();draw();
   };
+  /** @param {PermissionState} data */
   function showState(data,keepFilter=false){
     const query=keepFilter?$('query').value:'';
     const level=keepFilter?$('level').value:'';
@@ -478,6 +501,7 @@ textarea{resize:vertical;display:block;min-height:100px}
     scopes=nextScopes;
     grants=nextGrants;
     people=nextPeople;
+    $('name-warning').hidden=data.nameWarning!==true;
     chosen.clear();
     const children=[...scopes.keys()].filter(id=>id.startsWith('d')).length;
     $('level').hidden=!children;
@@ -490,7 +514,24 @@ textarea{resize:vertical;display:block;min-height:100px}
     $('desk').hidden=$('add').hidden=$('export').hidden=false;
     draw();
   }
+  /**
+   * @overload
+   * @param {ExportRequest} request
+   * @param {true} download
+   * @returns {Promise<Response>}
+   */
+  /**
+   * @overload
+   * @param {EditRequest} [request]
+   * @param {false} [download]
+   * @returns {Promise<PermissionState>}
+   */
+  /**
+   * @param {EditRequest|ExportRequest} [request]
+   * @returns {Promise<PermissionState|Response>}
+   */
   async function api(request,download=false){
+    /** @type {RequestInit & {headers:Record<string,string>}} */
     const options={method:request?'POST':'GET',cache:'no-store',credentials:'same-origin',mode:'same-origin',
       signal:AbortSignal.timeout(30000),redirect:'error',headers:{'X-Maimi-HR':'1'}};
     if(request){options.headers['Content-Type']='application/json';options.body=JSON.stringify(request)}
@@ -746,7 +787,7 @@ textarea{resize:vertical;display:block;min-height:100px}
     $('apply').textContent='正在提交…';
     try{
       const result=await api(request);
-      showState(result);
+      showState(result,true);
       $('dialog').close();
       announce('已完成'+names[request.action]+'，共 '+request.employees.length+' 人。');
     }catch(e){
@@ -756,7 +797,7 @@ textarea{resize:vertical;display:block;min-height:100px}
       }
       $('dialog').close();
       try{
-        showState(await api());
+        showState(await api(),true);
         announce(e.code===409?'授权清单已有变更，已加载新清单。请重新选择并预览。':'提交结果待核实，已刷新清单。请先核对现状再操作。',true);
       }catch(second){deny(second)}
     }finally{lock(false)}

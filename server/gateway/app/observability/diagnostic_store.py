@@ -72,15 +72,28 @@ def monitor_alerts(c, view, now):
             row = c.execute('''INSERT INTO maimi_monitor.diagnostic_alerts(code,scope,level,first_seen,last_seen)
                 VALUES(%s,%s,%s,%s,%s) RETURNING id''',(code,scope,level,now,now)).fetchone()
             events.append((now,'monitor','alert-'+str(row['id']),level,'ALERT_OPENED',1))
-    healthy_sample = (view.get('freshness',{}).get('state')=='fresh'
-        and all(view.get('observers',{}).get(role,{}).get('status')=='observed' for role in ('A1','A2'))
-        and all(view.get('hosts',{}).get(role,{}).get('status')=='observed' for role in ('A1','A2','B1','B2','C'))
-        and view.get('database',{}).get('status')=='available' and view.get('storage',{}).get('status')=='available')
-    if healthy_sample:
-        for key,r in existing.items():
-            if key not in found and now-r['last_seen'] >= 90:
-                c.execute('UPDATE maimi_monitor.diagnostic_alerts SET resolved_at=%s WHERE id=%s',(now,r['id']))
-                events.append((now,'monitor','alert-'+str(r['id']),'INFO','ALERT_RESOLVED',1))
+    fresh = view.get('freshness',{}).get('state')=='fresh'
+    observers_ok = all(view.get('observers',{}).get(role,{}).get('status')=='observed' for role in ('A1','A2'))
+    hosts_map = view.get('hosts',{})
+    all_hosts_ok = all(hosts_map.get(role,{}).get('status')=='observed' for role in ('A1','A2','B1','B2','C'))
+    db_ok = view.get('database',{}).get('status')=='available'
+    storage_ok = view.get('storage',{}).get('status')=='available'
+    def can_resolve(code, scope):
+        if not fresh:
+            return False
+        if scope in ('A1','A2','B1','B2','C'):
+            return hosts_map.get(scope,{}).get('status')=='observed'
+        if code.startswith('PG_') or scope == 'database':
+            return db_ok and hosts_map.get('B1',{}).get('status')=='observed'
+        if code.startswith('NAS_') or scope in ('nas','storage'):
+            return storage_ok
+        if code.startswith(('EW_','QUEUE_','GATEWAY_','HTTP_')):
+            return observers_ok
+        return observers_ok and all_hosts_ok and db_ok and storage_ok
+    for key,r in existing.items():
+        if key not in found and now-r['last_seen'] >= 90 and can_resolve(key[0], key[1]):
+            c.execute('UPDATE maimi_monitor.diagnostic_alerts SET resolved_at=%s WHERE id=%s',(now,r['id']))
+            events.append((now,'monitor','alert-'+str(r['id']),'INFO','ALERT_RESOLVED',1))
     add_events(c,events)
 
 def collect(view, now=None):

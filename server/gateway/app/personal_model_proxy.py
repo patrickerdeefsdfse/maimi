@@ -823,9 +823,12 @@ class PersonalModelBroker:
             except (IAMFailure, httpx.HTTPError):
                 if meter:
                     meter.finish("failed")
-                # Headers have already been sent. Emit a fixed SSE failure,
-                # without echoing upstream errors, request data or credentials.
-                yield b'data: {"error":{"message":"personal_model_stream_ended"}}\n\n'
+                # Headers have already been sent. Emit a fixed localized SSE failure
+                # and terminate the stream cleanly with [DONE].
+                yield (
+                    'data: {"error":{"code":"personal_model_stream_ended","message":"模型响应中断，请重试。"}}\n\n'
+                    'data: [DONE]\n\n'
+                ).encode("utf-8")
             finally:
                 if meter:
                     meter.finish("unknown")

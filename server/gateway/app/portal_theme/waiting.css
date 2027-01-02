@@ -58,6 +58,23 @@ body[data-loading] #elapsed { min-height:1.65em }
   font-size:15px; font-weight:600; padding:10px 22px; color:var(--on-solid); background:var(--solid);
 }
 .panel .download { color:var(--ink); background:transparent; border:1px solid var(--line) }
+.waiting-draft { margin-top:16px; padding-top:16px; border-top:1px solid var(--line); text-align:left }
+.waiting-draft label { display:block; font-size:15px; font-weight:600 }
+.waiting-draft textarea {
+  display:block; width:100%; min-height:80px; max-height:36vh; resize:vertical; margin:8px 0;
+  padding:10px 12px; border-radius:12px; background:var(--page); border:1px solid var(--line);
+  font:inherit; color:var(--ink); line-height:1.5;
+}
+.waiting-draft textarea::placeholder { color:var(--muted); font-size:14px }
+.waiting-draft p { margin:0; color:var(--muted); font-size:13px }
+.waiting-draft div { display:flex; flex-wrap:wrap; gap:10px; justify-content:flex-end }
+.panel .waiting-draft button { font-size:14px; margin:12px 0 0; padding:9px 14px }
+.waiting-draft button:disabled { opacity:.6; cursor:wait }
+body:has(.waiting-draft:not([hidden])) .opening { padding-block:8px 28px }
+@media (max-height:760px) {
+  body:has(.waiting-draft:not([hidden])) .sky { width:min(60%,250px) }
+  body:has(.waiting-draft:not([hidden])) h1 { margin:0 0 14px; font-size:24px }
+}
 @media (hover:hover) {
   .back:hover { color:var(--accent) }
   .primary:hover { filter:brightness(1.05) }

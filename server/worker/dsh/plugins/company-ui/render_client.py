@@ -63,7 +63,8 @@ def main():
     # embedded SVG. Never derive an asset URL from arbitrary installed JS.
     pinned_portal = (args.portal_routes and old is not None and
                      hashlib.sha256(old).hexdigest() in
-                     (spec["legacy_gateway_sha256"], spec["previous_gateway_sha256"], spec["gateway_sha256"]))
+                     (spec["legacy_gateway_sha256"], spec["previous_gateway_sha256"],
+                      spec["web201_gateway_sha256"], spec["gateway_sha256"]))
     for name,pin in spec["assets"].items():
         if pinned_portal and name == "wordmark.svg":
             route = ("/maimi/web/cosmos/" + pin["portal_sha256"][:20] + "-home-brand.svg").encode("ascii")

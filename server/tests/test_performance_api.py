@@ -2,6 +2,7 @@
 import asyncio
 import base64
 from contextlib import contextmanager, ExitStack
+import gzip
 from hashlib import sha256
 import json
 import os
@@ -11,7 +12,7 @@ from tempfile import TemporaryDirectory
 import threading
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 import zlib
 
 from fastapi import FastAPI
@@ -106,6 +107,8 @@ class PerformanceApiTests(IsolatedAsyncioTestCase):
         pub.write(self.root / "current.json", self.current)
         self.login(ADMIN)
         self.delegate = None
+        self.live = stack.enter_context(patch.object(
+            api.iam_oauth, "authenticate_request", AsyncMock(side_effect=lambda _: self.user)))
         app = FastAPI()
         app.include_router(api.router)
 
@@ -115,7 +118,8 @@ class PerformanceApiTests(IsolatedAsyncioTestCase):
             request.state.trusted_actor = self.delegate
             return await call_next(request)
 
-        self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=ORIGIN)
+        self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=ORIGIN,
+                                        cookies={api.iam_oauth.SESSION_COOKIE: "offline"})
         self.addAsyncCleanup(self.client.aclose)
 
     def login(self, employee):
@@ -221,6 +225,140 @@ class PerformanceApiTests(IsolatedAsyncioTestCase):
         self.assertEqual(head.headers["content-length"], packed.headers["content-length"])
         self.assertEqual(head.headers["content-encoding"], "gzip")
 
+    def snapshot_pin(self):
+        index = self.root / INITIAL / "index.json"
+        doc = pub.meta(index)
+        return doc, doc["mappings"][ADMIN]
+
+    def pin_index(self, doc):
+        index = self.root / INITIAL / "index.json"
+        pub.write(index, doc)
+        pub.write(self.root / "current.json", dict(revision=INITIAL, index=sha256(pub.read(index)).hexdigest()))
+
+    async def test_verified_lengths_allow_head_without_blob_read_or_inflation(self):
+        doc, pin = self.snapshot_pin()
+        raw = (await self.client.get(api.PREFIX, headers={"accept-encoding":"identity"})).content
+        self.assertEqual((len(raw), sha256(raw).hexdigest()), (pin["raw_size"], pin["raw_sha256"]))
+        opened = pub._opened
+        accesses = []
+
+        @contextmanager
+        def stat_only(path, limit):
+            with opened(path, limit) as (fh, size):
+                if path.suffix == ".gz":
+                    accesses.append(size)
+                    yield None, size
+                else:
+                    yield fh, size
+
+        with patch.object(pub, "_opened", stat_only), patch.object(pub, "_inflate", side_effect=AssertionError):
+            for encoding, field in (("gzip", "size"), ("identity", "raw_size")):
+                response = await self.client.head(api.PREFIX, headers={"accept-encoding":encoding})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.content, b"")
+                self.assertEqual(int(response.headers["content-length"]), pin[field])
+        self.assertEqual(accesses, [pin["size"]] * 2)
+        for field, bad in (("size", True), ("size", pin["size"] + 1), ("raw_size", 0),
+                           ("raw_size", pub.HTML_LIMIT + 1), ("raw_sha256", "?")):
+            original = pin[field]
+            pin[field] = bad
+            self.pin_index(doc)
+            self.assertEqual((await self.client.head(api.PREFIX)).status_code, 503)
+            pin[field] = original
+        del pin["raw_size"]
+        self.pin_index(doc)
+        self.assertEqual((await self.client.get(api.PREFIX)).status_code, 503)
+
+    async def test_legacy_snapshots_and_oversized_or_damaged_gzip(self):
+        doc, pin = self.snapshot_pin()
+        legacy = {key:pin[key] for key in ("sha256", "nonce")}
+        doc["mappings"][ADMIN] = legacy
+        self.pin_index(doc)
+        for encoding, field in (("gzip", "size"), ("identity", "raw_size")):
+            for method in ("HEAD", "GET"):
+                response = await self.client.request(method, api.PREFIX, headers={"accept-encoding":encoding})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(int(response.headers["content-length"]), pin[field])
+                self.assertEqual(len(response.content), 0 if method == "HEAD" else pin["raw_size"])
+        packed = gzip.compress(b"A" * 1024)
+        for invalid in (packed + gzip.compress(b"B"), packed[:-4], b"invalid"):
+            legacy["sha256"] = sha256(invalid).hexdigest()
+            pub.write(self.root / INITIAL / (legacy["sha256"] + ".gz"), invalid)
+            self.pin_index(doc)
+            with patch.object(pub, "HTML_LIMIT", 1024):
+                for method, encoding in (("GET", "gzip"), ("GET", "identity"), ("HEAD", "identity")):
+                    response = await self.client.request(method, api.PREFIX, headers={"accept-encoding":encoding})
+                    self.assertEqual(response.status_code, 503)
+        doc["mappings"][ADMIN] = pin
+        pin["raw_sha256"] = "0" * 64
+        self.pin_index(doc)
+        self.assertEqual((await self.client.get(api.PREFIX, headers={"accept-encoding":"identity"})).status_code, 503)
+
+    async def test_identity_and_complete_policy_rechecked_after_read(self):
+        self.login(EAST)
+        real_read = pub.load_report
+        for method, encoding in (("GET", "identity"), ("GET", "gzip"), ("HEAD", "identity")):
+            for change in ("logout", "new_user", "auth_failure", "revoke", "path", "revision", "index"):
+                with self.subTest(method=method, encoding=encoding, change=change):
+                    def changed(*args):
+                        loaded = real_read(*args)
+                        if change == "logout":
+                            self.live.side_effect = lambda _: None
+                        elif change == "new_user":
+                            self.live.side_effect = lambda _: dict(self.user, account_no=SAME, user_no=SAME)
+                        elif change == "auth_failure":
+                            self.live.side_effect = api.iam_oauth.IAMFailure(503, "offline_failure")
+                        elif change in ("revoke", "path"):
+                            cfg = pub.config()
+                            if change == "revoke":
+                                del cfg["grants"][EAST]
+                            else:
+                                cfg["grants"][EAST]["paths"] = ["Team-West"]
+                            pub.write(self.root / "policy.json", cfg)
+                        else:
+                            pointer = dict(self.current)
+                            pointer[change] = "b" * len(pointer[change])
+                            pub.write(self.root / "current.json", pointer)
+                        return loaded
+
+                    self.live.reset_mock()
+                    with patch.object(pub, "load_report", side_effect=changed):
+                        response = await self.client.request(method, api.PREFIX, headers={"accept-encoding":encoding})
+                    self.live.assert_awaited_once()
+                    self.assertEqual(response.status_code, {"logout":401, "auth_failure":503}.get(change, 403))
+                    self.assertNotIn("MemberEast", response.text)
+                    self.assertNotIn("offline_failure", response.text)
+                    self.assertNotIn("content-encoding", response.headers)
+                    self.live.side_effect = lambda _: self.user
+                    pub.write(self.root / "policy.json", self.cfg)
+                    pub.write(self.root / "current.json", self.current)
+
+    async def test_unique_declarations_script_escaping_and_bounded_render(self):
+        doc = fixture()
+        titles = '中文 "引号" </script> & \u2028 \u2029'
+        doc["INLINE_DATA"]["flows"][0]["title"] = titles
+        doc["INLINE_DATA"]["flows"] *= 100
+        shuffled = b"\xef\xbb\xbf" + upload(dict(reversed(list(doc.items())))).replace(b"const ", b"\tconst\t")
+        self.assertEqual(pub.unpack(shuffled), doc)
+        for key in pub.NAMES:
+            name = key.encode()
+            for bad in (shuffled + b"\nconst " + name + b"={};",
+                        shuffled.replace(b"const\t" + name, b"const\tMISSING")):
+                with self.assertRaises(ValueError):
+                    pub.unpack(bad)
+        for bad in (b'"n":1e999,', b'"n":-Infinity,', b'"n":NaN,', b'"n":{"i":1,"i":2},'):
+            with self.assertRaises(ValueError):
+                pub.unpack(shuffled.replace(b"INLINE_DATA = {", b"INLINE_DATA = {" + bad))
+        nonce, packed = pub.render(TEMPLATE.decode(), doc, False)
+        rendered = gzip.decompress(packed)
+        code = "\n".join("const " + key + " = " + pub.dump(doc[key]) + ";" for key in pub.NAMES)
+        code = code.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+        code = code.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+        expected = TEMPLATE.decode().replace("<!--HR_ADMIN_LINK-->", "").replace("__HR_NONCE__", nonce)
+        self.assertEqual(rendered, expected.replace(pub.DATA, code).encode())
+        with patch.object(pub, "HTML_LIMIT", len(rendered) - 1), self.assertRaises(ValueError):
+            pub.render(TEMPLATE.decode(), doc, False)
+
     async def test_update_requires_same_origin_and_bounded_binary_stream(self):
         for header in ({"origin": "https://else.invalid"}, {"x-maimi-hr": "0"}, {"sec-fetch-site": "cross-site"}):
             self.assertEqual((await self.post("start", **header)).status_code, 403)
@@ -235,6 +373,32 @@ class PerformanceApiTests(IsolatedAsyncioTestCase):
         self.assertEqual((await self.start(self.raw, sha256="invalid")).status_code, 400)
         self.assertEqual((await self.start(self.raw, revision="b" * 32)).status_code, 409)
         self.assertEqual((await self.status())["phase"], "idle")
+
+    async def test_publish_rechecks_live_admin_after_receiving_body(self):
+        job = await self.parts(self.raw)
+        for code, changed in (
+            (401, lambda _: None),
+            (403, lambda _: dict(self.user, user_no=SECOND, account_no=SECOND)),
+            (503, api.iam_oauth.IAMFailure(503, "offline_failure")),
+        ):
+            with self.subTest(code=code):
+                self.live.reset_mock()
+                self.live.side_effect = lambda _: self.user
+
+                async def incoming():
+                    yield b" "
+                    self.live.side_effect = changed
+
+                with patch.object(api, "_publish") as publish:
+                    response = await self.post("publish", incoming(), job)
+                    self.assertEqual(response.status_code, code)
+                    self.live.assert_awaited_once()
+                    publish.assert_not_called()
+                self.assertEqual(pub.meta(self.root / "current.json"), self.current)
+                self.assertEqual(api._state()["phase"], "upload")
+        self.live.side_effect = lambda _: self.user
+        self.assertEqual((await self.post("publish", b"", job)).status_code, 200)
+        self.assertEqual(pub.meta(self.root / "current.json")["revision"], job)
 
     async def test_parallel_start_only_one_wins_and_other_admin_cannot_take_job(self):
         starts = await asyncio.gather(self.start(self.raw), self.start(self.raw))
@@ -322,6 +486,74 @@ class PerformanceApiTests(IsolatedAsyncioTestCase):
             self.assertEqual(pub.meta(self.root / "current.json"), self.current)
             self.assertEqual((await self.client.get(api.PREFIX)).content, before)
             self.assertFalse(list(self.root.glob("*.part*")))
+            self.assertFalse(list(self.root.glob(".building-*")))
+            self.assertFalse((self.root / job).exists())
+
+    async def test_publication_error_on_each_side_of_pointer_switch(self):
+        original = pub.write
+        for failure in ("mid_build", "before_switch", "after_switch"):
+            with self.subTest(failure=failure):
+                job = await self.parts(self.raw)
+                def fail(path, content):
+                    if (failure == "mid_build" and path.suffix == ".gz"
+                            or failure == "before_switch" and path.name == "current.json"):
+                        raise OSError("write failed")
+                    original(path, content)
+                    if failure == "after_switch" and path.name == "current.json":
+                        raise OSError("delayed acknowledgement")
+                with patch.object(pub, "write", side_effect=fail), self.assertLogs(api.LOGGER, level="WARNING"):
+                    await self.post("publish", job=job)
+                installed = failure == "after_switch"
+                state = await self.status()
+                self.assertEqual(state["phase"], "published" if installed else "failed")
+                self.assertEqual(state["revision"], job if installed else INITIAL)
+                self.assertEqual((self.root / job).exists(), installed)
+                self.assertTrue((self.root / INITIAL / "index.json").is_file())
+                self.assertFalse(list(self.root.glob(".building-*")))
+                self.assertFalse(list(self.root.glob("*.part*")))
+                self.assertEqual((await self.client.get(api.PREFIX)).status_code, 200)
+
+    async def test_preexisting_revision_and_foreign_stage_never_reclaimed(self):
+        job = await self.parts(self.raw)
+        foreign = self.root / (".building-" + "d" * 32)
+        existing = self.root / job
+        for folder in (foreign, existing):
+            folder.mkdir(mode=0o700)
+            pub.write(folder / "index.json", b"keep")
+        with self.assertLogs(api.LOGGER, level="WARNING"):
+            await self.post("publish", job=job)
+        self.assertEqual((await self.status())["phase"], "failed")
+        self.assertEqual(pub.meta(self.root / "current.json"), self.current)
+        for folder in (foreign, existing):
+            self.assertEqual(pub.read(folder / "index.json"), b"keep")
+
+    async def test_reader_keeps_old_snapshot_and_duplicate_publish_is_refused_during_build(self):
+        data = fixture()
+        data["INLINE_DATA"]["flows"][0]["title"] = "next-cutover"
+        job = await self.parts(upload(data))
+        original = pub._render
+        entered, resume = threading.Event(), threading.Event()
+
+        def delayed(*args):
+            entered.set()
+            if not resume.wait(15):
+                raise TimeoutError
+            return original(*args)
+
+        with patch.object(pub, "_render", side_effect=delayed):
+            publishing = asyncio.create_task(self.post("publish", job=job))
+            try:
+                self.assertTrue(await asyncio.to_thread(entered.wait, 10))
+                self.assertEqual((await self.status())["phase"], "building")
+                self.assertEqual((await self.post("publish", job=job)).status_code, 409)
+                current = await self.client.get(api.PREFIX)
+                self.assertEqual(current.status_code, 200)
+                self.assertNotIn("next-cutover", current.text)
+            finally:
+                resume.set()
+                await publishing
+        self.assertIn("next-cutover", (await self.client.get(api.PREFIX)).text)
+        self.assertFalse(list(self.root.glob(".building-*")))
 
     async def test_no_open_flows_is_valid_if_reviews_exist(self):
         doc = fixture()
@@ -359,7 +591,7 @@ class PerformanceApiTests(IsolatedAsyncioTestCase):
 
         def damage(*args):
             current = generate(*args)
-            folder = self.root / current["revision"]
+            folder = args[3]
             path = folder / "index.json"
             manifest = pub.meta(path)
             if change == "file":
@@ -374,19 +606,34 @@ class PerformanceApiTests(IsolatedAsyncioTestCase):
                     manifest["revision"] = INITIAL
                 elif change == "nonce":
                     manifest["mappings"][EMPTY]["nonce"] = ""
+                elif change == "shared":
+                    manifest["mappings"][SAME]["nonce"] = "b" * 32
+                elif change == "cross_scope":
+                    manifest["mappings"][EMPTY] = manifest["mappings"][ADMIN]
+                elif change == "length":
+                    manifest["mappings"][EMPTY]["raw_size"] += 1
+                elif change == "hash":
+                    manifest["mappings"][EMPTY]["raw_sha256"] = "e" * 64
+                elif change == "legacy":
+                    pin = manifest["mappings"][EMPTY]
+                    for field in ("size", "raw_size", "raw_sha256"):
+                        del pin[field]
                 else:
                     del manifest["mappings"][EMPTY]
                 pub.write(path, manifest)
                 current["index"] = sha256(pub.read(path)).hexdigest()
             return current
 
-        for change in ("source", "revision", "nonce", "missing", "digest", "file"):
+        for change in ("source", "revision", "nonce", "missing", "digest", "file",
+                       "shared", "cross_scope", "length", "hash", "legacy"):
             with self.subTest(change=change):
                 job = await self.parts(self.raw)
                 with patch.object(pub, "generate", side_effect=damage), self.assertLogs(api.LOGGER, level="WARNING"):
                     await self.post("publish", job=job)
                 self.assertEqual((await self.status())["phase"], "failed")
                 self.assertEqual(pub.meta(self.root / "current.json"), self.current)
+                self.assertFalse((self.root / job).exists())
+                self.assertFalse(list(self.root.glob(".building-*")))
                 self.assertEqual((await self.client.get(api.PREFIX)).status_code, 200)
 
     async def test_changed_policy_or_version_while_building_cannot_be_overwritten(self):

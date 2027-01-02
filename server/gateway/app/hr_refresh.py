@@ -6,11 +6,13 @@ A single immutable ready.json is the handoff to the separate publisher.
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from hashlib import sha256
+from html.parser import HTMLParser
 import json
 import math
 import os
 from pathlib import Path
 import re
+import secrets
 import stat
 import time
 from uuid import uuid4
@@ -32,10 +34,55 @@ SAFE = {
     "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY", "Cross-Origin-Resource-Policy": "same-origin",
     "Cross-Origin-Opener-Policy": "same-origin", "X-Robots-Tag": "noindex, nofollow, noarchive",
-    "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
-                               "connect-src 'self'; img-src data:; form-action 'none'; "
+    "Content-Security-Policy": "default-src 'none'; connect-src 'self'; img-src data:; form-action 'none'; "
                                "frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
 }
+
+
+class _NonceTagFinder(HTMLParser):
+    def __init__(self, text: str):
+        super().__init__(convert_charrefs=False)
+        self._offsets = [0]
+        for idx, ch in enumerate(text):
+            if ch == "\n":
+                self._offsets.append(idx + 1)
+        self.insert_positions: list[int] = []
+
+    def handle_starttag(self, tag: str, attrs):
+        if tag.lower() not in ("script", "style"):
+            return
+        if any(k.lower() == "nonce" for k, _ in attrs):
+            return
+        line, col = self.getpos()
+        pos = self._offsets[line - 1] + col
+        self.insert_positions.append(pos + 1 + len(tag))
+
+
+def html_response(raw: bytes) -> Response:
+    nonce = secrets.token_urlsafe(24)
+    html = raw.decode("utf-8")
+    finder = _NonceTagFinder(html)
+    finder.feed(html)
+    finder.close()
+    if finder.insert_positions:
+        tag_attr = f' nonce="{nonce}"'
+        parts: list[str] = []
+        last = 0
+        for pos in finder.insert_positions:
+            parts.append(html[last:pos])
+            parts.append(tag_attr)
+            last = pos
+        parts.append(html[last:])
+        html = "".join(parts)
+    headers = {
+        **SAFE,
+        "Content-Security-Policy": (
+            f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; "
+            "connect-src 'self'; img-src data:; form-action 'none'; "
+            "frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
+        ),
+    }
+    return Response(html.encode("utf-8"), media_type="text/html; charset=utf-8", headers=headers)
 STATES = {"idle", "queued", "processing", "published", "unchanged", "failed"}
 BUSY = "上一份数据正在更新，请完成后再上传。"
 GONE = "上传已失效，请重新选择文件。"
@@ -287,7 +334,7 @@ def _handle(request, action, key="", index="", data=b""):
         actor = getattr(request.state, "user", None)
         user = _admin(request, actor)
         if action == "page":
-            return Response(_read("admin.html", 2*1024**2), media_type="text/html", headers=SAFE)
+            return html_response(_read("admin.html", 2*1024**2))
         if request.headers.getlist("x-maimi-hr") != ["1"] or request.headers.get("sec-fetch-site", "same-origin") != "same-origin":
             reject(403, "请从人力数据更新页面操作。")
         if action == "current":

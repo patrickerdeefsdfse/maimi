@@ -19,6 +19,7 @@ interface CompanySession extends DesktopHostReady {
 }
 export type CompanyCatalogProblem='empty'|'denied'|'unavailable'
 export type CompanyCatalogAction='retry-models'|'switch-account'|'expired'|'cancelled'
+type BrowserOffer={verificationCode:string; expiresAt:number; signal:AbortSignal; canReopen:boolean}
 interface CompanyAdapter {
  signInAndStartCompanyNativeSession(options:{
   runtimeRoot:string;stateRoot:string;safeStorage:typeof safeStorage;primaryRuntime?:string
@@ -27,7 +28,7 @@ interface CompanyAdapter {
   onAuthenticated?:(()=>void)|undefined
   onStatus?:((stage:string)=>void)|undefined
   onCatalogProblem:(problem:CompanyCatalogProblem,expiresAt:number)=>Promise<CompanyCatalogAction>
-  openBrowser:(url:string,details?:{verificationCode?:string})=>Promise<void | ((wake:()=>void)=>()=>void)>
+  openBrowser:(url:string,details:BrowserOffer)=>Promise<void | ((wake:()=>void)=>()=>void)>
  }):Promise<CompanySession>
 }
 
@@ -47,15 +48,34 @@ export class CompanyNativeDesktopHost {
  }
  private operation:Promise<CompanySession>|undefined
  private active:CompanySession|undefined
+ private browser:{code:string;expiresAt:number;open:()=>Promise<void>;busy:boolean;failed:boolean}|undefined
  private readonly abort=new AbortController()
  constructor(
   private readonly runtimeRoot:string, private readonly onFailure:(error:Error)=>void,
-  private readonly confirmBrowser:(code:string,signal:AbortSignal)=>Promise<boolean>,
+  private readonly confirmBrowser:(code:string,signal:AbortSignal,expiresAt:number)=>Promise<boolean>,
   private readonly primaryRuntime?:string, private readonly packageManager?:{pnpm:string;nodeBin:string},
   private readonly onProfileReady?:(profile:string)=>void, private readonly onAuthenticated?:()=>void,
   private readonly onCatalogProblem?:(problem:CompanyCatalogProblem,expiresAt:number,signal:AbortSignal)=>Promise<CompanyCatalogAction>,
   private readonly onStatus?:(stage:string)=>void,
  ){}
+ // Never send the target or the gateway flow identifier through IPC. The
+ // verified opener only exists for this confirmed, still-pending exchange.
+ browserState(code:string|undefined) {
+  const page=this.browser
+  if(!page||page.code!==code||this.abort.signal.aborted)return undefined
+  return {expiresAt:page.expiresAt,canReopen:!page.busy&&Date.now()<page.expiresAt,failed:page.failed}
+ }
+ async reopenBrowser(code:string):Promise<'opened'|'failed'|'ended'|'busy'> {
+  const page=this.browser
+  if(!page||page.code!==code||Date.now()>=page.expiresAt||this.abort.signal.aborted)return 'ended'
+  if(page.busy)return 'busy'
+  page.busy=true
+  try {await page.open();page.failed=false}
+  catch {page.failed=true}
+  finally {page.busy=false}
+  if(this.browser!==page||Date.now()>=page.expiresAt)return 'ended'
+  return page.failed?'failed':'opened'
+ }
  async start():Promise<DesktopHostReady & {readonly desktopCookie:string}>{
   const adapter=await CompanyNativeDesktopHost.loadAdapter()
   this.operation??=adapter.signInAndStartCompanyNativeSession({
@@ -65,9 +85,23 @@ export class CompanyNativeDesktopHost {
    openBrowser:async(url,details)=>{
     const parsed=new URL(url)
     const code=details?.verificationCode??''
-    if(parsed.origin!=='https://desktop-gateway.example.invalid'||parsed.username||parsed.password||parsed.pathname!=='/v1/desktop/auth/authorize'||!/^[A-F0-9]{4}-[A-F0-9]{4}$/.test(code))throw Error('COMPANY_AUTH_URL_INVALID')
-    if(!await this.confirmBrowser(code,this.abort.signal)){this.abort.abort();throw Error('COMPANY_LOGIN_CANCELLED')}
-    this.abort.signal.throwIfAborted();await shell.openExternal(parsed.href)
+    if(parsed.origin!=='https://desktop-gateway.example.invalid'||parsed.username||parsed.password||parsed.hash||parsed.pathname!=='/v1/desktop/auth/authorize'||!/^[A-F0-9]{4}-[A-F0-9]{4}$/.test(code)||!Number.isFinite(details.expiresAt))throw Error('COMPANY_AUTH_URL_INVALID')
+    const {expiresAt,signal}=details
+    signal.throwIfAborted()
+    if(!await this.confirmBrowser(code,signal,expiresAt)){this.abort.abort();throw Error('COMPANY_LOGIN_CANCELLED')}
+    signal.throwIfAborted()
+    if(Date.now()>=expiresAt)throw Error('COMPANY_LOGIN_EXPIRED')
+    if(details.canReopen===true) {
+     const page={code,expiresAt,open:()=>shell.openExternal(parsed.href),busy:false,failed:false}
+     this.browser=page
+     signal.addEventListener('abort',()=>{if(this.browser===page)this.browser=undefined},{once:true})
+     await this.reopenBrowser(code)
+    } else {
+     try {await shell.openExternal(parsed.href)}
+     catch {throw Error('COMPANY_BROWSER_UNAVAILABLE')}
+    }
+    signal.throwIfAborted()
+    this.onStatus?.('browser-waiting')
     // A return from the system browser can wake a pending exchange once.
     // The gateway alone decides whether sign-in has succeeded.
     return (wake:()=>void)=>{

@@ -83,7 +83,8 @@
   async function api(path, body, signal) {
     const post = body !== undefined;
     const binary = body instanceof Blob;
-    const opts = { cache:"no-store", credentials:"same-origin", redirect:"error", signal };
+    const timeout = AbortSignal.timeout(60000);
+    const opts = { cache:"no-store", credentials:"same-origin", redirect:"error", signal: signal ? AbortSignal.any([signal, timeout]) : timeout };
     if (post) {
       opts.method = "POST";
       opts.headers = { "X-Maimi-Materials":"1" };
@@ -94,7 +95,10 @@
     }
     let response;
     try { response = await fetch("./api/" + path, opts); }
-    catch { throw new Error("连接中断。请刷新列表并核对结果后再试。"); }
+    catch {
+      if (signal?.aborted) throw new Error("已取消上传。");
+      throw new Error("连接中断或超时。请刷新列表并核对结果后再试。");
+    }
     const result = await response.json().catch(() => null);
     if (!response.ok) {
       const detail = typeof result?.detail === "string" && /[\u4e00-\u9fff]/.test(result.detail) ? result.detail : "";
@@ -322,7 +326,7 @@
     }
   }
 
-  async function upload(payload, file) {
+  async function upload(payload, file, signal) {
     if (!file.size || file.size > 512 * 1024 * 1024) throw new Error("请选择非空文件，最大 512 MiB。");
     if (!$("#file").accept.split(",").includes("." + file.name.split(".").pop().toLowerCase())) {
       throw new Error("不支持此文件类型，请查看格式说明。");
@@ -331,7 +335,7 @@
     $("#progress").hidden = false;
     meter.value = 0;
     $("#percent").textContent = "准备上传";
-    const ticket = await api("upload", {...payload, name:file.name, size:file.size});
+    const ticket = await api("upload", {...payload, name:file.name, size:file.size}, signal);
     if (typeof ticket?.upload !== "string" || !ticket.upload) throw new Error("未能开始上传，请稍后重试。");
     const id = encodeURIComponent(ticket.upload);
     try {
@@ -340,14 +344,15 @@
         throw new Error("未能确认上传起点，请稍后重试。");
       }
       for (let from = 0, i = 0; from < file.size; from += step, i++) {
+        if (signal?.aborted) throw new Error("已取消上传。");
         const end = Math.min(from + step, file.size);
-        const receipt = await api("chunk/" + id + "/" + i, file.slice(from, end));
+        const receipt = await api("chunk/" + id + "/" + i, file.slice(from, end), signal);
         if (receipt?.offset !== end) throw new Error("未能确认分片进度，请重新上传。");
         meter.value = Math.floor(end / file.size * 100);
         $("#percent").textContent = meter.value + "%";
       }
       $("#percent").textContent = "正在保存";
-      confirmFile(await api("finish/" + id, null), payload);
+      confirmFile(await api("finish/" + id, null, signal), payload);
     } catch (error) {
       // Unlike CE, the library always starts a fresh upload on retry. Release
       // the unfinished transfer only. A committed file has no pending ticket.
@@ -360,15 +365,15 @@
     }
   }
 
-  async function saveFile() {
+  async function saveFile(signal) {
     const restricted = $("#privacy").value === "private";
     const readers = restricted ? [...new Set($("#readers").value.toUpperCase().split(/[\s,，;；、]+/).filter(id => id && id !== catalog.me))] : [];
     if (readers.length > 50) throw new Error("最多指定 50 位成员。");
     const payload = {folder:$("#destination").value, note:$("#note").value.trim(), private:restricted, readers};
     if (editFile) Object.assign(payload, {id:editFile.id, revision:editFile.revision});
     const file = $("#file").files[0];
-    if (file) await upload(payload, file);
-    else if (editFile) confirmFile(await api("file", payload), payload);
+    if (file) await upload(payload, file, signal);
+    else if (editFile) confirmFile(await api("file", payload, signal), payload);
     else throw new Error("请选择要上传的附件。");
     state.module = directory.get(payload.folder).module;
     state.folder = payload.folder;
@@ -380,8 +385,13 @@
   function connectForm(dialog, save) {
     const form = dialog.querySelector("form");
     const err = dialog.querySelector(".error");
+    const cancelBtn = dialog.querySelector(".cancel");
+    let abortCtrl = null;
     dialog.oncancel = event => { if (busy) event.preventDefault(); };
-    dialog.querySelector(".cancel").onclick = () => dialog.close();
+    cancelBtn.onclick = () => {
+      if (busy && abortCtrl) abortCtrl.abort();
+      else dialog.close();
+    };
     dialog.onclose = () => {
       form.reset();
       if (dialog === fileDialog) {
@@ -394,11 +404,12 @@
       event.preventDefault();
       if (busy) return;
       busy = true;
+      abortCtrl = new AbortController();
       err.hidden = true;
-      const controls = Array.from(form.elements).filter(item => !item.disabled);
+      const controls = Array.from(form.elements).filter(item => !item.disabled && item !== cancelBtn);
       controls.forEach(item => { item.disabled = true; });
       try {
-        const message = await save();
+        const message = await save(abortCtrl.signal);
         dialog.close();
         await load(message);
       } catch (error) {
@@ -409,6 +420,7 @@
         err.scrollIntoView({block:"center"});
       } finally {
         controls.forEach(item => { item.disabled = false; });
+        abortCtrl = null;
         busy = false;
       }
     };

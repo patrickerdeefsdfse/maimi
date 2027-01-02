@@ -103,7 +103,10 @@ async function openNativeSession({auth,models,defaultModel,runtimeRoot,stateRoot
  });
  const stop=()=>stopping??=(async()=>{
   telemetry?.stop();
-  distribution?.stop();
+  await Promise.race([
+   Promise.resolve(distribution?.stop()).catch(()=>{}),
+   new Promise(resolve=>{const timer=setTimeout(resolve,3000);timer.unref();}),
+  ]);
   clearTimeout(startupTimeout);signal?.removeEventListener('abort',aborted);
   for(const request of controls.values()){clearTimeout(request.timer);request.reject(Error('NATIVE_HOST_STOPPING'));}controls.clear();
   // Close admission and cancel outstanding enterprise work while the existing

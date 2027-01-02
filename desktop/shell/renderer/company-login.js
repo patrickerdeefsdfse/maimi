@@ -1,9 +1,34 @@
-const entry = window.maimiEntry;
+/**
+ * The isolated preload exposes this bridge only to the main login document.
+ * @typedef {{expiresAt: number, canReopen: boolean, failed: boolean}} BrowserState
+ * @typedef {{
+ *   code?: string,
+ *   needsConfirmation: boolean,
+ *   preparation?: 'models' | 'workspace' | 'switching',
+ *   workspaceStage?: string,
+ *   browser?: BrowserState,
+ *   catalog?: {id: number, problem: 'empty' | 'denied' | 'unavailable'}
+ * }} EntryState
+ * @typedef {{
+ *   action: {
+ *     (name: 'state'): Promise<EntryState>,
+ *     (name: 'reopen-browser', code: string): Promise<'opened' | 'failed' | 'ended' | 'busy'>,
+ *     (name: 'authorize' | 'cancel', code: string): Promise<void>,
+ *     (name: 'retry-models' | 'switch-account', catalogId: number): Promise<void>,
+ *     (name: 'retry' | 'diagnose' | 'update'): Promise<void>
+ *   },
+ *   onChange: (refresh: () => void) => void
+ * }} EntryBridge
+ */
+const entry = /** @type {typeof window & {maimiEntry: EntryBridge}} */ (window).maimiEntry;
+/** @param {string} id */
 const element = (id) => document.getElementById(id);
-const dialog = element('confirmation');
+const dialog = /** @type {HTMLDialogElement} */ (element('confirmation'));
 const phase = new URL(location.href).searchParams.get('state');
-const retry = element('retry');
-const switchAccount = element('switch-account');
+const retry = /** @type {HTMLButtonElement} */ (element('retry'));
+const reopen = /** @type {HTMLButtonElement} */ (element('reopen'));
+const switchAccount = /** @type {HTMLButtonElement} */ (element('switch-account'));
+/** @type {Record<string, string | undefined>} */
 const workspaceSteps = {
   'workspace-modules': '正在载入运行组件，首次启动可能需要几分钟。',
   'workspace-profile': '正在准备你的工作区配置。',
@@ -11,6 +36,7 @@ const workspaceSteps = {
   'workspace-services': '正在准备企业工具。',
   'workspace-desktop': '正在连接本地工作区。',
 };
+/** @type {number | undefined} */
 let catalogId;
 const catalogMessages = {
   empty: ['当前账号暂无可用模型', '请联系公司管理员确认模型授权。开通后可直接重新获取，也可以切换账号。'],
@@ -28,7 +54,7 @@ if (phase === 'workspace-timeout' || phase === 'workspace-failed') {
 }
 if (phase === 'expired') {
   element('title').textContent = '公司登录已过期';
-  element('detail').textContent = '请重新登录，继续使用你的工作区。';
+  element('detail').textContent = '请关闭旧登录页，点击“重新登录”后核对新的验证码。';
   retry.hidden = false;
 }
 if (phase === 'unavailable' || phase === 'cancelled') {
@@ -63,8 +89,11 @@ if (loginIssues.has(phase)) {
 
 let refreshId = 0;
 let retryState = false;
+/** @type {number | undefined} */
 let startedAt;
+/** @type {number | undefined} */
 let clock;
+/** @param {boolean} active */
 function showWait(active) {
   if (!active) {
     if (clock !== undefined) window.clearInterval(clock);
@@ -81,13 +110,56 @@ function showWait(active) {
     element('duration').hidden = false;
   }, 1000);
 }
+/** @type {number | undefined} */
+let expiryClock;
+function hideBrowserAction() {
+  if (expiryClock !== undefined) window.clearInterval(expiryClock);
+  expiryClock = undefined;
+  reopen.hidden = true;
+  element('validity').textContent = '';
+}
 function clearCode() {
+  hideBrowserAction();
   if (dialog.open) dialog.close();
   element('code-area').hidden = true;
   element('code').textContent = '';
   element('confirm-code').textContent = '';
 }
+/** @param {BrowserState | undefined} browser */
+function showBrowserAction(browser) {
+  hideBrowserAction();
+  if (!Number.isFinite(browser?.expiresAt)) return;
+  reopen.hidden = browser.canReopen !== true;
+  if (browser.failed) element('detail').textContent = '未能打开登录页。请检查默认浏览器，再重新打开登录页。';
+  const tick = () => {
+    const left = Math.ceil((browser.expiresAt - Date.now()) / 1000);
+    if (left <= 0) {
+      clearCode();
+      element('title').textContent = '本次验证码已到期';
+      element('detail').textContent = '正在核对登录结果。若尚未完成，请稍后点击“重新登录”。';
+      return;
+    }
+    element('validity').textContent = ' · 剩余 ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+  };
+  expiryClock = window.setInterval(tick, 1000);
+  tick();
+}
+reopen.addEventListener('click', async () => {
+  if (reopen.disabled || reopen.hidden || phase !== 'waiting') return;
+  const id = refreshId;
+  reopen.disabled = true;
+  try {
+    const result = await entry.action('reopen-browser', element('code').textContent);
+    if (id !== refreshId || reopen.hidden) return;
+    if (result === 'ended') { await refresh(); return; }
+    if (result === 'failed') throw Error();
+    if (result === 'opened') element('detail').textContent = '请在原浏览器核对验证码并确认。若页面提示链接已失效，请回到原标签页，或等本次验证码到期后重新登录。';
+  } catch {
+    if (id === refreshId && !reopen.hidden) element('detail').textContent = '未能重新打开登录页。请检查默认浏览器后重试。';
+  } finally { reopen.disabled = false; }
+});
 // Only show steps reported by the host. No elapsed-time guesses or animation gates.
+/** @param {'identity' | 'catalog' | 'workspace' | null} current */
 function showStage(current) {
   showWait(current === 'catalog' || current === 'workspace');
   for (const step of ['identity', 'catalog', 'workspace']) {
@@ -98,6 +170,7 @@ function showStage(current) {
 async function refresh() {
   if (phase !== 'waiting') return;
   const id = ++refreshId;
+  /** @type {EntryState} */
   let state;
   try { state = await entry.action('state'); }
   catch {
@@ -150,7 +223,7 @@ async function refresh() {
     element('progress').hidden = false;
     return;
   }
-  if (!state || !/^[A-F0-9]{4}-[A-F0-9]{4}$/.test(state.code)) return;
+  if (!state || !/^[A-F0-9]{4}-[A-F0-9]{4}$/.test(state.code)) { clearCode(); return; }
   showStage('identity');
   element('progress').hidden = true;
   element('code').textContent = state.code;
@@ -162,9 +235,10 @@ async function refresh() {
     : '请在公司登录页核对验证码并确认，然后返回麦米。若页面无法打开，请联系 IT 检查公司网络和代理设置。';
   if (state.needsConfirmation && !dialog.open) dialog.showModal();
   if (!state.needsConfirmation && dialog.open) dialog.close();
+  showBrowserAction(state.needsConfirmation ? undefined : state.browser);
 }
 
-const diagnose = element('diagnose');
+const diagnose = /** @type {HTMLButtonElement} */ (element('diagnose'));
 diagnose.addEventListener('click', async () => {
   if (diagnose.disabled) return;
   diagnose.disabled = true;
@@ -178,6 +252,7 @@ diagnose.addEventListener('click', async () => {
 });
 
 let answering = false;
+/** @param {'authorize' | 'cancel'} action */
 async function answer(action) {
   if (answering) return;
   answering = true;
@@ -191,9 +266,9 @@ async function answer(action) {
   } finally { answering = false; }
 }
 dialog.addEventListener('cancel', (event) => { event.preventDefault(); void answer('cancel'); });
-for (const name of ['authorize', 'cancel']) element(name).addEventListener('click', () => void answer(name));
-for (const name of ['retry', 'switch-account', 'update']) {
-  const button = element(name);
+for (const name of /** @type {const} */ (['authorize', 'cancel'])) element(name).addEventListener('click', () => void answer(name));
+for (const name of /** @type {const} */ (['retry', 'switch-account', 'update'])) {
+  const button = /** @type {HTMLButtonElement} */ (element(name));
   button.addEventListener('click', async () => {
     if (name !== 'update' && phase === 'waiting') {
       if (button.disabled) return;
@@ -212,7 +287,8 @@ for (const name of ['retry', 'switch-account', 'update']) {
       return;
     }
     button.disabled = true;
-    try { await entry.action(name); }
+    // The account switch is visible only for a waiting catalog prompt, handled above.
+    try { await entry.action(/** @type {'retry' | 'update'} */ (name)); }
     catch { element('detail').textContent = name === 'retry' ? '暂时无法重新启动，请稍后重试。' : '暂时无法检查更新，请稍后重试。'; }
     finally { button.disabled = false; }
   });

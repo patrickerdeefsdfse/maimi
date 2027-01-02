@@ -11,6 +11,8 @@ from psycopg_pool import ConnectionPool
 _mutex = threading.Lock()
 _pool = None
 _pool_dsn = None
+_fence_pool = None
+_fence_pool_dsn = None
 
 
 def _settings(dsn):
@@ -64,7 +66,7 @@ def transaction(*, timeout=None):
         if _pool is None or dsn != _pool_dsn:
             previous = _pool
             _pool = ConnectionPool(
-                dsn, kwargs=_settings(dsn), min_size=0, max_size=12, max_waiting=64,
+                dsn, kwargs=_settings(dsn), min_size=0, max_size=10, max_waiting=64,
                 timeout=6, max_lifetime=900, max_idle=120, reconnect_timeout=12,
                 name="maimi-gateway", configure=_configure, reset=_reset, check=ConnectionPool.check_connection,
                 open=False,
@@ -77,9 +79,33 @@ def transaction(*, timeout=None):
     return pool.connection(timeout=timeout)
 
 
+def fence_transaction(*, timeout=None):
+    """Dedicated pool for Redis security-fence watermarks so nested grant_lock + SecureRedis never self-deadlocks."""
+    global _fence_pool, _fence_pool_dsn
+    dsn = _dsn()
+    with _mutex:
+        if _fence_pool is None or dsn != _fence_pool_dsn:
+            previous = _fence_pool
+            _fence_pool = ConnectionPool(
+                dsn, kwargs=_settings(dsn), min_size=0, max_size=4, max_waiting=64,
+                timeout=6, max_lifetime=900, max_idle=120, reconnect_timeout=12,
+                name="maimi-redis-fence", configure=_configure, reset=_reset, check=ConnectionPool.check_connection,
+                open=False,
+            )
+            _fence_pool.open()
+            _fence_pool_dsn = dsn
+            if previous is not None:
+                previous.close()
+        pool = _fence_pool
+    return pool.connection(timeout=timeout)
+
+
 def shutdown():
-    global _pool, _pool_dsn
+    global _pool, _pool_dsn, _fence_pool, _fence_pool_dsn
     with _mutex:
         pool, _pool, _pool_dsn = _pool, None, None
+        fence, _fence_pool, _fence_pool_dsn = _fence_pool, None, None
     if pool is not None:
         pool.close()
+    if fence is not None:
+        fence.close()

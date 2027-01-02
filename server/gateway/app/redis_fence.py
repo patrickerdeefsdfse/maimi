@@ -98,7 +98,7 @@ def precedes(row,target,observed):
     return repl==row['replication_id'] or (previous==row['replication_id'] and type(limit) is int and limit>row['confirmed_offset'])
 
 class SecureRedis:
-    def __init__(self,config,data_options,sentinel_options,transaction=db_pool.transaction):
+    def __init__(self,config,data_options,sentinel_options,transaction=db_pool.fence_transaction):
         self.config=config
         self.transaction=transaction
         self.sentinels=[redis.Redis(host=h,port=p,**sentinel_options) for h,p in config['sentinels']]

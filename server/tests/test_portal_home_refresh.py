@@ -125,6 +125,13 @@ class PortalRefresh(unittest.TestCase):
 
     def test_entry_search_uses_only_existing_public_routes(self):
         source, picker = cosmic_entry.LANDING_HTML.split('<dialog id="finder"', 1)
+        self.assertEqual(source.count('{{knowledgeLink}}'), 1)
+        self.assertEqual(picker.count('{{knowledgeLink}}'), 1)
+        self.assertIn('{{knowledgeDescription}}', picker)
+        for term in ('查资料', '找资料', 'EW知识库'):
+            self.assertIn(term, picker)
+        source = source.replace('{{knowledgeLink}}', 'href="https://knowledge.invalid"')
+        picker = picker.replace('{{knowledgeLink}}', 'href="https://knowledge.invalid"')
         targets = {a['href'] for a in Tags(source).find('a') if 'href' in a}
         for link in Tags('<dialog ' + picker).find('a'):
             destination = link['href']
@@ -136,6 +143,19 @@ class PortalRefresh(unittest.TestCase):
         pick = script.split('const finder = ', 1)[1].split('function syncNavigation', 1)[0]
         self.assertIn('finder.showModal()', pick)
         self.assertNotRegex(pick, r'fetch\(|Storage|innerHTML')
+
+    def test_phone_offers_copy_of_public_install_page_only(self):
+        html = cosmic_entry.LANDING_HTML
+        script = cosmic_entry.ASSETS[cosmic_entry.HOME_URLS['home.js']][0].decode()
+        tags = Tags(html)
+        copy, = (item for item in tags.find('button') if item.get('id') == 'copy-install')
+        self.assertIn('hidden', copy)
+        manual, = (item for item in tags.find('input') if item.get('id') == 'install-url')
+        self.assertTrue({'readonly', 'hidden'} <= manual.keys())
+        self.assertIn('new URL("/maimi/download", location.origin).href', script)
+        self.assertIn('navigator.clipboard.writeText(installUrl)', script)
+        self.assertNotIn('readText(', script)
+        self.assertIn('manual.select()', script)
 
     def test_model_list_is_opt_in_and_does_not_persist_grants(self):
         tags = Tags(cosmic_entry.LANDING_HTML)
@@ -150,7 +170,9 @@ class PortalRefresh(unittest.TestCase):
         self.assertIn('addEventListener("pagehide", closeModels)', script)
         self.assertIn('if (document.hidden) closeModels()', script)
         self.assertNotIn('innerHTML', script)
-        self.assertNotIn('sessionStorage', script)
+        self.assertEqual(script.count('sessionStorage'), 1)
+        self.assertIn('sessionStorage.setItem("maimi.portal.click.v1", String(Math.round(performance.timeOrigin + performance.now())))', script)
+        self.assertNotIn("sessionStorage", script[script.index("function loadModels"):])
         self.assertNotIn('/web/navigation', script)
         self.assertEqual(script.count('fetch('), 1)
 

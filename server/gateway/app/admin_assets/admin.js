@@ -1,16 +1,27 @@
 (() => {
   'use strict';
-  const $ = id => document.getElementById(id);
+  /** @typedef {'log-type'|'source'|'level'|'hours'|'alert-status'} FilterSelect */
+  /** @typedef {'system-refresh'|'prev'|'next'} ActionButton */
+  /** @template {string} K
+   *  @typedef {K extends FilterSelect ? HTMLSelectElement :
+   *    K extends ActionButton ? HTMLButtonElement :
+   *    K extends 'keyword'|'audit-employee' ? HTMLInputElement :
+   *    K extends 'export' ? HTMLAnchorElement : HTMLElement} LogElement
+   */
+  /** @template {string} K
+   *  @param {K} id
+   */
+  const $ = id => /** @type {LogElement<K>} */ (document.getElementById(id));
   const tab = document.body.dataset.tab;
   const requested = location.hash.slice(1);
   if (requested === 'activity') { location.replace('/maimi/admin/?view=logs#audit'); return; }
   if (requested && requested !== tab && !location.search) {
-    const target = Array.from(document.querySelectorAll('.admin-menu a')).find(link => link.dataset.tab === requested);
+    const target = Array.from(/** @type {NodeListOf<HTMLAnchorElement>} */ (document.querySelectorAll('.admin-menu a'))).find(link => link.dataset.tab === requested);
     if (target) { location.replace(target.href); return; }
   }
   if (tab === 'skills') {
     // The audit is now part of Logs. Keep the legacy activity page reachable by old bookmarks.
-    const audit = document.querySelector('#sections [data-panel="activity"]');
+    const audit = /** @type {HTMLAnchorElement} */ (document.querySelector('#sections [data-panel="activity"]'));
     if (audit) { audit.href = '/maimi/admin/?view=logs#audit'; audit.removeAttribute('data-panel'); }
   }
   const unavailable = '暂时无法读取，请重试。';
@@ -131,7 +142,7 @@
   }
   function syncFilters() {
     const mode = type.value;
-    document.querySelectorAll('[data-filter]').forEach(n => { n.hidden = !n.dataset.filter.split(' ').includes(mode); });
+    (/** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('[data-filter]'))).forEach(n => { n.hidden = !n.dataset.filter.split(' ').includes(mode); });
     $('pager').hidden = mode === 'audit'; $('notification').hidden = true;
   }
   async function load() {
@@ -203,7 +214,10 @@
 // Personal MCP connections and browser-only write approvals.
 (() => {
   'use strict';
-  const $ = id => document.getElementById('mc-' + id);
+  /** @template {string} K
+   *  @param {K} id
+   */
+  const $ = id => /** @type {K extends 'refresh' ? HTMLButtonElement : HTMLElement} */ (document.getElementById('mc-' + id));
   if (document.body.dataset.tab !== 'mcp' || !document.getElementById('mcp-center')) return;
   const api = '/maimi/admin/mcp/';
   const controller = new AbortController();
@@ -272,6 +286,7 @@
   window.addEventListener('pagehide', end, {once:true});
   window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
   async function request(path, body) {
+    /** @type {RequestInit} */
     const options = {credentials:'same-origin', cache:'no-store', mode:'same-origin',
       signal:AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]), redirect:'error'};
     if (body) Object.assign(options, {method:'POST', headers:{'Content-Type':'application/json','X-Maimi-MCP':'1'},
@@ -345,7 +360,7 @@
     const area = el('div', null, 'mc-access'), status = hint();
     const create = button(live ? '重新生成令牌' : '生成个人令牌', () => change('issue'), 'mc-primary');
     const revoke = button('撤销授权', () => change('revoke'));
-    create.disabled = !s.allowed || (permanent && !permanentEnabled);
+    create.disabled = !s.allowed || grant.issuancePaused === true || (permanent && !permanentEnabled);
     revoke.hidden = !live;
     const label = !live ? '未授权' : permanent ? '永久有效' : '临时授权至 ' + stamp(grant.expires);
     const caption = el('b', clients[key] + ' · ' + label);
@@ -375,7 +390,8 @@
         const forever = data.permanent === true && data.expires === null;
         if (issuing ? (!data.token || forever !== permanentEnabled || (!forever && !(data.expires > now()))) :
             !data.ok) throw Error('未确认授权结果，请刷新状态。');
-        s.clients[key] = {active:issuing, permanent:forever, expires:issuing ? data.expires : 0};
+        s.clients[key] = {active:issuing, permanent:forever, expires:issuing ? data.expires : 0,
+          issuancePaused:!issuing && !permanentEnabled && (grant.issuancePaused || data.persistent === true)};
         pending = pending.filter(item => item.service !== s.id || item.client !== key);
         listPending();
         showDetail(s);
@@ -397,7 +413,7 @@
       } finally {
         if (!ended) {
           busy = revoke.disabled = $('refresh').disabled = false;
-          create.disabled = !s.allowed || (permanent && !permanentEnabled);
+          create.disabled = !s.allowed || grant.issuancePaused === true || (permanent && !permanentEnabled);
         }
       }
     }
@@ -415,7 +431,7 @@
         if (busy || client === key) return;
         client = key;
         showDetail(s);
-        detail.querySelector('[aria-pressed=true]').focus();
+        (/** @type {HTMLButtonElement} */ (detail.querySelector('[aria-pressed=true]'))).focus();
       });
       b.setAttribute('aria-pressed', String(client === key));
       tabs.append(b);
@@ -439,7 +455,9 @@
     if (permanentEnabled || grant.permanent) {
       setup.append(el('p','永久令牌在退出麦米后仍可使用。撤销或重新生成后，原令牌立即失效。请妥善保管。'));
     }
-    if (!permanentEnabled && grant.permanent) {
+    if (grant.issuancePaused && !grant.active) {
+      setup.append(el('p','该连接已撤销。永久令牌恢复签发后可重新生成，原令牌继续失效。'));
+    } else if (!permanentEnabled && grant.permanent) {
       setup.append(el('p','暂时无法重新生成永久令牌，当前授权仍可撤销。'));
     } else if (!permanentEnabled || (grant.active && !grant.permanent)) {
       setup.append(el('p','临时令牌最长有效 8 小时，退出麦米或网页登录过期后失效。' +
@@ -544,6 +562,7 @@ function listPending() {
     if (stale) {
       pending = pending.filter(task => task.id !== id);
       listPending();
+      if (location.hash === '#review-' + id) history.replaceState(null, '', location.pathname + location.search);
     }
     const help = el('div', null, 'mc-message');
     const unknown = submitted && (!err.status || err.status >= 500);
@@ -557,6 +576,7 @@ function listPending() {
     panel.append(help);
   }
   async function openReview(id) {
+    if (busy) return;
     closeReview();
     clearToken();
     if (!ids.test(id) || ended) return;
@@ -564,9 +584,11 @@ function listPending() {
     panel.hidden = false;
     panel.append(el('p', '正在核对本次修改…'));
     focus(panel);
+    $('refresh').disabled = true;
     try {
       const {service, preview, expires, id:received} = await request('review/' + id);
       if (ended || round !== reviewRound) return;
+      $('refresh').disabled = false;
       if (received !== id || !['ce','materials'].includes(service) || !(expires > now())) throw Error('预览已失效。');
       const ce = service === 'ce', status = hint(), p = preview;
       const title = ce ? '确认 CE 看板修改' : '确认子模块变更';
@@ -624,6 +646,7 @@ function listPending() {
       }
     } catch (err) {
       if (!ended && round === reviewRound) {
+        $('refresh').disabled = false;
         panel.replaceChildren(el('p', err.message, 'mc-error'));
         reviewError(panel, id, err, false);
       }

@@ -82,25 +82,27 @@ class WorkspacePrograms(IsolatedAsyncioTestCase):
             query = '?' + module + '&rev=123456789abc'
             plan = assets.native_program_plan('GET', '/plugins/', query, {})
             self.assertIsInstance(plan, assets.ProgramBatch)
-            self.assertEqual(len(plan.pins), 7 if module == assets.COMPANY_FILE else 2)
+            self.assertEqual(len(plan.pins), 8 if module == assets.COMPANY_FILE else 2)
             self.assertEqual(plan.trailer, ('//# sourceMappingURL=??' + module + '.map&rev=123456789abc\n').encode())
         current = assets._company_ui()
         self.assertIn((len(current)+2, digest(current+b';\n')), assets.SINGLE_SEGMENTS[assets.COMPANY_FILE])
         self.assertTrue(any({assets._RC4_FIRST, assets._RC5_FIRST, assets._WEB170_FIRST,
-                             assets._WEB171_FIRST, assets._WEB187_FIRST, assets._WEB195_FIRST, assets._WEB_FIRST} <= pins
+                             assets._WEB171_FIRST, assets._WEB187_FIRST, assets._WEB195_FIRST,
+                             assets._WEB201_FIRST, assets._WEB_FIRST} <= pins
                             for pins in assets.BATCHES.values()))
         for source in (assets._RC4_FIRST, assets._RC5_FIRST, assets._WEB170_FIRST,
-                       assets._WEB171_FIRST, assets._WEB187_FIRST, assets._WEB195_FIRST):
+                       assets._WEB171_FIRST, assets._WEB187_FIRST, assets._WEB195_FIRST, assets._WEB201_FIRST):
             offset, target, pin = assets._COMPANY_ROLLOVER[source]
             self.assertEqual((offset, target), (850240, assets._WEB_FIRST))
             self.assertEqual(target[0], source[0] - pin[0] + len(current))
 
     def test_retained_rc402_uses_the_correct_client_offset(self):
-        source = assets._RC402_WEB195_FIRST
-        offset, target, pin = assets._COMPANY_ROLLOVER[source]
-        self.assertEqual((offset, target, pin), (959267, assets._RC402_WEB_FIRST, assets.WEB195_COMPANY))
-        self.assertEqual(target[0], source[0] - pin[0] + len(assets._company_ui()))
-        self.assertTrue(any({source, target} <= pins for pins in assets.BATCHES.values()))
+        for source, expected in ((assets._RC402_WEB195_FIRST, assets.WEB195_COMPANY),
+                                 (assets._RC402_WEB201_FIRST, assets.WEB201_COMPANY)):
+            offset, target, pin = assets._COMPANY_ROLLOVER[source]
+            self.assertEqual((offset, target, pin), (959267, assets._RC402_WEB_FIRST, expected))
+            self.assertEqual(target[0], source[0] - pin[0] + len(assets._company_ui()))
+            self.assertTrue(any({source, target} <= pins for pins in assets.BATCHES.values()))
 
     async def test_unknown_single_program_is_not_cacheable_and_auth_is_rechecked(self):
         query = '?' + assets.COMPANY_FILE + '&rev=123456789abc'

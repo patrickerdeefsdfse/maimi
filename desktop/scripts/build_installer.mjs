@@ -1,4 +1,4 @@
-import {verifyWindowsSecurity} from './verify-windows-security.mjs';
+import {verifyDesktopPilot,verifyWindowsSecurity} from './verify-windows-security.mjs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -23,6 +23,7 @@ for (const retired of current.removedOptionalModules) {
   delete security.undiciByInstallPath[retired];
 }
 await verifyWindowsSecurity(packed,{...pins,windowsSecurityComponents:security});
+verifyDesktopPilot(app);
 const require = createRequire(process.env.MAIMI_BUILD_TOOLS_PACKAGE??path.join(import.meta.dirname,'package.json'));
 const { build, Platform, Arch } = require('electron-builder');
 const builderRequire = createRequire(require.resolve('electron-builder/package.json'));

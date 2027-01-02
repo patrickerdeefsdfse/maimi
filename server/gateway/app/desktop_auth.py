@@ -286,8 +286,38 @@ class RedisDesktopStore:
 
     async def confirmation_create(self, confirmation, flow, binding):
         record = {"flow": flow, "binding": _hash(binding)}
-        if not await self.redis.set(self.key("confirmation", confirmation), json.dumps(record), ex=300, nx=True):
-            raise iam.IAMFailure(503, "desktop_store_unavailable")
+        # Retain the one-time confirmation identifier on the original flow only.
+        # A reopened page needs both that flow and the original HttpOnly cookie.
+        script = """local raw=redis.call('GET',KEYS[1]); if not raw then return 0 end
+        local d=cjson.decode(raw)
+        if d.status~='confirming' or d.confirmation or redis.call('PTTL',KEYS[1])<=0 then return 0 end
+        d.confirmation=ARGV[1]
+        local updated=cjson.encode(d)
+        if not redis.call('SET',KEYS[2],ARGV[2],'EX',300,'NX') then return 0 end
+        redis.call('SET',KEYS[1],updated,'KEEPTTL');return 1"""
+        if not await self.redis.eval(script, 2, self.key("flow", flow), self.key("confirmation", confirmation),
+                                     confirmation, json.dumps(record)):
+            raise iam.IAMFailure(410, "desktop_flow_unavailable")
+
+    async def reopen(self, flow, binding):
+        # Never recreate a consumed confirmation, extend its TTL or repeat OAuth.
+        if not iam.OPAQUE.fullmatch(binding):
+            return None
+        raw = await self.redis.get(self.key("flow", flow))
+        if not raw:
+            return None
+        record = json.loads(raw)
+        confirmation = record.get("confirmation", "")
+        if (record.get("status") != "confirming" or not iam.OPAQUE.fullmatch(confirmation)
+                or record.get("expires_at", 0) <= time.time()):
+            return None
+        raw = await self.redis.get(self.key("confirmation", confirmation))
+        if not raw:
+            return None
+        ticket = json.loads(raw)
+        if ticket["flow"] != flow or not hmac.compare_digest(ticket["binding"], _hash(binding)):
+            return None
+        return confirmation
 
     async def confirm(self, confirmation, binding):
         key = self.key("confirmation", confirmation)
@@ -507,7 +537,7 @@ async def start(request: Request, body: StartBody):
             options["remember_device"] = True
         await store.create(flow, body.instance_id, body.code_challenge, **options)
         return JSONResponse({"remembered_login": service.config.identity_mode == 'sso_tokenkey',
-                             "remembered_login_protocol": 1,
+                             "remembered_login_protocol": 1, "browser_reopen": isinstance(store, RedisDesktopStore),
                              "flow_id": flow, "expires_in": 300, "verification_code": verification_code(flow),
                              "browser_url": service.config.public_origin + PREFIX + "/authorize?" + urlencode({"flow": flow})},
                             headers=HEADERS)
@@ -521,7 +551,15 @@ async def authorize(request: Request, flow: str = ""):
         raise iam.IAMFailure(400, "desktop_flow_invalid")
     async def run(service):
         store = desktop_store(service)
-        claimed = await store.browser_claim(flow)
+        try:
+            claimed = await store.browser_claim(flow)
+        except iam.IAMFailure as exc:
+            if exc.status != 410 or not isinstance(store, RedisDesktopStore):
+                raise
+            confirmation = await store.reopen(flow, request.cookies.get(CONFIRM_COOKIE, ""))
+            if not confirmation:
+                raise
+            return desktop_signin_page(confirmation, verification_code(flow))
         if isinstance(claimed, dict) and claimed.get('remember_device') is True:
             location, binding = await service.begin(policy='device-r40')
         else:

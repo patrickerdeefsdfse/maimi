@@ -132,14 +132,22 @@ for filename, content_type in {
     HOME_URLS[filename] = _theme_asset(filename, content_type)
     LANDING_HTML = LANDING_HTML.replace("{{" + filename + "}}", HOME_URLS[filename])
 
-# The waiting page shares only the two brand images with the homepage.
-for filename, public_url in {
+# The portal may hint only the fixed, content-addressed waiting-page files.
+WAITING_URLS = {
     "home-brand.svg": HOME_URLS["home-brand.svg"],
     "maimi-icon.png": HOME_URLS["maimi-icon.png"],
     "waiting.css": _theme_asset("waiting.css", "text/css"),
     "waiting.js": _theme_asset("waiting.js", "text/javascript"),
-}.items():
+}
+for filename, public_url in WAITING_URLS.items():
     WAITING_HTML = WAITING_HTML.replace("{{" + filename + "}}", public_url)
+
+# Already open portal, department and waiting pages can request their original CSS/JS
+# from either gateway. Never substitute new content under an old digest.
+for _name, _source in json.loads((THEME / 'portal_201.json').read_bytes()).items():
+    _data = _source.encode('utf8')
+    _path = PREFIX + sha256(_data).hexdigest()[:20] + '-' + _name
+    ASSETS[_path] = (_data, 'text/css' if _name.endswith('.css') else 'text/javascript')
 
 from .ai_platform import register as register_ai_platform
 from .ai_hr import router as hr_router

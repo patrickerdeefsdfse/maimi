@@ -928,9 +928,17 @@ class ProjectRuntime:
                 if row['input_hash'] != fingerprint:
                     raise failure('project_request_id_conflict', 409)
                 return row, False
-            cur.execute("SELECT count(*) AS total,count(*) FILTER(WHERE owner_key=%s) AS owner,count(*) FILTER(WHERE owner_key=%s AND session_id=%s) AS session FROM platform.project_jobs WHERE status IN ('running','cancelling')", (access.owner, *access.identity))
+            cur.execute(
+                "SELECT count(*) AS total,"
+                "count(*) FILTER(WHERE connector='sales-orders') AS heavy,"
+                "count(*) FILTER(WHERE owner_key=%s) AS owner,"
+                "count(*) FILTER(WHERE owner_key=%s AND session_id=%s) AS session "
+                "FROM platform.project_jobs WHERE status IN ('running','cancelling')",
+                (access.owner, *access.identity),
+            )
             usage = cur.fetchone()
-            if usage['total'] >= 4 or usage['owner'] >= 2 or usage['session'] >= 1:
+            if (usage['total'] >= 12 or (connector == 'sales-orders' and usage.get('heavy', 0) >= 6)
+                    or usage['owner'] >= 2 or usage['session'] >= 1):
                 raise failure('project_capacity_busy', 429)
             cur.execute('SELECT count(*) AS total FROM platform.project_jobs WHERE owner_key=%s AND session_id=%s', access.identity)
             if cur.fetchone()['total'] >= 512:
@@ -1286,6 +1294,15 @@ class ProjectRuntime:
         return await self.job_value(access, row)
 
 
+class _LiveConnector:
+    """Delegate attribute access dynamically so rotated ConnectorService instances stay live."""
+    def __init__(self, getter):
+        self._getter = getter
+
+    def __getattr__(self, name):
+        return getattr(self._getter(), name)
+
+
 _runtime = None
 
 
@@ -1303,7 +1320,7 @@ def runtime():
         if os.getenv('MAIMI_PROJECT_MONITOR_ORIGIN'):
             from maimi_projects.monitor import TonggongHTTP
             options['monitor'] = TonggongHTTP(os.environ['MAIMI_PROJECT_MONITOR_ORIGIN'])
-        _runtime = ProjectRuntime(service(), options=options)
+        _runtime = ProjectRuntime(_LiveConnector(service), options=options)
     return _runtime
 
 

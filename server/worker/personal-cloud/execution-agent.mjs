@@ -40,14 +40,14 @@ const rpc=new ExecutionRPC({fs:ctx.fs,subprocess:ctx.subprocess});
   readBytes:async(target,signal,maxBytes)=>{if(maxBytes>24*1024*1024)throw Error('DOCUMENT_SIZE_LIMIT');return ctx.fs.readBytes(await rpc.target(target),signal,maxBytes);}
  };
  const readerContext=new Proxy(ctx,{get:(target,key)=>key==='fs'?documentFS:Reflect.get(target,key)});
- const limits={maxFileBytes:24*1024*1024,readLimit:400,sheetRowLimit:200,maxSheets:5,maxOutputChars:16000,readTimeoutMs:60000};
+ const limits={maxFileBytes:24*1024*1024,readLimit:400,sheetRowLimit:200,maxSheets:5,maxOutputChars:16000,readTimeoutMs:35000};
  let reader;
  rpc.readDocument=async(args,{sessionId})=>{
   if(!reader){
    const {defineReadDocumentTool}=await import('file:///opt/dsh/compat-document-reader/tool.js');
    reader=defineReadDocumentTool(readerContext,limits);
   }
-  return reader.execute(args,{signal:AbortSignal.timeout(45000),agent:{session:{header:{id:sessionId,cwd:'/workspace'}}}});
+  return reader.execute(args,{signal:AbortSignal.timeout(38000),agent:{session:{header:{id:sessionId,cwd:'/workspace'}}}});
  };
 }
 const taskFiles=taskFileService({busy:()=>rpc.busy(),identity:identity.generation});

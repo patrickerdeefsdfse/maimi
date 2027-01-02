@@ -93,6 +93,21 @@ def stage(args):
     return overlay(repo,work,target,previous,args.mime_archive,cfg)
 
 
+def copy_company_modules(repo, app, old):
+    # rc2_shell stages the reviewed Pilot only under dsh, before runtime sealing.
+    for item in (repo/"shell/maimi").iterdir():
+        if item.name == "managed-plugin-source":
+            shutil.copytree(item, app/"maimi"/item.name, dirs_exist_ok=True,
+                            ignore=shutil.ignore_patterns("desktop-pilot"))
+        elif item.name not in {"local-enterprise","dws","desktop-connectors.mjs","enterprise-users.json"}:
+            copy(item,app/"maimi"/item.name)
+    managed=Path("dsh/plugins/managed/runtime")
+    for name in ("index.mjs","client.js","policy.mjs","package.json","genui","browser","sidebar"):
+        copy(old/managed/name,app/managed/name)
+        if (repo/"runtime/plugins/managed/runtime"/name).exists():
+            copy(repo/"runtime/plugins/managed/runtime"/name,app/managed/name)
+
+
 def overlay(repo,work,target,previous,mime_archive,cfg):
     app=target/"resources/app"
     old=previous/"resources/app"
@@ -114,21 +129,13 @@ def overlay(repo,work,target,previous,mime_archive,cfg):
         if load(app/"node_modules"/name/"package.json").get("version") != expected:
             raise ValueError(f"Windows shell dependency differs from the installer: {name}")
     copy(shell,app/"package.json")
-    # Only desktop-specific company modules belong in the installed app.
-    for item in (repo/"shell/maimi").iterdir():
-        if item.name not in {"local-enterprise","dws","desktop-connectors.mjs","enterprise-users.json"}:
-            copy(item,app/"maimi"/item.name)
+    copy_company_modules(repo,app,old)
     for item in (repo/"shell/renderer").iterdir():
         if item.name!="update-dialog.rc2.css":
             copy(item,app/"renderer"/item.name)
     copy(repo/"shell/renderer/update-dialog.rc2.css",app/"renderer/update-dialog.css")
     # The application mark is supplied by the company renderer package.
     copy(repo/"shell/renderer/maimi-icon.png",target/"resources/icon.png")
-    managed=Path("dsh/plugins/managed/runtime")
-    for name in ("index.mjs","client.js","policy.mjs","package.json","genui","browser","sidebar"):
-        copy(old/managed/name,app/managed/name)
-        if (repo/"runtime/plugins/managed/runtime"/name).exists():
-            copy(repo/"runtime/plugins/managed/runtime"/name,app/managed/name)
     retained_modules(old/"dsh/node_modules",app/"dsh/node_modules")
     input_guard = restore_default(app / "dsh")
     preview = patch_document_preview(app / "dsh")

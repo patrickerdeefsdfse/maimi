@@ -12,7 +12,6 @@ JOIN="""platform.plugin_releases r JOIN platform.enterprise_plugin_catalog p USI
 # Join the override for this employee only. A stored False always wins.
 GRANT_JOIN = """ LEFT JOIN platform.enterprise_plugin_grants g
                  ON g.plugin_key=r.plugin_key AND g.version=r.version AND g.user_no=%s """
-EFFECTIVE_GRANT = "COALESCE(g.enabled, FALSE)"
 USER=re.compile(r'M[0-9]{8}')
 HASH=re.compile(r'[a-f0-9]{64}')
 
@@ -22,8 +21,46 @@ def event(cur, actor, key, version, action, employee=None, client=None, status=N
                    VALUES(%s,%s,%s,%s,%s,%s,%s,clock_timestamp())""",(actor,key,version,action,employee,client,status))
 
 
-def _clients(kind):
-    return ['web','desktop'] if kind=='skill' else ['desktop']
+# A skill may describe a Windows-only managed tool. The restriction follows
+# its immutable package key across versions, independent of employee grants.
+PILOT_KEY = 'maimi-desktop-pilot'
+DESKTOP_ONLY_SKILLS = frozenset({PILOT_KEY})
+# This pin is the approved instruction ZIP, never the native executable.
+# Distribution does not replace the employee's local selection and consent.
+PILOT_RELEASE = (PILOT_KEY, '1.1.0', 'skill', '4c5c3d918cbab721c2621cd3ea8fa3f9ddf061fb4b88ae5d28aef181cd1618c8')
+
+
+def _supported_pilot(row):
+    return (row['plugin_key'], row['version'], row['kind'], row['sha256']) == PILOT_RELEASE
+
+
+def pilot_default_grant_enabled():
+    # Safe rollout default: explicit per-employee opt-in via Admin Portal
+    # until the Windows engine is Authenticode-signed and EDR-allowlisted.
+    return os.getenv('MAIMI_PILOT_DEFAULT_GRANT', 'false').strip().lower() == 'true'
+
+
+def default_pilot_grant(key, version, kind, sha256, state, catalog_enabled):
+    return (pilot_default_grant_enabled()
+            and state == 'published' and catalog_enabled is True
+            and (key, version, kind, sha256) == PILOT_RELEASE)
+
+
+def _effective_grant(client):
+    # Both SELECTs also require a published release and enabled catalog row.
+    # A missing override differs from an explicit employee revocation.
+    if client == 'desktop':
+        if pilot_default_grant_enabled():
+            return ("""COALESCE(g.enabled, (r.plugin_key=%s AND r.version=%s
+                            AND r.kind=%s AND r.sha256=%s))""", PILOT_RELEASE)
+        return "COALESCE(g.enabled, FALSE)", ()
+    return "COALESCE(g.enabled, FALSE) AND r.plugin_key<>%s", (PILOT_KEY,)
+
+
+def release_clients(key, kind):
+    if kind == 'skill' and key not in DESKTOP_ONLY_SKILLS:
+        return ['web', 'desktop']
+    return ['desktop']
 
 
 def _native_trusted(digest):
@@ -31,7 +68,7 @@ def _native_trusted(digest):
 
 
 def _release(row):
-    return {**dict(row),'clients':_clients(row['kind'])}
+    return {**dict(row),'clients':release_clients(row['plugin_key'], row['kind'])}
 
 
 def releases():
@@ -67,6 +104,14 @@ def create_release(admin, package):
 
 def _checks(row):
     checks=[{'id':'format','label':'包格式及文件完整性','ok':True,'message':'上传时已校验'}]
+    if _supported_pilot(row):
+        if pilot_default_grant_enabled():
+            msg = ('发布后，所有已登录员工默认可在受管 Windows 客户端选择此技能。'
+                   '个人收回继续生效。实际操作仍需本人选择并在本机确认。')
+        else:
+            msg = ('当前为试点白名单模式（MAIMI_PILOT_DEFAULT_GRANT=false）：发布后仅管理员在插件后台'
+                   '显式勾选开通的工号可在受管 Windows 客户端使用。完成企业签名与火绒放行后可切换全员默认开放。')
+        checks.append({'id':'pilot_audience', 'label':'桌面助手分发范围', 'ok':True, 'message':msg})
     if row['kind']=='native':
         trusted=_native_trusted(row['sha256'])
         checks.append({'id':'native_trust','label':'原生插件独立审核','ok':trusted,
@@ -111,14 +156,19 @@ def _principal(employee,client):
 def _available(cur,employee,client,key=None,*,network_mode='public'):
     _principal(employee,client)
     if network_mode != 'public':raise HTTPException(403,'workspace_network_mode_invalid')
+    grant, params = _effective_grant(client)
     cur.execute('SELECT '+FIELDS+' FROM '+JOIN+GRANT_JOIN+f"""
-       WHERE r.state='published' AND p.enabled AND {EFFECTIVE_GRANT} AND (r.kind='skill' OR %s='desktop')
+       WHERE r.state='published' AND p.enabled AND {grant} AND (r.kind='skill' OR %s='desktop')
        AND (%s::text IS NULL OR r.plugin_key=%s)
-       ORDER BY r.plugin_key,string_to_array(r.version,'.')::int[] DESC""",(employee,client,key,key))
+       ORDER BY r.plugin_key,string_to_array(r.version,'.')::int[] DESC""",(employee,*params,client,key,key))
     rows=cur.fetchall()
     selected={}
     for row in rows:
         if row['plugin_key'] in RETIRED_KEYS:continue
+        if client not in release_clients(row['plugin_key'], row['kind']):continue
+        # local-task-v2 accepts only this reviewed ZIP. Filter before choosing
+        # the highest authorized version so another grant cannot shadow it.
+        if row['plugin_key'] == PILOT_KEY and not _supported_pilot(row):continue
         if row['kind']=='native' and not _native_trusted(row['sha256']):continue
         item=_release(row);k,v=row['plugin_key'],row['version']
         item['network_mode']='public'
@@ -142,9 +192,10 @@ def _read(employee,key,version,sha,client,skill,*,network_mode='public'):
             raise HTTPException(404,'plugin_release_unavailable')
         # Recheck grant and state in the statement which actually returns content.
         field='instructions' if skill else 'archive'
+        grant, params = _effective_grant(client)
         cur.execute('SELECT r.'+field+' AS content FROM '+JOIN+GRANT_JOIN+f"""
-            WHERE p.enabled AND {EFFECTIVE_GRANT} AND r.plugin_key=%s AND r.version=%s AND r.sha256=%s AND r.state='published'""",
-            (employee,key,version,row['sha256']))
+            WHERE p.enabled AND {grant} AND r.plugin_key=%s AND r.version=%s AND r.sha256=%s AND r.state='published'""",
+            (employee,*params,key,version,row['sha256']))
         content=cur.fetchone()
         if not content:raise HTTPException(404,'plugin_release_unavailable')
         if skill:return {**row,'instructions':content['content']}
@@ -172,7 +223,8 @@ def record_receipt(employee,client,key,version,sha256,status,*,network_mode='pub
                     (key,version))
         cur.execute('SELECT kind FROM platform.plugin_releases WHERE plugin_key=%s AND version=%s AND sha256=%s FOR SHARE',(key,version,sha256))
         release=cur.fetchone()
-        if not release or client not in _clients(release['kind']):raise HTTPException(404,'plugin_release_unavailable')
+        if not release or client not in release_clients(key, release['kind']):
+            raise HTTPException(404,'plugin_release_unavailable')
         if status=='removed':
             cur.execute("""SELECT 1 FROM platform.plugin_receipts WHERE employee=%s AND client=%s AND plugin_key=%s AND version=%s
                            UNION ALL SELECT 1 FROM platform.enterprise_plugin_grants WHERE user_no=%s AND plugin_key=%s AND version=%s
@@ -201,6 +253,20 @@ def record_receipt(employee,client,key,version,sha256,status,*,network_mode='pub
                 VALUES(%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(employee,client,plugin_key,version,device_id)
                 DO UPDATE SET status=EXCLUDED.status,usable=EXCLUDED.usable,reported_at=clock_timestamp()""",
                 (employee,client,device_id,key,version,status,usable))
+            cur.execute("""SELECT count(*) AS n FROM platform.plugin_device_reports
+                WHERE employee=%s AND client=%s AND plugin_key=%s AND version=%s""",
+                (employee,client,key,version))
+            row_count = cur.fetchone()
+            if row_count and int(row_count.get('n', 0)) > 16:
+                cur.execute("""DELETE FROM platform.plugin_device_reports
+                    WHERE employee=%s AND client=%s AND plugin_key=%s AND version=%s
+                      AND device_id IN (
+                        SELECT device_id FROM platform.plugin_device_reports
+                        WHERE employee=%s AND client=%s AND plugin_key=%s AND version=%s
+                        ORDER BY reported_at DESC, device_id DESC
+                        OFFSET 16
+                      )""",
+                    (employee,client,key,version,employee,client,key,version))
         return {'saved':True,'status':status}
 
 
@@ -210,7 +276,7 @@ def activity(employee):
           WHERE (%s::text IS NULL OR employee=%s) ORDER BY id DESC LIMIT 100""",(employee or None,employee or None))
         return list(cur.fetchall())
 
-def distribution_for_employee(employee,client,*,network_mode='public'):
+def distribution_for_employee(employee,client,*,network_mode='public',pilot_supported=False):
     _principal(employee,client)
     with _connect() as conn,conn.cursor() as cur:
         cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
@@ -218,6 +284,10 @@ def distribution_for_employee(employee,client,*,network_mode='public'):
         # Advertise only this workspace's skills, but revoke a receipt only when
         # no permitted browser workspace can still use that exact release.
         available=_available(cur,employee,client,network_mode=network_mode)
+        # A legacy client can still need a removal for a previously synced ZIP.
+        # Filter its desired set before comparing it with historical receipts.
+        if not pilot_supported:
+            available.pop(PILOT_KEY, None)
         cur.execute("""SELECT a.plugin_key,a.version,r.sha256 FROM (
           SELECT plugin_key,version FROM platform.plugin_receipts
             WHERE employee=%s AND client=%s AND status IN ('installed','failed')
@@ -225,7 +295,9 @@ def distribution_for_employee(employee,client,*,network_mode='public'):
             WHERE employee=%s AND client=%s AND status IN ('installed','failed')
           ) a JOIN platform.plugin_releases r USING(plugin_key,version)
           ORDER BY a.plugin_key,a.version""",(employee,client,employee,client))
-        removed=[dict(row) for row in cur.fetchall() if (available.get(row['plugin_key']) or {}).get('version')!=row['version']]
+        removed = [dict(row) for row in cur.fetchall()
+                   if not (client == 'web' and row['plugin_key'] in DESKTOP_ONLY_SKILLS)
+                   and (available.get(row['plugin_key']) or {}).get('version') != row['version']]
         return {'items':list(available.values()),'remove':removed}
 
 

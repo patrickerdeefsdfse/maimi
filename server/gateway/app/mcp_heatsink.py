@@ -230,7 +230,7 @@ def call(user: str, name: str, args: dict) -> dict:
                 geo["areaTol"] = float(args.get("area_tolerance_pct", 25)) / 100.0
             if args.get("wave_fin"):
                 geo["wave"] = args["wave_fin"]
-            store.require(bool(w or h or weight or geo.get("fin") or geo.get("base") or geo.get("area")),
+            store.require(bool(w or h or weight or geo.get("fin") or geo.get("base") or geo.get("area") or geo.get("wave")),
                           "请至少提供 width_mm、height_mm、weight 或任一几何参数。")
             opts = {
                 "L": args.get("length_mm", 100),

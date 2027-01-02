@@ -36,7 +36,7 @@ from .personal_cloud_static import PhaseTimings, exact_asset, read_verified_asse
 from .portal_assets import accepts_gzip
 from .personal_cloud_plugin_static import plugin_plan, read_verified_plugins
 from .host_catalog import HostCatalogRefused, manager_catalog
-from .native_program_assets import native_program_plan, read_native_program
+from .native_program_assets import ProgramBatch, native_program_plan, read_native_program
 
 router=APIRouter()
 
@@ -69,8 +69,9 @@ async def _compress_asset(digest, data):
     return compressed
 
 
-async def _gzip_verified_asset(data: bytes) -> bytes:
-    digest = await asyncio.to_thread(lambda: hashlib.sha256(data).digest())
+async def _gzip_verified_asset(data: bytes, digest: bytes | None = None) -> bytes:
+    if digest is None:
+        digest = await asyncio.to_thread(lambda: hashlib.sha256(data).digest())
     loop = asyncio.get_running_loop()
     key = (loop, digest)
     with _asset_lock:
@@ -88,7 +89,7 @@ async def _gzip_verified_asset(data: bytes) -> bytes:
     return await asyncio.shield(task)
 
 
-async def verified_asset_representation(body, headers, request_headers):
+async def verified_asset_representation(body, headers, request_headers, *, digest=None):
     """Choose the transfer encoding after the static reader has verified the raw bytes."""
     headers['Vary'] = 'Accept-Encoding'
     if request_headers.get('range') or not accepts_gzip(request_headers.get('accept-encoding', '')):
@@ -98,15 +99,29 @@ async def verified_asset_representation(body, headers, request_headers):
     etag = headers.get('etag')
     if etag and not etag.startswith('W/'):
         headers['etag'] = 'W/' + etag
-    return await _gzip_verified_asset(body)
+    return await _gzip_verified_asset(body, digest)
 
 
-async def native_program_response(upstream, validate, plan, headers, request_headers):
+async def native_program_response(upstream, validate, plan, headers, request_headers, *, pending=None):
     body, tag = await read_native_program(upstream, validate, plan)
     for name in ('content-length', 'etag', 'last-modified', 'content-encoding'):
         headers.pop(name, None)
+    if pending is not None:
+        # Never forward arbitrary worker metadata, even alongside pinned code.
+        share = (tag is not None and 'content-disposition' not in headers and 'content-range' not in headers
+                 and 'no-store' not in upstream.headers.get('cache-control', '').lower()
+                 and 'set-cookie' not in upstream.headers
+                 and headers.get('accept-ranges', 'none') in ('none', 'bytes')
+                 and re.fullmatch(r'(?:text|application)/javascript(?:; *charset=utf-8)?',
+                                  headers.get('content-type', ''), re.I))
+        metadata = {k: headers[k] for k in ('content-type', 'accept-ranges') if k in headers}
+        pending.set_result((body, tag, metadata) if share else None)
     if tag is None:
         return Response(body, headers=headers)
+    return await _render_program(body, tag, headers, request_headers)
+
+
+async def _render_program(body, tag, headers, request_headers):
     # The server rechecks the current actor, lease and full program before a
     # conditional response. Employee content always follows the no-store path.
     headers['Cache-Control'] = 'private, no-cache, must-revalidate'
@@ -116,8 +131,49 @@ async def native_program_response(upstream, validate, plan, headers, request_hea
     matches = request_headers.get('if-none-match', '').split(',')
     if any(item.strip() in (tag, tag[2:], '*') for item in matches):
         return Response(status_code=304, headers=headers)
-    body = await verified_asset_representation(body, headers, request_headers)
+    # This tag is the complete output SHA-256 from read_native_program, never
+    # the worker's ETag nor the browser's validator. Avoid a second full hash.
+    body = await verified_asset_representation(body, headers, request_headers, digest=bytes.fromhex(tag[3:-1]))
     return Response(body, headers=headers)
+
+
+_program_reads = {}
+
+
+async def _web_program(request, actor, upstream, path, headers, plan, load, revalidate):
+    """Only overlap identical reads. DSH rev alone does not identify bytes."""
+    loop = asyncio.get_running_loop()
+    # All outgoing headers include the worker route credential and client
+    # lease. Keep neither raw credentials nor user details in the registry.
+    scope = (actor.user_no, actor.account_no, actor.auth_session_id, upstream['origin'],
+             path, request.url.query, headers)
+    key = (loop, plan, hashlib.sha256(json.dumps(scope, sort_keys=True).encode()).digest())
+    leader = False
+    with _asset_lock:
+        pending = _program_reads.get(key)
+        if pending is None and len(_program_reads) < 32:
+            pending = _program_reads[key] = loop.create_future()
+            leader = True
+    if leader:
+        try:
+            return await load(pending)
+        finally:
+            with _asset_lock:
+                del _program_reads[key]
+            if not pending.done():
+                pending.set_result(None)
+    if pending is None or pending.done():
+        # Never join after validation, even if compression is still running.
+        return await load(None)
+    # A cancelled waiter cannot cancel the upstream read. A slow, cancelled
+    # or unverified leader makes the waiter fetch independently.
+    done, _ = await asyncio.wait((pending,), timeout=NATIVE_CHECK_SECONDS)
+    await revalidate()
+    result = pending.result() if done else None
+    if result is None:
+        return await load(None)
+    body, tag, out = result
+    return await _render_program(body, tag, out.copy(), request.headers)
 
 
 router.add_event_handler('startup', personal_cloud_transport.start)
@@ -797,28 +853,42 @@ async def forward_native_http(request, path, plugins, timing, actor, upstream, c
                 raise IAMFailure(503,'personal_cloud_upload_spool_unavailable')
             remaining-=len(block)
             yield block
-    client=personal_cloud_transport.client('worker', httpx.Timeout(120,connect=10))
-    try:
-        url=httpx.URL(upstream['origin']+path).copy_with(query=request.url.query.encode())
-        content=upload_chunks() if upload is not None else bytes(body)
-        response=await client.send(client.build_request(request.method,url,headers=headers,content=content),stream=True)
-    except (asyncio.CancelledError,IAMFailure):
-        await personal_cloud_transport.close_stream(client)
-        raise
-    except Exception:
-        await personal_cloud_transport.close_stream(client)
-        raise IAMFailure(502,'personal_cloud_native_unavailable') from None
-    out={k:v for k,v in response.headers.items() if k.lower() in ('content-type','content-length','content-encoding','content-range','accept-ranges','etag','last-modified','content-disposition')}
-    out.update(HEADERS)
-    timing.mark('upstream')
-    async def close():
-        await personal_cloud_transport.close_stream(client, response)
+    async def fetch():
+        client=personal_cloud_transport.client('worker', httpx.Timeout(120,connect=10))
+        try:
+            url=httpx.URL(upstream['origin']+path).copy_with(query=request.url.query.encode())
+            content=upload_chunks() if upload is not None else bytes(body)
+            response=await client.send(client.build_request(request.method,url,headers=headers,content=content),stream=True)
+        except (asyncio.CancelledError,IAMFailure):
+            await personal_cloud_transport.close_stream(client)
+            raise
+        except Exception:
+            await personal_cloud_transport.close_stream(client)
+            raise IAMFailure(502,'personal_cloud_native_unavailable') from None
+        out={k:v for k,v in response.headers.items() if k.lower() in ('content-type','content-length','content-encoding','content-range','accept-ranges','etag','last-modified','content-disposition')}
+        out.update(HEADERS)
+        timing.mark('upstream')
+        async def close():
+            await personal_cloud_transport.close_stream(client, response)
+        return response, out, close
     if connection_plan:
         async def validate_connection_asset():
             if await actor_for(request)!=actor:raise IAMFailure(401,'personal_cloud_identity_changed')
-        try:
-            return await native_program_response(response, validate_connection_asset, connection_plan, out, request.headers)
-        finally:await close()
+        async def revalidate_waiter():
+            if await lease_actor(client_lease)!=actor:raise IAMFailure(401,'personal_cloud_identity_changed')
+            await validate_connection_asset()
+        async def load(pending):
+            response, out, close = await fetch()
+            try:
+                return await native_program_response(response, validate_connection_asset, connection_plan,
+                                                     out, request.headers, pending=pending)
+            finally:await close()
+        if (not body and 'authorization' not in request.headers and 'range' not in request.headers
+                and 'no-store' not in request.headers.get('cache-control', '').lower()
+                and (isinstance(connection_plan, ProgramBatch) or path != '/plugins/')):
+            return await _web_program(request, actor, upstream, path, headers, connection_plan, load, revalidate_waiter)
+        return await load(None)
+    response, out, close = await fetch()
     if (plugins is not None or exact_asset(request.method,path,request.url.query)) and response.status_code==200:
         async def validate_static():
             if await actor_for(request)!=actor:raise IAMFailure(401,'personal_cloud_identity_changed')

@@ -20,7 +20,15 @@ Windows 0.15.54 在原始 DSH 依赖之外带有一个只读索引。慢盘启�
 
 ## 版本与素材
 
-构建前将公司提供的 `wordmark.svg` 放到 `desktop/shell/renderer/megmeet-wordmark.svg`，并与[品牌素材清单](../server/worker/dsh/plugins/company-ui/client-assets.json)中的字节数和 SHA-256 核对。公开仓库只记录该字标的校验信息。
+企业构建在隔离的站点副本中准备完整的三项品牌素材。使用已核验的企业源图，勿用公开源码的示例图覆盖企业版本。保持公开源码和历史制品不变。[品牌素材清单](../server/worker/dsh/plugins/company-ui/client-assets.json)提供字标核对信息。下列文件相对于站点的 `shell/renderer` 目录。
+
+| 文件 | 0.15.54 企业输入 SHA-256 |
+| --- | --- |
+| `megmeet-wordmark.svg` | `5d440ad21c7b9eae1d778a4b23d48db7b3b66667b4f7c3770f604f3e69a56464` |
+| `chat-hero.png` | `4c2b4a389700c2c2b09eb706f99ff3321b6d0ea4730a3c262e37808d8019288d` |
+| `maimi-icon.png` | `9229f1bb5180bf0a46d34575d4cebcb7d278a18e9df66515b1d9d3bf59ce952e` |
+
+构建后核对 `resources/app/renderer`。字标和会话插图保持原字节。应用图标经 `brand.cjs` 优化，0.15.54 成品摘要为 `e0558b26941490152519525d16475e01a964e3170326d4780cdcfd6cbde4bbd0`。正式更新品牌时重新核准输入和成品摘要。
 
 官方 Windows 安装器与 GitHub 标签的提交标识分别记录在 [Windows 构建输入](deps/current-windows.json)。构建同时核对企业基线 0.15.27，以保留安装向导素材和已修补组件。Electron 为 44.11.5，Node 为 24.22.3，pnpm 为 11.28.5。宿主协议为 5。官方 Windows 二进制自报构建提交为 `327753d5`，同版本 Git 标签指向 `29eacede`。两者独立锁定。源码中的 `runtime/package.json`、`host-package/package.json` 和原有锁文件保留供早期构建追溯。当前 Windows 版本从签名安装器读取运行时与宿主清单，并校验各自的 SHA-256。
 
@@ -31,6 +39,8 @@ Windows 0.15.54 在原始 DSH 依赖之外带有一个只读索引。慢盘启�
 新版本首次进入工作区时将旧会话、工作区登记、附件及排程复制到独立的 `history-v3` 目录。个人技能及分发记录仍保存在原账户目录。旧目录保留，回退后可继续访问升级前的记录。两个版本各自保存此后新增的会话和排程状态。切换前请核对有外部写入的定时任务，避免两个版本重复执行同一任务。
 
 ## 构建
+
+Git 不包含桌面操控助手的引擎。配置站点前，先按[桌面操控助手构建说明](native/desktop-pilot/README.md)在 VS 2022 x64 开发者命令行中运行 `build-offline.cmd <全新输出目录>`。核验输出文件 `maimi-pilot-engine.exe` 的摘要后，将同一份文件分别放入受管源目录和运行目录各自的 `desktop-pilot/bin/` 子目录。回到 `desktop` 目录执行 `node scripts/verify-windows-security.mjs --desktop-pilot`，确认两份文件清单一致后再执行下列步骤。
 
 1. 运行 `python scripts/configure-site.py <新的源码路径> --gateway <网关 HTTPS 源站> --web <网页 HTTPS 源站>`。后续命令在配置后的源码目录执行。使用独立的 Windows x64 构建目录，保持实际网关及企业分发配置位于站点环境。
 2. 用 `scripts/package.json` 中锁定的版本准备打包工具。设置 `MAIMI_BUILD_TOOLS_PACKAGE` 为该目录的 package.json，`MAIMI_WORK` 为新的构建目录。

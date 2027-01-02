@@ -64,6 +64,8 @@
         if(checkActivity&&path===options.presenceURL&&body.present)headers['X-Maimi-Presence']='activity-status';
         if (path === options.presenceURL && body.present && body.foreground) {
           if (sendProbe) headers['X-Maimi-Presence'] = 'before-send';
+          const journey = target.__MAIMI_TAKE_JOURNEY__?.();
+          if (journey) headers['X-Maimi-Entry-Phases'] = journey;
           const elapsed = target.__MAIMI_TAKE_EDITOR_MS__?.();
           if (Number.isInteger(elapsed)) headers['X-Maimi-Editor-Ms'] = String(elapsed);
           else {
@@ -267,14 +269,28 @@
         void check.finally(()=>{if(sendCheck===check)sendCheck=null;});
       }
       return new Promise(resolve=>{
-        let allowed=false,finished=false;
+        let allowed=false,finished=false,nonQueueTimer=null;
         function finish(ok){
-          if(finished)return;finished=true;cancel(timeout);listeners.delete(changed);
+          if(finished)return;finished=true;
+          if(nonQueueTimer!==null){cancel(nonQueueTimer);nonQueueTimer=null;}
+          cancel(hardTimeout);listeners.delete(changed);
           signal?.removeEventListener('abort',aborted);resolve(ok);
         }
-        function changed(){if(!active()||!foreground()||queueStopped&&state.status!=='idle_released')finish(false);else if(allowed&&sendReady())finish(true);}
+        function armNonQueue(){
+          if(state.status==='queued'){
+            if(nonQueueTimer!==null){cancel(nonQueueTimer);nonQueueTimer=null;}
+          }else if(nonQueueTimer===null&&!finished){
+            nonQueueTimer=later(aborted,45000);
+          }
+        }
+        function changed(){
+          if(!active()||!foreground()||queueStopped&&state.status!=='idle_released')finish(false);
+          else if(allowed&&sendReady())finish(true);
+          else armNonQueue();
+        }
         const aborted=()=>finish(false);
-        const timeout=later(aborted,45000);
+        const hardTimeout=later(aborted,310000);
+        armNonQueue();
         listeners.add(changed);signal?.addEventListener('abort',aborted,{once:true});
         sendCheck.then(ok=>{if(!ok){finish(false);return;}allowed=true;changed();});
       });
@@ -282,6 +298,7 @@
     const api=Object.freeze({
       getSnapshot:()=>state,
       readyForTyping:()=>active() && nativeReady() && !replaceTransport && !pending && state.status==='ready',
+      readyForSend:()=>sendReady() && !pending && !suspended,
       subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn);},
       recover,attachNative,auth,start,pause,beforeSend,released,
       visibility:(resume=false)=>{
@@ -334,6 +351,7 @@
     if(!mounted)return;
     const messages={
       queued:'正在等待空闲工作区（第 '+(snapshot.queuePosition||1)+' 位）。当前输入会保留，最多等待 5 分钟。',
+      queue_cancelling:'正在取消排队…',
       queue_cancel_unconfirmed:'取消结果尚未确认，已停止轮询。等待请求会到期。',
       blocked:'当前账号暂时无法使用麦米，请联系管理员确认授权。',
     };
@@ -341,7 +359,6 @@
     if(!message){panel?.remove();panel=null;return;}
     if(!panel){
       panel=document.createElement('section');panel.id='megmeet-connection-status';panel.setAttribute('role','status');
-      panel.style.cssText='position:fixed;top:12px;left:50%;transform:translateX(-50%);width:max-content;max-width:min(90vw,580px);z-index:1000;padding:8px 14px;border:1px solid #cad9cd;border-radius:8px;background:#f9faf6;color:#254337;font:14px/1.5 system-ui';
       document.body.append(panel);
     }
     panel.replaceChildren();const text=document.createElement('span');text.textContent=message;panel.append(text);
@@ -406,7 +423,11 @@
     let reply;
     try{
       const method=args[1]?.method||args[0]?.method||'GET';
-      if(method.toUpperCase()==='POST'&&/^(?:\/v1\/personal-cloud\/native)?\/api\/session\/(?:create|prompt)$/.test(path)){
+      const isUserSend=method.toUpperCase()==='POST'&&(
+        /^(?:\/v1\/personal-cloud\/native)?\/api\/session\/(?:create|prompt|uploadFileBinary)$/.test(path)||
+        path==='/v1/personal-cloud/web/image'
+      );
+      if(isUserSend){
         const signal=args[1]?.signal||args[0]?.signal;
         if(path.endsWith('/prompt'))reply=window.__MAIMI_BEGIN_VISIBLE_REPLY__?.();
         if(!await recovery.beforeSend(signal)){
@@ -419,7 +440,7 @@
       if(reply){reply(response.ok);reply=null;}
       // A project-specific 403 is not proof that the employee account is disabled.
       if(native&&response.status===401)recovery.auth(response.status);
-      if(native&&response.status===409){try{if((await response.clone().json())?.detail==='personal_cloud_open_required')recovery.released(false);}catch{}}
+      if(native&&response.status===409){try{if((await response.clone().json())?.detail==='personal_cloud_open_required')recovery.released(isUserSend);}catch{}}
       return response;
     }finally{if(native)requestsPending--;reply?.(false);}
   };

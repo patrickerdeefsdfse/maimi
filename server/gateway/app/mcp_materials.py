@@ -162,8 +162,12 @@ def call(user: str, name: str, args: dict) -> dict:
     try:
         state = store.load()  # one atomic snapshot, as in the browser download path
         if name == "materials_preview":
-            return _preview(state, person, args)[0]
-        return _read(name, args, store.catalog(state, person))
+            result = _preview(state, person, args)[0]
+        else:
+            result = _read(name, args, store.catalog(state, person))
+        # Recheck department membership after loading snapshot to close revocation TOCTOU.
+        _actor(user)
+        return result
     except HTTPException:
         raise
     except Exception:

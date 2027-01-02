@@ -1,5 +1,7 @@
 """Synthetic HR exports through the existing IAM-only manager route."""
+import asyncio
 from io import BytesIO
+import threading
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import patch
 
@@ -23,6 +25,8 @@ class Export(IsolatedAsyncioTestCase):
         self.assertIn("no-store", res.headers["cache-control"])
         if expect != 200:
             self.assertNotIn("content-disposition", res.headers)
+            self.assertNotIn("x-maimi-row-count", res.headers)
+            self.assertFalse(res.content.startswith(b"PK"))
             return
         self.assertEqual(res.headers["content-type"], access.EXCEL)
         self.assertIn("attachment", res.headers["content-disposition"])
@@ -68,6 +72,14 @@ class Export(IsolatedAsyncioTestCase):
         rows = await self.export(None)
         self.assertEqual(len(rows), 201)
         self.assertEqual(rows, await self.export([r[0] for r in rows]))
+
+    async def test_unreadable_name_sources_never_expand_an_export(self):
+        base.write(self.acl / "names.json", b"\xff")
+        base.write(self.performance / "names.json", {base.READER:"备用", base.OTHER:"隐藏"})
+        self.assertEqual(await self.export(None), [(base.READER, "备用", base.SCOPES["s01"])])
+        base.write(self.performance / "names.json", b"[]")
+        self.assertEqual(await self.export(None), [(base.READER, None, base.SCOPES["s01"])])
+        await self.export([base.OTHER], expect=409)
 
     async def test_multi_scope_labels_and_name_priority_remain_text(self):
         base.write(self.acl / "multi-v1.enabled", b"1")
@@ -117,6 +129,107 @@ class Export(IsolatedAsyncioTestCase):
             self.assertEqual(r.status_code, code)
         self.clients[0].cookies.clear()
         await self.export(None, revision=rev, expect=403)
+
+    async def test_live_session_rechecked_after_workbook(self):
+        workbook = access._workbook
+        for expected, changed in (
+            (401, lambda _: None),
+            (403, lambda _: base.actor(base.B)),
+            (503, access.iam_oauth.IAMFailure(503, "offline_failure")),
+        ):
+            with self.subTest(expected=expected):
+                self.live.side_effect = lambda _: base.actor(base.A)
+                self.live.reset_mock()
+
+                def build(rows):
+                    data = workbook(rows)
+                    self.live.side_effect = changed
+                    return data
+
+                with patch.object(access, "_workbook", side_effect=build) as made:
+                    await self.export(None, expect=expected)
+                made.assert_called_once()
+                self.live.assert_awaited_once()
+        self.live.side_effect = lambda _: base.actor(base.A)
+        self.assertEqual(len(await self.export(None)), 1)
+
+    async def test_grants_labels_and_names_rechecked_after_iam_wait(self):
+        for change in ("grant", "labels", "names"):
+            with self.subTest(change=change):
+                revision = (await self.state())["revision"]
+                entered, resume = asyncio.Event(), asyncio.Event()
+
+                async def refresh(req):
+                    who = req.headers["fixture"]
+                    if who == base.A:
+                        entered.set()
+                        await asyncio.wait_for(resume.wait(), 10)
+                    return base.actor(who)
+
+                self.live.side_effect = refresh
+                pending = asyncio.create_task(self.export(None, revision=revision, expect=409))
+                try:
+                    await asyncio.wait_for(entered.wait(), 10)
+                    await self.export(None, user=base.B, replica=1, expect=429)
+                    if change == "grant":
+                        await self.edit(revision, "add", [base.OTHER], "s02", user=base.B, replica=1)
+                    elif change == "labels":
+                        base.write(self.catalog, dict(managers=[base.A, base.B],
+                                                     scopes=dict(base.SCOPES, s01="Renamed")))
+                    else:
+                        base.write(self.acl / "names.json", {base.READER: "Changed"})
+                finally:
+                    resume.set()
+                    await pending
+                self.assertEqual(len(await self.export(None, user=base.B, replica=1)), 2)
+
+    async def test_cancel_while_awaiting_iam_and_workbook_error_release_capacity(self):
+        entered = asyncio.Event()
+
+        async def refresh(req):
+            entered.set()
+            await asyncio.Event().wait()
+
+        self.live.side_effect = refresh
+        pending = asyncio.create_task(self.export(None))
+        await asyncio.wait_for(entered.wait(), 10)
+        pending.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await asyncio.wait_for(pending, 10)
+        self.live.side_effect = lambda req: base.actor(req.headers["fixture"])
+        with patch.object(access, "_workbook", side_effect=OSError("fixture")):
+            await self.export(None, expect=503)
+        self.assertEqual(len(await self.export(None)), 1)
+
+    async def test_cancel_during_build_does_not_start_a_second_workbook(self):
+        started, resume = threading.Event(), threading.Event()
+        released = asyncio.Event()
+        original = access._release_after_build
+
+        def release(task):
+            original(task)
+            released.set()
+
+        def build(rows):
+            started.set()
+            if not resume.wait(10):
+                raise TimeoutError
+            return b"unused"
+
+        with patch.object(access, "_release_after_build", side_effect=release), \
+                patch.object(access, "_workbook", side_effect=build) as made:
+            pending = asyncio.create_task(self.export(None))
+            try:
+                self.assertTrue(await asyncio.to_thread(started.wait, 10))
+                pending.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await asyncio.wait_for(pending, 5)
+                await self.export(None, user=base.B, replica=1, expect=429)
+                made.assert_called_once()
+            finally:
+                resume.set()
+            await asyncio.wait_for(released.wait(), 10)
+        self.assertEqual(len(await self.export(None)), 1)
 
     async def test_changed_grants_and_revoked_admin_never_return_file(self):
         rev = (await self.state())["revision"]

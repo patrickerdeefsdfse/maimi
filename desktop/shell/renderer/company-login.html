@@ -47,8 +47,9 @@
           <li id="workspace">启动工作区</li>
         </ol>
       </div>
-      <div class="code" id="code-area" hidden><span>本次验证码</span><strong id="code"></strong></div>
+      <div class="code" id="code-area" hidden><span>本次验证码<span id="validity" aria-live="off"></span></span><strong id="code"></strong></div>
       <div class="actions">
+        <button id="reopen" type="button" class="secondary" hidden>重新打开登录页</button>
         <button id="retry" class="primary" hidden>重新登录</button>
         <button id="switch-account" class="secondary" hidden>切换账号</button>
       </div>

@@ -750,21 +750,24 @@
           }
         ],
         "dnsPolicy": "ClusterFirst",
+        "enableServiceLinks": false,
         "initContainers": [
           {
             "command": [
               "sh"
             ],
-            "image": "docker.io/library/maimi-secured-gateway@sha256:e9fbdaedcf77a3e4a40c2de732a1f6b28fca761c8f933d39e80a198be7246334",
+            "image": "docker.io/library/maimi-secured-gateway@sha256:21a1df42ebb5ee0e578a6a53fb319bf67b0aba11cfd23f002c0787754e32e6d2",
             "imagePullPolicy": "Never",
             "name": "private-config",
             "resources": {
               "limits": {
                 "cpu": "100m",
+                "ephemeral-storage": "64Mi",
                 "memory": "64Mi"
               },
               "requests": {
                 "cpu": "10m",
+                "ephemeral-storage": "16Mi",
                 "memory": "16Mi"
               }
             },

@@ -9,6 +9,21 @@ const read=name=>readFileSync(new URL(name,dir));
 const text=name=>read(name).toString().replaceAll('\r\n','\n');
 const sha=body=>createHash('sha256').update(body).digest('hex');
 const assets=JSON.parse(text('client-assets.json'));
+function wordmark(){
+ // The Windows build supplies the original asset. An independent
+ // checkout has the very same SVG with LF line endings in the portal.
+ try {
+  return read('../../../../../desktop/shell/renderer/megmeet-wordmark.svg');
+ } catch (error) {
+  if(error.code!=='ENOENT')throw error;
+  const source=Buffer.from(text('../../../../gateway/app/portal_theme/home-brand.svg'));
+  const pin=assets.assets['wordmark.svg'];
+  assert.equal(sha(source),pin.portal_sha256);
+  const original=Buffer.from(source.toString().replaceAll('\n','\r\n'));
+  assert.equal(sha(original),pin.sha256);
+  return original;
+ }
+}
 function rendered(){
  if(process.env.MAIMI_WORKSPACE_CLIENT)return readFileSync(process.env.MAIMI_WORKSPACE_CLIENT,'utf8');
  const css=text('workspace.css')+'\n'+text('maimi-seasons.css');
@@ -17,7 +32,7 @@ function rendered(){
  return text('client.template.js')
   .replace('/*{{MAIMI_WORKSPACE_JS}}*/',()=>ui)
   .replace('{{MAIMI_SAMPLE_HOST}}','192.0.2.14')
-  .replace('{{MAIMI_ASSET:wordmark.svg}}',read('../../../../../desktop/shell/renderer/megmeet-wordmark.svg').toString('base64'))
+  .replace('{{MAIMI_ASSET:wordmark.svg}}',wordmark().toString('base64'))
   .replace('{{MAIMI_ASSET:voyage-ship.webp}}',read('voyage-ship.webp').toString('base64'))
   .replace('{{MAIMI_ASSET:megmeet-voyage.png}}',read('megmeet-voyage.png').toString('base64'));
 }
@@ -100,12 +115,28 @@ test('six templates fill only the active editable composer, keeping attachments 
   assert.deepEqual(s.writes.slice(1),['focus']);
  }
 });
-test('embedded, busy, stale, and nonempty composers cannot receive a template',()=>{
+test('embedded, busy and stale composers cannot receive a task, drafts require preview',()=>{
  const dock=harness().controls.get('maimi-home-tasks').render;
  for(const options of [{main:false},{editor:false},{selection:{draftRev:9}},{selection:{start:1,end:1}},{selection:{end:3}}]){
   const s=seat(dock,options);s.click(0);assert.equal(s.writes.length,0);
  }
- for(const options of [{phase:'sending'},{draft:'原有文字'},{draft:'长文'.repeat(90)}])assert.equal(seat(dock,options).buttons.length,0);
+ for(const phase of ['sending','submitting','adjudicating','claimed']){
+  const s=seat(dock,{phase,draft:'原有文字'});
+  assert.equal(s.buttons.length,0);
+  assert.ok(!s.root.children.some(n=>typeof n?.name==='function'));
+ }
+ for(const draft of ['原有文字','长文'.repeat(90)]){
+  const s=seat(dock,{draft});
+  assert.equal(s.buttons.length,0);
+  const menu=s.root.children.find(n=>typeof n?.name==='function');
+  const view=menu.name(menu.props);
+  const buttons=nodes(view).filter(n=>n.name==='button');
+  assert.equal(buttons.length,1);
+  assert.equal(buttons[0].children.at(-1),'套用模板');
+  assert.equal(buttons[0].props['aria-haspopup'],'dialog');
+  assert.equal(buttons[0].props.type,'button');
+  assert.deepEqual(s.writes,[]);
+ }
  assert.equal(dock({}),null);
 });
 test('appearance cycles the native theme; no footer avatar is added',()=>{

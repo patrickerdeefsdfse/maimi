@@ -8,10 +8,12 @@ next rotation or device revocation, but cannot issue access past its own expiry.
 """
 from __future__ import annotations
 
+from collections import deque
 import hmac
 import json
 import re
 import secrets
+import threading
 import time
 
 from fastapi import Request
@@ -340,13 +342,65 @@ async def resume(request: Request, body: ResumeBody):
     return await iam._with_service(run)
 
 
+_LOGOUT_LOCK = threading.Lock()
+_LOGOUT_DEVICE_HITS: dict[str, deque[float]] = {}
+_LOGOUT_IP_HITS: dict[str, deque[float]] = {}
+_LOGOUT_GLOBAL_HITS: deque[float] = deque()
+_CANCEL_DEVICE_HITS: dict[str, deque[float]] = {}
+_CANCEL_IP_HITS: dict[str, deque[float]] = {}
+_CANCEL_GLOBAL_HITS: deque[float] = deque()
+_LOGOUT_WINDOW = 60.0
+_LOGOUT_DEVICE_LIMIT = 12
+_LOGOUT_IP_LIMIT = 300
+_LOGOUT_GLOBAL_LIMIT = 1200
+_CANCEL_DEVICE_LIMIT = 6
+_CANCEL_IP_LIMIT = 120
+_CANCEL_GLOBAL_LIMIT = 600
+
+
+def _client_peer(request: Request) -> str:
+    # Reuse ENTRY_PEERS + X-Real-IP validation from desktop_auth so untrusted XFF cannot spoof buckets.
+    peer, forwarded = desktop._start_addresses(request)
+    return str(forwarded or peer or 'unknown')[:64]
+
+
+def _consume_rate(key_map: dict[str, deque[float]], global_hits: deque[float] | None,
+                  key: str, key_limit: int, global_limit: int | None = None) -> None:
+    now = time.monotonic()
+    cutoff = now - _LOGOUT_WINDOW
+    with _LOGOUT_LOCK:
+        if global_hits is not None and global_limit is not None:
+            while global_hits and global_hits[0] <= cutoff:
+                global_hits.popleft()
+            if len(global_hits) >= global_limit:
+                fail('desktop_logout_rate_limited', 429)
+        if len(key_map) > 8192:
+            stale = [k for k, q in key_map.items() if not q or q[-1] <= cutoff]
+            for k in stale:
+                key_map.pop(k, None)
+        bucket = key_map.setdefault(key, deque())
+        while bucket and bucket[0] <= cutoff:
+            bucket.popleft()
+        if len(bucket) >= key_limit:
+            fail('desktop_logout_rate_limited', 429)
+        bucket.append(now)
+        if global_hits is not None:
+            global_hits.append(now)
+
+
 async def device_logout(request: Request, body: DeviceLogoutBody):
     desktop._check_mode(request)
+    peer = _client_peer(request)
     challenge = _proof(body)
+    dev_key = body.device_id
+    _consume_rate(_LOGOUT_DEVICE_HITS, None, dev_key, _LOGOUT_DEVICE_LIMIT)
+    _consume_rate(_LOGOUT_IP_HITS, _LOGOUT_GLOBAL_HITS, peer, _LOGOUT_IP_LIMIT, _LOGOUT_GLOBAL_LIMIT)
     async def run(service):
         redis = _redis(service); key = device_key(body.device_id)
         raw = await redis.get(key)
         if raw is None:
+            _consume_rate(_CANCEL_DEVICE_HITS, None, dev_key, _CANCEL_DEVICE_LIMIT)
+            _consume_rate(_CANCEL_IP_HITS, _CANCEL_GLOBAL_HITS, peer, _CANCEL_IP_LIMIT, _CANCEL_GLOBAL_LIMIT)
             # Cancellation can race the first exchange before a device exists.
             # 600 seconds covers the 300-second original enrollment flow; an
             # expired flow cannot later create a device, even if a request was

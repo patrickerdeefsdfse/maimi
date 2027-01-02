@@ -1,0 +1,23 @@
+{
+  "name": "maimi-desktop-pilot",
+  "version": "1.1.0",
+  "type": "module",
+  "private": true,
+  "main": "index.mjs",
+  "exports": {
+    ".": "./index.mjs",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "dsh": "0.4.0-rc.2"
+  },
+  "maimi": {
+    "surface": "desktop",
+    "platform": "win32",
+    "enterpriseDerivative": true,
+    "grantSkillKey": "maimi-desktop-pilot",
+    "engineSha256": "dce5e0340697d1c0dc9c7427e169a1ff8ccc37de0e8f6d9497af75dcf1a45edf",
+    "grantSha256": "4c5c3d918cbab721c2621cd3ea8fa3f9ddf061fb4b88ae5d28aef181cd1618c8",
+    "consentPolicy": "local-task-v2"
+  }
+}

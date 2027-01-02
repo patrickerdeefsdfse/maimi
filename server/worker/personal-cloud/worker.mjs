@@ -2,9 +2,8 @@ import {writeFileSync} from 'node:fs';
 // Private native DSH wrapper. IAM/access tokens and actual model keys never enter.
 import { spawn } from 'node:child_process';
 import {readWorkerIdentity,workerReady} from './worker-identity.mjs';
-import {isManagedProviderReady} from './provider-readiness.mjs';
 import {managedCatalogAlreadyActive} from './startup-catalog.mjs';
-import {startListener} from './startup-listener.mjs';
+import {startListener,openPrivateWorkspace} from './startup-listener.mjs';
 const workerIdentity=readWorkerIdentity(process.env);
 import {createCardStoreClient,validateExpiryRequest} from './card-store-client.mjs';
 import {FileTransferGate,withNodeTransfer} from './project-file-transfer-gate.mjs';
@@ -461,7 +460,7 @@ const modelServer=http.createServer(async(req,res)=>{
   const finish=()=>{modelConnections.delete(up);admission.end();};
   up.once('close',finish);up.on('error',()=>{if(!res.headersSent)res.writeHead(502);res.end();});
   res.once('close',()=>up.destroy());req.once('aborted',()=>up.destroy());
-  up.setTimeout(130000,()=>up.destroy());if(modelBody)up.end(JSON.stringify(modelBody));else req.pipe(up);
+  up.setTimeout(310000,()=>up.destroy());if(modelBody)up.end(JSON.stringify(modelBody));else req.pipe(up);
  }catch(error){
   if(req.url==='/__megmeet/tool-execute' && !res.headersSent && !res.destroyed){
    const failure=connectorFailure(error);
@@ -549,16 +548,7 @@ try {
  const wantedDefault={provider:'deepseek-official',model:defaultChatModel(catalog)};
  const nativeSettings=catalog.data.length ? await rpcArgs('settings/describe',{},1000).catch(()=>null) : null;
  if(!managedCatalogAlreadyActive(nativeSettings,wantedProvider,wantedDefault)) await applyCatalog(catalog);
- nextBootstrapPhase('WORKSPACE_CREATE');
- const opened=(await rpc('workspace/create',{path:'/workspace'})).workspace;
- nativeId=opened.workspaceId;
- if(opened.title!=='云端工作区'){
-  nextBootstrapPhase('WORKSPACE_RENAME');await rpc('workspace/rename',{workspaceId:nativeId,title:'云端工作区'});
- }
- nextBootstrapPhase('PERSISTENCE_PROVIDERS');
- const providerResponse=await fetch(base+'/api/megmeet-cloud/provider-readiness',{headers:{Cookie:cookie},redirect:'error',signal:AbortSignal.timeout(14000)});
- const providerState=await providerResponse.json();
- if(!providerResponse.ok||!isManagedProviderReady(providerState))throw Error('managed persistence providers are not ready: HTTP '+providerResponse.status+' stage '+(['provider_imports','history_provider','attachment_provider','workspace_provider','postgres_read'].includes(providerState.stage)?providerState.stage:'unreported'));
+ nativeId=await openPrivateWorkspace({base,cookie,rpc,phase:nextBootstrapPhase});
  workspaceHealth.assert();
  await statePortability.finishStartup();
  nextBootstrapPhase('PUBLIC_PROXY');

@@ -7,6 +7,7 @@ import hmac
 import json
 import os
 import re
+import time
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
@@ -304,17 +305,114 @@ class ConnectorService:
 
 router = APIRouter(prefix="/v1/connectors", tags=["enterprise-connectors"], route_class=cloud.CloudRoute)
 _service = None
+_service_fingerprint = None
+_service_checked_at = 0.0
+_FINGERPRINT_TTL = 5.0
+_RETIRED_CLOSE_GRACE = 35.0
+_retired_stores: set[Any] = set()
+_close_tasks: set[asyncio.Task[Any]] = set()
+
+
+def _file_sig(path_str: str) -> tuple[Any, ...]:
+    if not path_str:
+        return ()
+    try:
+        st = Path(path_str).stat()
+        return (path_str, st.st_ino, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return (path_str, None)
+
+
+def _connector_fingerprint() -> tuple[Any, ...]:
+    return (
+        os.environ.get("REDIS_URL", ""),
+        os.environ.get("MAIMI_REDIS_MODE", ""),
+        os.environ.get("MAIMI_REDIS_SENTINELS", ""),
+        os.environ.get("MAIMI_REDIS_MASTER_NAME", ""),
+        os.environ.get("MAIMI_REDIS_ALLOWED_DATA_NODES", ""),
+        _file_sig(os.environ.get("IAM_TOKEN_ENCRYPTION_KEY_FILE", "")),
+        _file_sig(os.environ.get("MAIMI_REDIS_PASSWORD_FILE", "")),
+        _file_sig(os.environ.get("MAIMI_REDIS_SENTINEL_PASSWORD_FILE", "")),
+        _file_sig(os.environ.get("MAIMI_REDIS_CA_FILE", "")),
+        _file_sig(os.environ.get("MAIMI_REDIS_CLIENT_CERT_FILE", "")),
+        _file_sig(os.environ.get("MAIMI_REDIS_CLIENT_KEY_FILE", "")),
+    )
+
+
+async def _close_store(store) -> None:
+    try:
+        redis = getattr(store, "redis", None)
+        if redis is None:
+            return
+        close = getattr(redis, "aclose", None) or getattr(redis, "close", None)
+        if close is None:
+            return
+        res = close()
+        if asyncio.iscoroutine(res):
+            await res
+    finally:
+        _retired_stores.discard(store)
+
+
+async def _retire_store_after_grace(store, delay: float = _RETIRED_CLOSE_GRACE) -> None:
+    try:
+        await asyncio.sleep(delay)
+        if store in _retired_stores:
+            await _close_store(store)
+    except asyncio.CancelledError:
+        pass
+    except Exception:
+        _retired_stores.discard(store)
 
 
 def service() -> ConnectorService:
-    global _service
-    if _service is None:
+    global _service, _service_fingerprint, _service_checked_at
+    now = time.monotonic()
+    if _service is not None and (now - _service_checked_at) < _FINGERPRINT_TTL:
+        return _service
+    fp = _connector_fingerprint()
+    _service_checked_at = now
+    if _service is None or fp != _service_fingerprint:
         try:
             from .iam_oauth import _token_cipher
-            _service = ConnectorService(RedisConnectorStore(os.environ["REDIS_URL"]), _token_cipher())
+            new_service = ConnectorService(RedisConnectorStore(os.environ["REDIS_URL"]), _token_cipher())
         except Exception:
+            if _service is not None:
+                return _service
             raise HTTPException(503, "connector_storage_unavailable") from None
+        previous = _service
+        _service = new_service
+        _service_fingerprint = fp
+        if previous is not None and getattr(previous, "store", None) is not None:
+            old_store = previous.store
+            _retired_stores.add(old_store)
+            try:
+                loop = asyncio.get_running_loop()
+                task = loop.create_task(_retire_store_after_grace(old_store))
+                _close_tasks.add(task)
+                task.add_done_callback(_close_tasks.discard)
+            except RuntimeError:
+                pass
     return _service
+
+
+async def close_connectors() -> None:
+    global _service, _service_fingerprint, _service_checked_at
+    for task in list(_close_tasks):
+        task.cancel()
+    _close_tasks.clear()
+    stores = list(_retired_stores)
+    _retired_stores.clear()
+    if _service is not None and getattr(_service, "store", None) is not None:
+        stores.append(_service.store)
+    _service = None
+    _service_fingerprint = None
+    _service_checked_at = 0.0
+    for store in stores:
+        try:
+            await _close_store(store)
+        except Exception:
+            pass
 
 
 async def respond(operation):

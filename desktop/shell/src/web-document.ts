@@ -148,15 +148,36 @@ const PLUGIN_BUNDLE_PATH = /^\/plugins\//u
  * @param cookie - Host-issued authentication cookie.
  * @returns Host response without connection-level headers.
  */
+function isAppOriginUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw)
+    return parsed.protocol === 'dsh-app:' && parsed.host === 'app' && !parsed.username && !parsed.password
+  } catch {
+    return false
+  }
+}
+
 export async function forwardWebRequest(request: Request, host: string, cookie: string): Promise<Response> {
   const source = new URL(request.url)
   const origin = request.headers.get('origin')
   if (origin !== null && origin !== 'dsh-app://app') return new Response(null, { status: 403 })
+  const referer = request.headers.get('referer')
+  if (referer !== null && !isAppOriginUrl(referer)) return new Response(null, { status: 403 })
+  const fetchSite = request.headers.get('sec-fetch-site')
+  if (fetchSite !== null && fetchSite !== 'same-origin') {
+    const safeNonApiNone = fetchSite === 'none'
+      && (request.method === 'GET' || request.method === 'HEAD')
+      && !source.pathname.startsWith('/api/')
+      && origin === null
+      && referer === null
+    if (!safeNonApiNone) return new Response(null, { status: 403 })
+  }
   const target = new URL(host)
   target.pathname = source.pathname
   target.search = source.search
   const headers = new Headers(request.headers)
-  for (const name of ['host', 'origin', 'cookie', 'sec-fetch-site']) headers.delete(name)
+  for (const name of ['host', 'origin', 'cookie']) headers.delete(name)
+  if (fetchSite !== null) headers.set('sec-fetch-site', 'same-origin')
   headers.set('cookie', cookie)
   const init = { method: request.method, headers, body: request.body, signal: request.signal, duplex: 'half', redirect: 'manual' as const }
   // A stale keep-alive socket can drop one of the many parallel static UI

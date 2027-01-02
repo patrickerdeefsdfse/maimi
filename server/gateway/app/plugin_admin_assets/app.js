@@ -130,7 +130,7 @@ function render() {
       const checkbox = document.createElement('input');
       checkbox.type = 'checkbox';
       checkbox.checked = selectedPlugins.has(row.dataset.key);
-      checkbox.disabled = batchRunning || (!grantable(plugin) && scope !== 'retained');
+      checkbox.disabled = batchRunning || (!grantable(plugin) && scope !== 'retained' && !checkbox.checked);
       checkbox.setAttribute('aria-label', '选择 ' + plugin.name + ' ' + plugin.version + (grantable(plugin) ? '' : '，仅可收回授权'));
       checkbox.addEventListener('change', () => {
         if (checkbox.checked) selectedPlugins.set(row.dataset.key, plugin);

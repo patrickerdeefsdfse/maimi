@@ -6,6 +6,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import threading
 from unittest import IsolatedAsyncioTestCase
@@ -78,6 +79,8 @@ class Grants(IsolatedAsyncioTestCase):
         ctx.enter_context(patch.object(access,"locked",lambda:gate))
         ctx.enter_context(patch.dict(os.environ, AUTH_MODE="iam_direct", IAM_IDENTITY_MODE="sso_tokenkey",
                                      IAM_PUBLIC_ORIGIN=ORIGIN, MAIMI_DEPLOYMENT_MODE="production-ha"))
+        self.live = ctx.enter_context(patch.object(
+            iam_oauth, "authenticate_request", AsyncMock(side_effect=lambda req: actor(req.headers["fixture"]))))
         self.clients=[]
         for _ in range(2):
             app=FastAPI()
@@ -132,13 +135,18 @@ class Grants(IsolatedAsyncioTestCase):
         self.assertEqual((await c.get(access.PREFIX)).status_code,401)
         for user in (A,B):
             page=await c.get(access.PREFIX,headers={"fixture":user})
-            self.assertEqual(page.content, access.PAGE.read_bytes())
+            csp=page.headers["content-security-policy"]
+            self.assertNotIn("unsafe-inline", csp)
+            self.assertIn("script-src 'nonce-", csp)
+            self.assertEqual(re.sub(r' nonce="[A-Za-z0-9_-]+"', "", page.text).encode("utf-8"), access.PAGE.read_bytes())
             self.assertIn('id="export"', page.text)
             self.assertEqual((await c.get(hr_refresh.PREFIX,headers={"fixture":user})).status_code,403)
             await self.view(user,403)
             state=await self.state(user)
             self.assertEqual([s["id"] for s in state["scopes"]],list(SCOPES))
-            self.assertEqual(set(state),{"grants","scopes","revision","multiEnabled"})
+            self.assertEqual(set(state),{"grants","scopes","revision","multiEnabled","nameWarning"})
+            self.assertTrue(state["nameWarning"])
+            self.assertIn('id="name-warning"', page.text)
             self.assertFalse(state["multiEnabled"])
         for user in (READER,WRITER,OTHER):
             await self.state(user,expect=403)
@@ -249,7 +257,9 @@ class Grants(IsolatedAsyncioTestCase):
         self.assertNotIn("name", self.path.read_text())
         self.assertEqual(after, await self.state(B,1))
         write(self.acl/"names.json", {READER:READER})
-        await self.state(expect=503)
+        degraded = await self.state()
+        self.assertTrue(degraded["nameWarning"])
+        self.assertTrue(all(not g["name"] for g in degraded["grants"]))
         self.assertEqual(await self.view(READER), "first-s01")
 
     async def test_optional_performance_names_are_private_fallback_only(self):
@@ -268,8 +278,34 @@ class Grants(IsolatedAsyncioTestCase):
         self.assertEqual(granted, await self.state(user=B, replica=1))
         self.assertNotIn("name", self.path.read_text())
         write(self.performance / "names.json", {OTHER: OTHER})
-        await self.state(expect=503)
+        degraded = await self.state()
+        self.assertTrue(degraded["nameWarning"])
+        self.assertEqual({g["employee"]:g["name"] for g in degraded["grants"]},
+                         {READER:"原甲", OTHER:"", WRITER:""})
         self.assertEqual(await self.view(OTHER), "first-s02")
+
+    async def test_invalid_names_are_isolated_from_each_other_and_from_authority(self):
+        write(self.performance / "names.json", {READER:"备用甲", OTHER:"备用乙"})
+        for malformed in (b"\xff", b"[]", b"{", b'{"x":1,"x":2}', {READER:"丢弃", OTHER:" "},
+                          b"[" * 1500 + b"]" * 1500):
+            write(self.acl / "names.json", malformed)
+            before = await self.state()
+            self.assertEqual(before["grants"][0]["name"], "备用甲")
+            self.assertNotIn("备用乙", str(before))
+        write(self.performance / "names.json", b"{")
+        after = await self.edit(before["revision"], "add", [OTHER], "s02")
+        self.assertTrue(after["nameWarning"])
+        self.assertEqual([g["name"] for g in after["grants"]], ["", ""])
+        self.assertEqual(await self.view(OTHER), "first-s02")
+        write(self.acl / "names.json", {READER:"恢复甲", OTHER:"恢复乙"})
+        with patch.object(access.performance_publish, "read", side_effect=PermissionError):
+            recovered = await self.state()
+            self.assertNotIn("nameWarning", recovered)
+            self.assertEqual([g["name"] for g in recovered["grants"]], ["恢复甲", "恢复乙"])
+        write(self.path, b"{")
+        await self.state(expect=503)
+        await self.edit(after["revision"], "remove", [OTHER], expect=503)
+        self.assertEqual(self.path.read_bytes(), b"{")
 
     async def test_multi_rollout_accepts_exact_marker_only_and_preserves_legacy_strings(self):
         marker = self.acl / "multi-v1.enabled"
@@ -390,6 +426,30 @@ class Grants(IsolatedAsyncioTestCase):
         self.assertEqual(audit["previous"],before["revision"])
         self.assertEqual(audit["next"],changed["revision"])
         self.assertEqual(audit["state"],dict(serial=1,grants={READER:"s01"}))
+
+    async def test_apply_requires_same_live_manager_after_receiving_body(self):
+        revision = (await self.state())["revision"]
+        body = json.dumps(dict(revision=revision, action="add", employees=[OTHER], scope="s02")).encode()
+        headers = {**HEADER, "fixture": A, "content-type": "application/json"}
+        for code, changed in ((401, lambda _: None), (403, lambda _: actor(B)),
+                              (503, iam_oauth.IAMFailure(503, "offline_failure"))):
+            with self.subTest(code=code):
+                self.live.side_effect = lambda _: actor(A)
+                self.live.reset_mock()
+
+                async def incoming():
+                    yield body
+                    self.live.side_effect = changed
+
+                with patch.object(access, "_edit") as edit:
+                    result = await self.clients[0].post(access.PREFIX + "apply", headers=headers, content=incoming())
+                self.assertEqual(result.status_code, code)
+                self.live.assert_awaited_once()
+                edit.assert_not_called()
+                self.assertEqual((await self.state())["revision"], revision)
+                self.assertEqual(list((self.acl / "history").iterdir()), [])
+        self.live.side_effect = lambda _: actor(A)
+        await self.edit(revision, "add", [OTHER], "s02")
 
     async def test_origin_and_payload_validation(self):
         c=self.clients[0]

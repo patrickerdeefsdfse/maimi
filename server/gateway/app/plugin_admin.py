@@ -14,6 +14,7 @@ from . import admin_role_directory
 from .portal_assets import PLUGIN, asset_response, version_links
 from .badge_grants import BADGE_GRANT_QUERY, BADGE_KEY, default_badge_grant
 from .history_store import _connect
+from .plugin_distribution import DESKTOP_ONLY_SKILLS, default_pilot_grant, release_clients
 from .builtin_skill_grants import BUNDLED, BUNDLED_GRANTS, READONLY_CONNECTORS, READONLY_GRANTS, READONLY_RUNNER, RETIRED_KEYS, EXPLICIT_PROJECTS
 
 router = APIRouter()
@@ -132,7 +133,7 @@ def inventory(employee,preview_employees=()):
                 FROM platform.enterprise_plugin_grants WHERE user_no=ANY(%s)
                 GROUP BY plugin_key,version
             )
-            SELECT p.plugin_key,p.version,p.name,r.kind,r.state,p.enabled AS catalog_enabled,
+            SELECT p.plugin_key,p.version,p.name,r.kind,r.state,r.sha256 AS release_digest,p.enabled AS catalog_enabled,
                    CASE WHEN NOT p.enabled AND counts.granted>0 THEN true END AS enabled,
                    COALESCE(counts.granted,0) AS explicit_grants,
                    COALESCE(counts.revoked,0) AS explicit_revokes,
@@ -145,7 +146,7 @@ def inventory(employee,preview_employees=()):
               AND p.plugin_key <> 'employee-cards' AND p.runner NOT LIKE 'synthetic-%%'
             ORDER BY p.name,p.version""",(sorted(SERVICE_USERS),sorted(SERVICE_USERS),preview_employees))
         else:
-            cur.execute("""SELECT p.plugin_key,p.version,p.name,g.enabled,r.kind,r.state,p.enabled AS catalog_enabled,
+            cur.execute("""SELECT p.plugin_key,p.version,p.name,g.enabled,r.kind,r.state,r.sha256 AS release_digest,p.enabled AS catalog_enabled,
 GREATEST(g.changed_at,r.updated_at,history.changed_at) AS effective_since FROM platform.enterprise_plugin_catalog p
 LEFT JOIN platform.plugin_releases r USING(plugin_key,version)
 LEFT JOIN platform.enterprise_plugin_grants g ON g.plugin_key=p.plugin_key AND g.version=p.version AND g.user_no=%s
@@ -189,15 +190,17 @@ WHERE (p.enabled OR (g.enabled AND r.state='withdrawn'))
             row.update(kind='skill', skill=BUNDLED_GRANTS[key], delivery='bundled_skill', clients=['web'], receipts=None)
         elif row.get('kind'):
             row['delivery'] = 'package'
-            row['clients'] = ['desktop'] if row['kind'] == 'native' else ['web', 'desktop']
+            row['clients'] = release_clients(key, row['kind'])
             row.setdefault('receipts', {'web': None, 'desktop': None})
         elif key in PROJECTS and row['version'] == VERSION:
             row.update(delivery='enterprise_workspace', clients=['web'], receipts=None)
         else:
             row.update(delivery='catalog', clients=[], receipts=None)
         catalog_enabled = row.pop('catalog_enabled',False)
+        digest = row.pop('release_digest', None)
         default_enabled = (key in DEFAULT_GRANTS and row['version']==VERSION) or default_badge_grant(
-            key,row['version'],row.get('kind'),row.get('state'),catalog_enabled)
+            key,row['version'],row.get('kind'),row.get('state'),catalog_enabled) or default_pilot_grant(
+            key,row['version'],row.get('kind'),digest,row.get('state'),catalog_enabled)
         granted = bool(row['enabled']) if row['enabled'] is not None else default_enabled
         row['effective'] = granted and row.get('state') != 'withdrawn'
         row['restricted'] = key in {'infrastructure-monitor', 'service'}
@@ -283,7 +286,7 @@ def change_in_transaction(cur,body,admin=None,decision_at=None):
             VALUES(%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
             (body.plugin,body.version,BUILTINS[body.plugin],runner))
     # Publication, dashboard edits and receipt validation all lock this row first.
-    cur.execute("""SELECT p.enabled,r.state,r.kind FROM platform.enterprise_plugin_catalog p
+    cur.execute("""SELECT p.enabled,r.state,r.kind,r.sha256 AS release_digest FROM platform.enterprise_plugin_catalog p
         LEFT JOIN platform.plugin_releases r USING(plugin_key,version)
         WHERE p.plugin_key=%s AND p.version=%s AND p.runner NOT LIKE 'synthetic-%%'
         FOR UPDATE OF p""",(body.plugin,body.version))
@@ -297,8 +300,9 @@ def change_in_transaction(cur,body,admin=None,decision_at=None):
     row = cur.fetchone()
     if not catalog['enabled'] and not row and not decision_at:
         raise HTTPException(404,'plugin_release_not_found')
-    default_enabled = (builtin and body.plugin in DEFAULT_GRANTS) or default_badge_grant(body.plugin,body.version,catalog['kind'],
-                                                  catalog['state'],catalog['enabled'])
+    default_enabled = (builtin and body.plugin in DEFAULT_GRANTS) or default_badge_grant(
+        body.plugin,body.version,catalog['kind'],catalog['state'],catalog['enabled']) or default_pilot_grant(
+        body.plugin,body.version,catalog['kind'],catalog.get('release_digest'),catalog['state'],catalog['enabled'])
     current = bool(row['enabled']) if row else default_enabled
     if decision_at and row and row['decision_at'] and row['decision_at'] > decision_at and current != body.enabled:
         raise HTTPException(409,'plugin_assignment_changed')
@@ -341,7 +345,8 @@ async def catalog(request:Request,employee:str=''):
     if not manager:
         fields = ('plugin_key','version','name','kind','delivery','clients')
         items = [{key:item[key] for key in fields if key in item}
-                 for item in items if item.get('state') in (None,'published')]
+                 for item in items if item.get('state') in (None,'published')
+                 and item['plugin_key'] not in DESKTOP_ONLY_SKILLS]
     return {'items':items,'employee':employee,'can_manage':manager,'can_manage_roles':owner}
 
 @router.get('/v1/plugin-admin/roles')
@@ -375,8 +380,9 @@ async def preview(body:CatalogPreview,request:Request):
 @router.post('/v1/plugin-admin/grants')
 async def update(body:Change,request:Request):
     admin=await asyncio.to_thread(configured_admin,request)
-    await asyncio.to_thread(change,body,admin)
-    logging.getLogger(__name__).info('plugin grant changed admin=%s employee=%s plugin=%s enabled=%s',admin,body.employee,body.plugin,body.enabled)
+    changed=await asyncio.to_thread(change,body,admin)
+    if changed:
+        logging.getLogger(__name__).info('plugin grant changed admin=%s employee=%s plugin=%s enabled=%s',admin,body.employee,body.plugin,body.enabled)
     return {'saved':True}
 
 from .plugin_release_routes import router as plugin_release_router

@@ -633,8 +633,9 @@ async function main(): Promise<void> {
       showCompanyPreparation('models')
     })
   }
-  function confirmCompanyBrowser(code: string, signal: AbortSignal): Promise<boolean> {
+  function confirmCompanyBrowser(code: string, signal: AbortSignal, expiresAt: number): Promise<boolean> {
     signal.throwIfAborted()
+    if (Date.now() >= expiresAt) return Promise.reject(Error('COMPANY_LOGIN_EXPIRED'))
     const window = mainWindow
     if (!window || window.isDestroyed() || answerCompanyLogin) return Promise.resolve(false)
     companyPreparation = undefined
@@ -648,11 +649,14 @@ async function main(): Promise<void> {
       }
       const answer = (approved: boolean) => { clear(); resolve(approved) }
       const cancel = () => answer(false)
-      const timer = setTimeout(() => { clear(); reject(Error('COMPANY_LOGIN_EXPIRED')) }, 300_000)
+      const timer = setTimeout(() => { clear(); reject(Error('COMPANY_LOGIN_EXPIRED')) }, Math.min(300_000, Math.max(0, expiresAt - Date.now())))
       answerCompanyLogin = answer
       signal.addEventListener('abort', cancel, { once: true })
       window.once('closed', cancel)
       window.webContents.send('maimi:entry-changed')
+      if (window.isMinimized()) window.restore()
+      window.show()
+      window.focus()
     })
   }
   async function stopDesktopHost(host: { stop(clean: boolean): Promise<void> }): Promise<void> {
@@ -677,6 +681,8 @@ async function main(): Promise<void> {
         () => {
           if (companyActiveHost === host) showCompanyPreparation('models')
         }, requestCatalogAction, stage => {
+          if (companyActiveHost === host && stage === 'browser-waiting' && mainWindow && !mainWindow.isDestroyed() &&
+              !mainWindow.webContents.isDestroyed()) mainWindow.webContents.send('maimi:entry-changed')
           if (companyActiveHost === host && companyPreparation === 'workspace' && stage.startsWith('workspace-')) {
             showCompanyPreparation('workspace', stage)
           }
@@ -924,8 +930,8 @@ async function main(): Promise<void> {
         type: active ? 'warning' : 'info', title: locale.messages.updateTitle,
         message: active ? locale.messages.updateActiveTasks : ready.message,
         detail: active ? locale.messages.updateActiveTasksDetail : ready.detail,
-        buttons: active ? [locale.messages.updateStopTasks, locale.messages.updateLater] : [locale.messages.installAndRestart],
-        defaultId: 1, cancelId: 1,
+        buttons: active ? [locale.messages.updateStopTasks, locale.messages.updateLater] : [locale.messages.installAndRestart, locale.messages.updateLater],
+        defaultId: active ? 1 : 0, cancelId: 1,
       }
       if (isMandatory()) {
         if (!await mandatoryUI?.confirm(updates.state.version ?? '', active)) return false
@@ -1077,7 +1083,15 @@ async function main(): Promise<void> {
       || !event.senderFrame.url.startsWith('dsh-app://app/')) throw new Error('Rejected Platform command')
     return owner
   }
-  installFileActions(assertMainApplication, () => hostUrl)
+  installFileActions(assertMainApplication, () => hostUrl, async (owner, advice) => {
+    if (isMandatory() || updateDialog.isOpen || quitting || shuttingDown) return undefined
+    const { response } = await ordinaryMessageBox({
+      type: 'warning', title: '文件下载未完成', message: advice,
+      detail: '可以重新下载原件并选择保存位置。若文件已失效，请返回会话重新获取。',
+      buttons: ['重新下载并另存为', '取消'], defaultId: 1, cancelId: 1,
+    }, owner)
+    return response === 0 && !isMandatory() && !quitting && !shuttingDown
+  })
   ipcMain.on(PLATFORM_IPC.bootstrap, (event) => {
     try { event.returnValue = platformView.bootstrap(event) }
     catch { event.returnValue = null }
@@ -1102,8 +1116,8 @@ async function main(): Promise<void> {
     nativeTheme.themeSource = source
   })
   ipcMain.handle(DESKTOP_IPC.localeBootstrap, async (event) => {
-    if (event.sender !== mainWindow?.webContents || event.senderFrame !== mainWindow.webContents.mainFrame
-      || new URL(event.senderFrame.url).origin !== new URL(applicationUrl).origin) {
+    assertDesktopSender(event, ['app'])
+    if (event.sender !== mainWindow?.webContents || event.senderFrame !== mainWindow.webContents.mainFrame) {
       throw new Error('desktop welcome: rejected locale request from an unowned frame')
     }
     if (COMPANY_CANDIDATE) return { languages: systemLanguages, preference: 'zh-CN' }
@@ -1127,7 +1141,13 @@ async function main(): Promise<void> {
     const owned = new URL(event.senderFrame.url)
     if (owned.protocol !== 'dsh-app:' || owned.host !== 'shell' || owned.pathname !== '/company-login.html') throw Error('ENTRY_ORIGIN_REQUIRED')
     if (action === 'state') return { code: companyLoginCode, needsConfirmation: answerCompanyLogin !== undefined, preparation: companyPreparation,
-      workspaceStage, catalog: catalogPrompt && { id: catalogPrompt.id, problem: catalogPrompt.problem } }
+      browser: companyActiveHost?.browserState(companyLoginCode), workspaceStage,
+      catalog: catalogPrompt && { id: catalogPrompt.id, problem: catalogPrompt.problem } }
+    if (action === 'reopen-browser') {
+      if (owned.searchParams.get('state') !== 'waiting' || quitting || shuttingDown || companyPreparation ||
+          answerCompanyLogin || !companyLoginCode || displayedCode !== companyLoginCode || !companyActiveHost) return 'ended'
+      return companyActiveHost.reopenBrowser(companyLoginCode)
+    }
     if (action === 'retry-models' || action === 'switch-account') {
       if (!catalogPrompt || catalogPrompt.id !== displayedCode) throw Error('ENTRY_CATALOG_PROMPT_EXPIRED')
       catalogPrompt.answer(action)
@@ -1313,7 +1333,7 @@ async function main(): Promise<void> {
           const result = await ordinaryMessageBox({ title: locale.messages.updateCheckTitle,
             message: formatDesktopMessage(locale.messages.updateAvailable, { version: state.version ?? '' }),
             detail: locale.messages.updateDetail,
-            buttons: [locale.messages.updateDownload], cancelId: 1 })
+            buttons: [locale.messages.updateDownload, locale.messages.updateLater], defaultId: 0, cancelId: 1 })
           if (result.response !== 0) return
         }
         if (!isMandatory() && state.version !== undefined) {
@@ -1569,19 +1589,27 @@ async function main(): Promise<void> {
         revoke: () => company.signOut(),
       }
     },
-    confirmAccount: async () => (await dialog.showMessageBox({
-      type: 'question', title: '退出公司登录', message: '退出公司登录并关闭麦米？',
-      detail: '此电脑下次打开麦米需要重新登录。当前本地聊天和文件会保留。',
-      buttons: ['退出登录', '取消'], defaultId: 1, cancelId: 1, noLink: true,
-    })).response === 0,
+    confirmAccount: async () => {
+      const parent = currentDialogWindow()
+      const opts: Electron.MessageBoxOptions = {
+        type: 'question', title: '退出公司登录', message: '退出公司登录并关闭麦米？',
+        detail: '此电脑下次打开麦米需要重新登录。当前本地聊天和文件会保留。',
+        buttons: ['退出登录', '取消'], defaultId: 1, cancelId: 1, noLink: true,
+      }
+      return (await (parent ? dialog.showMessageBox(parent, opts) : dialog.showMessageBox(opts))).response === 0
+    },
     confirmTasks: () => quitConfirmation.confirm(),
-    notify: async (result) => { await dialog.showMessageBox({
-      type: 'warning', title: '麦米公司登录',
-      message: result === 'revocation-pending' ? '本机已退出，服务器撤销将在网络恢复后的下次启动时重试。'
-        : result === 'stop-failed' ? '已阻止本机自动登录，任务退出未能完整确认，麦米将关闭。'
-          : '本次退出未能完成，请稍后重试。',
-      buttons: ['知道了'], noLink: true,
-    }) },
+    notify: async (result) => {
+      const parent = currentDialogWindow()
+      const opts: Electron.MessageBoxOptions = {
+        type: 'warning', title: '麦米公司登录',
+        message: result === 'revocation-pending' ? '本机已退出，服务器撤销将在网络恢复后的下次启动时重试。'
+          : result === 'stop-failed' ? '已阻止本机自动登录，任务退出未能完整确认，麦米将关闭。'
+            : '本次退出未能完成，请稍后重试。',
+        buttons: ['知道了'], noLink: true,
+      }
+      await (parent ? dialog.showMessageBox(parent, opts) : dialog.showMessageBox(opts))
+    },
     finish: () => { quitWithoutConfirmation() },
   })
   requestCompanySignOut = () => companySignOut.run()
@@ -1651,7 +1679,7 @@ async function main(): Promise<void> {
       if (quitting || shellInstallerOwnsQuit || sessionEnding) return
       event.preventDefault()
       if (updateDialog.isOpen) { updateDialog.focus(); return }
-      if (exitOnClose) { app.quit(); return }
+      if (exitOnClose || (!enteredWorkspace && backend.host === undefined)) { app.quit(); return }
       const hide = (): void => {
         if (!quitting && !shellInstallerOwnsQuit && !sessionEnding && !window.isDestroyed()) hideMainWindow(window)
       }

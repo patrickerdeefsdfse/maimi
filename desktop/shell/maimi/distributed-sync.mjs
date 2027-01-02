@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {MAX_ZIP, decodePackage, releaseRecord} from './distributed-packages.mjs';
+import {PILOT_KEY, isPilotRelease} from './distributed-runtime.mjs';
 
 const COMPANY='https://desktop-gateway.example.invalid';
 const POLL=60_000;
@@ -31,7 +32,7 @@ export function createDistributionSync({home,runtimeRoot,gatewayOrigin=COMPANY,t
   const retryAfter=new Map();
   const ledger=path.join(home,'company-plugin-receipts.v1.json');
   let deviceId=randomUUID();
-  let closed=false,loading,active,controller,timer,lastVerified=0,nextKey;
+  let closed=false,loading,active,controller,timer,lastVerified=0,nextKey,installingPilot;
 
   async function load() {
     let info;
@@ -56,7 +57,10 @@ export function createDistributionSync({home,runtimeRoot,gatewayOrigin=COMPANY,t
       return;
     }
     for(const row of rows)known.set(tag(row),row);
-    for(const e of events)pending.set(tag(e.row),e);
+    for(const e of events){
+      // This process has not installed or verified a previous host's loader.
+      if(e.row.plugin_key!==PILOT_KEY || e.status!=='installed')pending.set(tag(e.row),e);
+    }
   }
   async function persist() {
     const temp=ledger+'.'+randomUUID()+'.tmp';
@@ -68,7 +72,10 @@ export function createDistributionSync({home,runtimeRoot,gatewayOrigin=COMPANY,t
   async function request(endpoint,token,body,limit) {
     const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(15_000)]);
     const response=await fetchImpl(url.origin+endpoint,{method:body?'POST':'GET',redirect:'error',signal,
-      headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
+      // Capability negotiation only. Older clients could acknowledge a guide
+      // without loading its MCP tools. The gateway still checks IAM and grants.
+      headers:{Authorization:'Bearer '+token,'X-Maimi-Pilot-Policy':'local-task-v2',
+        ...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
     if(!response.ok){
       const error=Error('DISTRIBUTION_HTTP_FAILED');
       error.status=response.status;
@@ -92,6 +99,15 @@ export function createDistributionSync({home,runtimeRoot,gatewayOrigin=COMPANY,t
     await persist();
     if(status==='failed')failures.add(id);else failures.delete(id);
   }
+  // A cached catalog is not sufficient authority for a desktop control tool.
+  // Keep the removal pending until confirmed, or superseded by a fresh install.
+  async function suspendPilot() {
+    const row=live.get(PILOT_KEY);
+    if(!row)return;
+    await apply({action:'remove',row});
+    live.delete(PILOT_KEY);
+    await mark(row,'removed');
+  }
   async function clearRuntime() {
     for(const row of [...live.values()]){
       await apply({action:'remove',row});
@@ -103,6 +119,11 @@ export function createDistributionSync({home,runtimeRoot,gatewayOrigin=COMPANY,t
     await loading;
     const auth=getAuthorization();
     if(!auth?.token || !(auth.expiresAt>now())){await clearRuntime();return;}
+    const pilotToken=auth.token;
+    const pilotSession=()=>{
+      const current=getAuthorization();
+      return !closed && current?.token===pilotToken && current.expiresAt>now() && auth.expiresAt>now();
+    };
     let desired;
     try{
       const body=JSON.parse((await request('/v1/plugins/distribution?client=desktop',auth.token,undefined,512*1024)).toString('utf8'));
@@ -115,6 +136,9 @@ export function createDistributionSync({home,runtimeRoot,gatewayOrigin=COMPANY,t
       if(e.status===401||e.status===403 || now()-lastVerified>=GRACE)await clearRuntime();
       throw e;
     }
+    const pilot=desired.get(PILOT_KEY);
+    if(!isPilotRelease(pilot)||!pilotSession())desired.delete(PILOT_KEY);
+    if(live.get(PILOT_KEY)?.sha256!==desired.get(PILOT_KEY)?.sha256)await suspendPilot();
     for(const row of [...known.values()]){
       if(desired.get(row.plugin_key)?.sha256===row.sha256)continue;
       await apply({action:'remove',row});
@@ -122,6 +146,7 @@ export function createDistributionSync({home,runtimeRoot,gatewayOrigin=COMPANY,t
       retryAfter.delete(tag(row));
       await mark(row,'removed');
     }
+    let downloadUnavailable=false;
     const rows=[...desired.values()];
     const start=Math.max(0,rows.findIndex(row=>row.plugin_key===nextKey));
     for(const row of [...rows.slice(start),...rows.slice(0,start)]){
@@ -129,36 +154,62 @@ export function createDistributionSync({home,runtimeRoot,gatewayOrigin=COMPANY,t
       nextKey=row.plugin_key;
       if(now()-lastVerified>=POLL/2)break;
       if(live.get(row.plugin_key)?.sha256===row.sha256)continue;
+      if(downloadUnavailable && row.plugin_key===PILOT_KEY)continue;
       const id=tag(row), retry=retryAfter.get(id);
       if(retry && retry.at>now())continue;
-      let cleanup=retry?.cleanup ?? false;
+      let cleanup=retry?.cleanup ?? false, retryDownload=false;
       try {
         if(cleanup){await apply({action:'remove',row});cleanup=false;}
         if(row.kind==='native'&&!trusted.has(row.sha256))throw Error('DISTRIBUTION_NATIVE_NOT_APPROVED');
-        const bytes=await request(row.package_url,auth.token,undefined,MAX_ZIP);
+        const bytes=await request(row.package_url,auth.token,undefined,MAX_ZIP).catch(async error=>{
+          // A dropped transfer can recover on the next verified catalog.
+          // Preserve backoff for bad archives, explicit refusals and throttling.
+          retryDownload=row.plugin_key===PILOT_KEY && (error.status===408 || error.status>=500 ||
+            (error.status==null && error.message!=='DISTRIBUTION_RESPONSE_LIMIT'));
+          // A disconnected gateway or rejected session invalidates the pilot
+          // even if the failed download was for a different item.
+          if(!closed && ![404,409,410].includes(error.status)){
+            downloadUnavailable=true;
+            await suspendPilot();
+          }
+          throw error;
+        });
         const decoded=await decodePackage(row,bytes,runtimeRoot);
-        if(closed || auth.expiresAt<=now())break;
+        if(closed || auth.expiresAt<=now() || (row.plugin_key===PILOT_KEY && !pilotSession()))break;
         cleanup=true;
-        await apply({action:'install',...decoded});
+        if(row.plugin_key===PILOT_KEY)installingPilot=row;
+        try{await apply({action:'install',...decoded});}finally{installingPilot=undefined;}
       }catch(e){
         if(closed)break;
         if(cleanup){
           try{await apply({action:'remove',row});cleanup=false;}catch{/* Retry removal before reapplying. */}
         }
-        const delay=Math.min(2*(retry?.delay ?? POLL),60*POLL);
-        retryAfter.set(id,{at:now()+delay,delay,cleanup});
+        if(retryDownload)retryAfter.delete(id);
+        else{
+          const delay=Math.min(2*(retry?.delay ?? POLL),60*POLL);
+          retryAfter.set(id,{at:now()+delay,delay,cleanup});
+        }
         await mark(row,'failed');
         continue;
       }
       retryAfter.delete(id);
       live.set(row.plugin_key,row);
+      if(row.plugin_key===PILOT_KEY && !pilotSession()){
+        await suspendPilot();
+        break;
+      }
       await mark(row,'installed');
     }
+    if(live.has(PILOT_KEY) && !pilotSession())await suspendPilot();
     let changed=false;
     for(const [id,event] of [...pending]){
       if(closed)break;
+      if(pending.get(id)!==event)continue;
+      const {row,status}=event;
+      const validReceipt=()=>row.plugin_key!==PILOT_KEY || (pilotSession() &&
+        (status!=='installed' || (isPilotRelease(row) && live.get(PILOT_KEY)?.sha256===row.sha256)));
+      if(!validReceipt()){await suspendPilot();continue;}
       try{
-        const {row,status}=event;
         const report={client:'desktop',device_id:deviceId,plugin_key:row.plugin_key,version:row.version,sha256:row.sha256,status};
         if(status!=='installed')report.usable=false;
         else if(live.get(row.plugin_key)?.sha256===row.sha256)report.usable=true;
@@ -169,17 +220,24 @@ export function createDistributionSync({home,runtimeRoot,gatewayOrigin=COMPANY,t
           if(error.status!==422)throw error;
           // Gateways predating device reports strictly reject extra fields.
           // The base receipt is idempotent and still enforces the same grant.
+          if(!validReceipt())throw error;
           const {device_id,usable,...baseReport}=report;
           await request(endpoint,auth.token,baseReport,16*1024);
         }
-        pending.delete(id);changed=true;
+        if(pending.get(id)===event){pending.delete(id);changed=true;}
       }catch(e){
         const itemScope=e.status===403 && e.detail==='plugin_receipt_scope';
         const retired=(e.status===404 && e.detail==='plugin_release_unavailable') || e.status===410;
+        // A stale removal for a previous release cannot revoke the newly
+        // approved one. Only its own refusal or a general outage can do that.
+        const pilotInstall=row.plugin_key===PILOT_KEY && status==='installed';
+        if(pilotInstall || (!itemScope && !retired && e.status!==404 && e.status!==409)){
+          await suspendPilot();
+        }
         if(itemScope || retired){
-          // This refresh has a fresh inventory. A removal receipt for a version
+          // This refresh has a fresh inventory. A removal or failure receipt for a version
           // no longer present has no recipient when that grant or release is gone.
-          if(event.status==='removed' && desired.get(event.row.plugin_key)?.sha256!==event.row.sha256){
+          if((event.status==='removed' || event.status==='failed') && desired.get(event.row.plugin_key)?.sha256!==event.row.sha256){
             pending.delete(id);changed=true;
           }
           continue;
@@ -188,13 +246,17 @@ export function createDistributionSync({home,runtimeRoot,gatewayOrigin=COMPANY,t
         break;
       }
     }
+    if(live.has(PILOT_KEY) && !pilotSession())await suspendPilot();
     if(changed)await persist();
   }
   function refresh(){
     if(closed)return Promise.resolve();
     if(active)return active;
     controller=new AbortController();
-    active=run().finally(()=>{active=undefined;controller=undefined;});
+    active=run().catch(async error=>{
+      if(!closed)await suspendPilot();
+      throw error;
+    }).finally(()=>{active=undefined;controller=undefined;});
     return active;
   }
   async function tick(){
@@ -202,5 +264,11 @@ export function createDistributionSync({home,runtimeRoot,gatewayOrigin=COMPANY,t
     if(!closed){timer=setTimeout(tick,POLL);timer.unref?.();}
   }
   return {start(){if(!closed&&!timer){timer=setTimeout(tick,0);timer.unref?.();}},refresh,
-    stop(){closed=true;clearTimeout(timer);controller?.abort();}};
+    async stop(){
+      closed=true;clearTimeout(timer);controller?.abort();
+      try{
+        if(installingPilot)await apply({action:'remove',row:installingPilot});
+        else await suspendPilot();
+      }catch{/* The session also closes the entire child host if IPC is gone. */}
+    }};
 }

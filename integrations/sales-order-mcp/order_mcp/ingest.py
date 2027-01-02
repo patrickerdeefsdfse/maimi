@@ -120,7 +120,15 @@ def prepare(path: Path, settings: Settings, sheets: list[str] | None = None) -> 
         finally:
             doc.close()
     elif suffix == ".docx":
-        with zipfile.ZipFile(path) as z:
+        with path.open("rb") as f:
+            head = f.read(8)
+        if head.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
+            raise ValueError("Word 文档已加密或带有密码/WPS 加密保护，请先解密或另存为未加密 DOCX 后再上传。")
+        try:
+            zf = zipfile.ZipFile(path)
+        except zipfile.BadZipFile:
+            raise ValueError("不是可读取的标准 DOCX 文件（可能已加密或损坏），请导出未加密副本后再上传。") from None
+        with zf as z:
             if sum(i.file_size for i in z.infolist()) > 100 * 1024 * 1024:
                 raise ValueError("Word 解压体积过大。")
             source = "document:body"
@@ -137,8 +145,16 @@ def prepare(path: Path, settings: Settings, sheets: list[str] | None = None) -> 
                     embedded_image(result, source, name, lambda: z.read(name))
         result.warnings.append("Word 使用正文及内嵌图片提取；复杂浮动布局请另存 PDF 复核。")
     elif suffix in {".xlsx", ".xlsm"}:
+        with path.open("rb") as f:
+            head = f.read(8)
+        if head.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
+            raise ValueError("Excel 工作簿已加密或带有密码/WPS 加密保护，请先解密或另存为未加密 XLSX 后再上传。")
         # Bound expanded bytes before parsing XML or embedded images.
-        with zipfile.ZipFile(path) as z:
+        try:
+            zf = zipfile.ZipFile(path)
+        except zipfile.BadZipFile:
+            raise ValueError("不是可读取的标准 XLSX/XLSM 文件（可能已加密或损坏），请导出未加密副本后再上传。") from None
+        with zf as z:
             if sum(i.file_size for i in z.infolist()) > 100 * 1024 * 1024:
                 raise ValueError("Excel 解压体积过大。")
             if any(n.startswith("xl/media/") and Path(n).suffix.lower() in {".wmf", ".emf", ".svg"} for n in z.namelist()):

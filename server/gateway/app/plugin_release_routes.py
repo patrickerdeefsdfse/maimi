@@ -83,22 +83,38 @@ async def _employee(request,client):
     return enterprise_tasks.actor_fields(actor)[0]
 
 
+def _pilot_supported(request, client):
+    # Compatibility negotiation only. Never substitute this for authentication,
+    # the publication/grant checks or the employee's local consent.
+    return client == 'desktop' and request.headers.getlist('x-maimi-pilot-policy') == ['local-task-v2']
+
+
+async def _download_employee(request, client, key):
+    employee = await _employee(request, client)
+    if key == dist.PILOT_KEY and not _pilot_supported(request, client):
+        raise HTTPException(404, 'plugin_release_unavailable')
+    return employee
+
+
 @router.get('/v1/plugins/distribution')
 async def catalog(request:Request,client:Client):
     employee=await _employee(request,client)
-    result=await asyncio.to_thread(dist.distribution_for_employee,employee,client)
+    result=await asyncio.to_thread(dist.distribution_for_employee,employee,client,
+                                   pilot_supported=_pilot_supported(request,client))
     return {**result, 'items':[{k:v for k,v in row.items() if k!='network_mode'} for row in result['items']]}
 
 
 @router.get('/v1/plugins/distribution/{key}/{version}/skill')
 async def skill(key:str,version:str,sha256:str,request:Request,client:Client):
-    row=await asyncio.to_thread(dist.skill_for_employee,await _employee(request,client),key,version,sha256,client)
+    employee=await _download_employee(request,client,key)
+    row=await asyncio.to_thread(dist.skill_for_employee,employee,key,version,sha256,client)
     return {k:v for k,v in row.items() if k!='network_mode'}
 
 
 @router.get('/v1/plugins/distribution/{key}/{version}/package')
 async def package(key:str,version:str,request:Request,client:Client):
-    data,sha=await asyncio.to_thread(dist.archive_for_employee,await _employee(request,client),key,version,client)
+    employee=await _download_employee(request,client,key)
+    data,sha=await asyncio.to_thread(dist.archive_for_employee,employee,key,version,client)
     return Response(data,media_type='application/zip',headers={'X-Content-Type-Options':'nosniff','ETag':'"'+sha+'"',
             'Content-Disposition':f'attachment; filename="{key}-{version}.zip"'})
 
@@ -106,6 +122,8 @@ async def package(key:str,version:str,request:Request,client:Client):
 @router.post('/v1/plugins/distribution/receipt')
 async def receipt(body:Receipt,request:Request):
     employee=await _employee(request,body.client)
+    if body.plugin_key == dist.PILOT_KEY and body.status in ('installed', 'failed') and not _pilot_supported(request, body.client):
+        raise HTTPException(403, 'plugin_receipt_scope')
     if body.client=='web' and (body.device_id is not None or body.usable is not None):
         raise HTTPException(403,'web_runtime_receipt_required')
     return await asyncio.to_thread(dist.record_receipt,employee,body.client,body.plugin_key,body.version,body.sha256,body.status,

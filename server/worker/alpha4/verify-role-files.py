@@ -4,8 +4,16 @@ import hashlib
 from pathlib import Path
 
 
+# Both entry points load these directly from /opt/personal-cloud. Neither
+# image may silently retain an older implementation from its parent.
+SHARED_WORKER_FILES = {
+    "personal-cloud/attachment-bridge.mjs": "personal-cloud/attachment-bridge.mjs",
+    "personal-cloud/task-control-plugin.mjs": "personal-cloud/task-control-plugin.mjs",
+}
+
 ROLE_FILES = {
     "chat": {
+        **SHARED_WORKER_FILES,
         "personal-cloud/catalog.mjs": "personal-cloud/catalog.mjs",
         "personal-cloud/worker.mjs": "personal-cloud/worker.mjs",
         "personal-cloud/managed-outputs-plugin.mjs": "personal-cloud/managed-outputs-plugin.mjs",
@@ -19,6 +27,7 @@ ROLE_FILES = {
         "dsh/toolkit/session-tools.mjs": "dsh/toolkit/session-tools.mjs",
     },
     "execution": {
+        **SHARED_WORKER_FILES,
         "personal-cloud/task-files.mjs": "personal-cloud/task-files.mjs",
         "personal-cloud/execution-rpc-core.mjs": "personal-cloud/execution-rpc-core.mjs",
         "personal-cloud/office-kit-executor.mjs": "personal-cloud/office-kit-executor.mjs",

@@ -24,3 +24,18 @@ test('ambiguous CSV columns and unfinished quotes are rejected', () => {
   assert.throws(() => parse('型材编码,备注,备注\nA97001,x,y'));
   assert.throws(() => parse('型材编码,备注\nA97001,"x'));
 });
+
+test('csvCell neutralizes spreadsheet formula prefixes without corrupting signed numbers', () => {
+  const cellSrc = src.slice(src.indexOf('  function csvCell('), src.indexOf('  function downloadCsv('));
+  const csvCell = vm.runInNewContext(cellSrc + '\n csvCell');
+  assert.equal(csvCell('=SUM(A1:A2)'), "'=SUM(A1:A2)");
+  assert.equal(csvCell('+cmd|calc'), "'+cmd|calc");
+  assert.equal(csvCell('-1+2'), "'-1+2");
+  assert.equal(csvCell('@HYPERLINK'), "'@HYPERLINK");
+  assert.equal(csvCell('normal,text'), '"normal,text"');
+  assert.equal(csvCell(-12.5), '-12.5');
+  assert.equal(csvCell('-12.5'), '-12.5');
+  assert.equal(csvCell('+42'), '+42');
+  const [rt] = payload('型材编码,备注,原图CAD中心坐标X,原图CAD中心坐标Y\nA001,\'-1+2,-12.5,3.25');
+  assert.deepEqual(rt, {code: 'A001', notes: '-1+2', cad_xy: [-12.5, 3.25]});
+});

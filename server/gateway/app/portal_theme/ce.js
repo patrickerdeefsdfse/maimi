@@ -318,7 +318,7 @@
         cell.append(el("span",text));
         if (i===29 && row.risk) cell.className = "risk";
         if (i===78 && row.closed) cell.className = "closed";
-        if (mayEdit(i)) cell.setAttribute("tabindex","-1");
+        if (mayEdit(i)) cell.setAttribute("tabindex","0");
       }
     }
     table.replaceChildren(group,head,body);
@@ -601,7 +601,7 @@
     target.oninput=()=>{sync();dirty=!!target.value};
     for (const node of [action,role,files]) node.oninput=()=>{dirty=true};
     guide();sync();
-    $("body").append(field("工号（单个或批量）",target),line(count,button("清空工号",()=>{target.value="";sync()})),
+    $("body").append(field("工号（单个或批量）",target),line(count,button("清空工号",()=>{target.value="";dirty=false;sync()})),
       field("操作",action),actionFields,help,el("h3","已设置的权限"),search,list);
     tell("feedback","正在读取权限列表…");
     try {

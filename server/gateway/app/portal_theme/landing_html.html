@@ -17,6 +17,7 @@
 <svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
   <defs>
     <symbol id="search-icon" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.25"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></symbol>
     <symbol id="up" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
     <symbol id="right" viewBox="0 0 24 24"><path d="M3 12h18m-8-8 8 8-8 8"/></symbol>
     <symbol id="next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
@@ -63,9 +64,15 @@
         <p class="lead">查资料、写纪要、分析表格，从一次对话开始。</p>
         <div class="actions">
           <a id="start" href="/maimi/web/" class="primary">进入网页版<svg aria-hidden="true" class="icon"><use href="#right"/></svg></a>
+          <button id="copy-install" type="button" class="secondary" hidden><svg aria-hidden="true" class="icon"><use href="#copy"/></svg>复制电脑安装页链接</button>
           <a href="/maimi/download" class="secondary" title="下载 Windows x64 客户端"><svg aria-hidden="true" class="icon"><use href="#download"/></svg>下载客户端</a>
         </div>
-        <p class="install">Windows x64<span aria-hidden="true"> · </span>使用当前账号安装</p>
+        <div class="install">
+          <span>Windows x64 · 使用当前账号安装</span>
+          <a href="/maimi/download">下载 Windows x64 客户端</a>
+          <p id="copy-status" role="status"></p>
+          <input id="install-url" type="url" aria-label="电脑安装页链接" readonly hidden>
+        </div>
       </div>
       <svg class="voyage" viewBox="0 0 720 420" aria-hidden="true" focusable="false" fill="none">
         <defs>
@@ -335,13 +342,14 @@
     <button type="button" aria-label="关闭查找" title="关闭查找 (Esc)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
   </div>
   <nav id="destinations" aria-label="可用入口">
-    <a href="/maimi/web/" data-keywords="聊天 办公 工作区 文件">进入网页版<small>开始对话</small></a>
+    <a href="/maimi/web/" data-keywords="聊天 办公 工作区 文件 写纪要 整理纪要 翻译 对话 在线使用 网页版">进入网页版<small>开始对话</small></a>
     <a href="/maimi/ai/" data-keywords="HR 人力 BI 绩效 CE 物料 材料部品部 散热器 型材">AI 平台<small>部门应用与看板</small></a>
-    <a href="#apps" data-keywords="资料 检索 文档 EW">企业应用<small>企业知识库与工具</small></a>
-    <a href="/maimi/download" data-keywords="软件 版本 更新 安装">下载客户端<small>Windows x64</small></a>
+    <a {{knowledgeLink}} data-keywords="查资料 找资料 搜资料 查文档 找文档 搜文档 查知识 搜知识 技术资料 检索 EW 知识库 EW知识库 资料库">企业知识库<small>{{knowledgeDescription}}</small></a>
+    <a href="#apps" data-keywords="工具 应用列表">企业应用<small>浏览全部入口</small></a>
+    <a href="/maimi/download" data-keywords="软件 版本 更新 安装 电脑版 下载麦米 安装包 桌面版">下载客户端<small>Windows x64</small></a>
     <a href="/maimi/admin/?view=skills" data-keywords="插件中心">插件与技能<small>查看已授权的功能</small></a>
     <a href="#models" data-keywords="模型目录 权限">我的模型<small>查看可用模型</small></a>
-    <a href="/maimi/download?view=check" data-keywords="网络 诊断 登录 连接">环境自检<small>检查连接状态</small></a>
+    <a href="/maimi/download?view=check" data-keywords="网络 诊断 登录 连接 打不开 登录不了 连不上">环境自检<small>检查连接状态</small></a>
     <a href="/maimi/download?view=guide" data-keywords="帮助 教程">使用指南<small>了解常用操作</small></a>
     <a href="#help" data-keywords="报错 代理 管理员 隐私">常见问题<small>登录与安装</small></a>
   </nav>

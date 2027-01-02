@@ -22,7 +22,7 @@ function loginProblem(error) {
   if (/DEVICE_(STORAGE|ENCRYPTION|DECRYPTION|RECORD)|EACCES|EPERM|ENOSPC|EROFS/.test(tag)) return 'login-storage';
   if (error?.status === 429) return 'login-limit';
   if (error?.status) return 'login-service';
-  if (/ERR_CONNECTION|fetch failed|ECONN|ENETUNREACH|EHOSTUNREACH/.test(tag)) return 'login-network';
+  if (/ERR_CONNECTION|ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_ADDRESS_UNREACHABLE|fetch failed|ECONN|ENETUNREACH|EHOSTUNREACH/.test(tag)) return 'login-network';
   return 'unavailable';
 }
 async function readJson(response, signal) {
@@ -165,7 +165,21 @@ async function signIn(openBrowser, { signal, onStatus = () => {}, device } = {})
   signal?.throwIfAborted();
   if (Date.now() >= deadline) throw Error('COMPANY_LOGIN_EXPIRED');
   onStatus('请在系统浏览器完成登录。仅在浏览器与此处验证码一致时确认：' + flow.verification_code);
-  let onReturn = await openBrowser(browserUrl.href, { verificationCode: flow.verification_code });
+  const browser = new AbortController();
+  try {
+    const onReturn = await openBrowser(browserUrl.href, {
+      verificationCode: flow.verification_code, expiresAt: deadline, canReopen: flow.browser_reopen === true,
+      signal: signal ? AbortSignal.any([signal, browser.signal]) : browser.signal,
+    });
+    return await exchangeLogin({flow, instanceId, verifier, device, signal, deadline, onReturn});
+  } finally {
+    // Revoke the browser action on every terminal result, before the device
+    // record, account selection or workspace is touched.
+    browser.abort();
+  }
+}
+
+async function exchangeLogin({flow, instanceId, verifier, device, signal, deadline, onReturn}) {
   while (Date.now() < deadline) {
     signal?.throwIfAborted();
     const { status, value } = await jsonRequest('/v1/desktop/auth/exchange', {
@@ -199,7 +213,7 @@ async function signIn(openBrowser, { signal, onStatus = () => {}, device } = {})
         if (signal?.aborted) reject(signal.reason);
         else resolve();
       };
-      let timer = setTimeout(finish, 1000);
+      let timer = setTimeout(finish, Math.min(1000, Math.max(0, deadline - Date.now())));
       signal?.addEventListener('abort', finish, { once: true });
       if (status === 202 && typeof onReturn === 'function') {
         unsubscribe = onReturn(() => {
@@ -298,7 +312,9 @@ function createSessionExpiry({ onExpire, renew, now = Date.now, setTimer = setTi
     if (!current) return;
     const remaining = current.expiresAt - now();
     const canRenew = typeof renew === 'function' && current.renewal;
-    const wait = canRenew ? Math.min(remaining, Math.max(30000, remaining - 120000)) : remaining;
+    const wait = canRenew
+      ? Math.min(remaining, remaining <= 30000 ? Math.max(1000, remaining - 10000) : Math.max(30000, remaining - 120000))
+      : remaining;
     timer = setTimer(() => { timer = undefined; if (!check()) void refresh(); }, Math.max(0, Math.min(wait, 2147483647)));
   }
   async function refresh() {

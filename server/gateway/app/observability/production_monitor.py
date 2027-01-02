@@ -108,6 +108,8 @@ def adapt(configmaps,now=None,local_node=None):
  # Display the observer actually selected, not an unavailable preferred host.
  chosen_host=hosts.get(selected or '',{});chosen_host=chosen_host if chosen_host.get('status')=='observed' else {};external=sample.get('entry',{}).get('domain',{'status':'unavailable'})
  backups={r:hosts.get(r,{}).get('database_backup',{'status':'unavailable','restore_status':'unknown'}) if hosts.get(r,{}).get('status')=='observed' else {'status':'unavailable','restore_status':'unknown'} for r in ('B1','B2')}
+ from . import diagnostic_webhook
+ webhook_channel='已接入 Webhook' if diagnostic_webhook.configuration() else '当前仅页面提醒'
  return {'schema':'maimi-cluster-sample/v1','environment':'PRODUCTION','sampled_at':sample.get('sampled_at'),'freshness':{'state':'fresh' if selected else 'unavailable','age_seconds':int(observers[selected]['age_seconds']) if selected else None},
   'nodes':nodes,'services':services,'application_pods':pods if pod_fresh else {'status':'unavailable','rows':None},'host':chosen_host.get('resources',{}),'host_role':selected,'hosts':hosts,
   'observers':observers,'selected_observer':selected,'entry_observers':{r:v.get('sample',{}).get('entry',{}) for r,v in observers.items()},
@@ -116,7 +118,7 @@ def adapt(configmaps,now=None,local_node=None):
   'coverage':{'五台主机采集':'已接入' if len(hosts)==5 and all(h.get('status')=='observed' for h in hosts.values()) else '部分尚未取得',
    '两个独立观察视角':'均有新鲜数据' if len(fresh)==2 else '视角覆盖不完整','三节点资源指标':'实时集群API',
    '数据库复制与代理':'本机只读SQL、证书校验的健康接口及代理元数据','正式应用组件':pod_coverage,
-   '开机恢复':'尚未验收','断电接续':'尚未验收','共享存储备份':'尚未确认','数据库备份':' / '.join(r+': '+{'available':'最近备份成功','failed':'最近备份失败','stale':'成功记录过期','not_configured':'尚未接入'}.get(b.get('status'),'结果未知') for r,b in backups.items()),'通知渠道':'当前仅页面提醒',
+   '开机恢复':'尚未验收','断电接续':'尚未验收','共享存储备份':'尚未确认','数据库备份':' / '.join(r+': '+{'available':'最近备份成功','failed':'最近备份失败','stale':'成功记录过期','not_configured':'尚未接入'}.get(b.get('status'),'结果未知') for r,b in backups.items()),'通知渠道':webhook_channel,
    '每用户资源与任务':'待接正式用户实例、任务和临时目录统计；缺失不按零计算'},
   'owners':{'status':'not_instrumented','rows':None,'missing':['instance_cpu_memory','owner_queue_wait','owner_failed_tasks','workspace_temporary_bytes']},
   'complete_application_HA_accepted':False}

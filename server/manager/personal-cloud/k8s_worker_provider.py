@@ -7,6 +7,7 @@ Python 3.10+, HTTPX for bounded control-plane read connections. Namespace RBAC a
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 from copy import deepcopy
 import hashlib
 import json
@@ -434,6 +435,22 @@ def binary_storage_equal(expected, actual):
     return left is not None and right is not None and left == right
 
 
+@asynccontextmanager
+async def pending_get(provider, path):
+    """Overlap a single, independently addressed read. Never outlive this inspection."""
+    if path is None:
+        yield None
+        return
+    task = asyncio.create_task(provider.call("GET", path))
+    try:
+        yield task
+    finally:
+        # An earlier proof may have failed or the caller may be shutting down.
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
 class KubernetesWorkerProvider:
     def __init__(self, config: Config, api, worker_http=None):
         require(isinstance(config, Config) and callable(getattr(api, "request", None)))
@@ -762,22 +779,28 @@ class KubernetesWorkerProvider:
                     "termination": termination_diagnostic(terminated)}
         # A not-ready Pod can never be routed. Lifecycle and deletion callers still
         # inspect both resources; a successful route always verifies the full pair.
-        if readiness_only and not any(c.get("type")=="Ready" and c.get("status")=="True"
-                                      for c in pod.get("status",{}).get("conditions",[])):
+        condition_ready = any(c.get("type") == "Ready" and c.get("status") == "True"
+                              for c in state.get("conditions", []))
+        if readiness_only and not condition_ready:
             return {"api_absent":False, "ready":False, "execution_gone":False, "origin":None}
-        status, service = await self.call("GET", self.base + "/services/" + handle.name)
-        require(status == 200 and self.verify(objects["service"], service, terminating=True) == handle.service_uid, "SERVICE_IDENTITY_REFUSED")
         result = {"api_absent": False, "ready": False, "execution_gone": False, "origin": None}
-        ready = (not pod["metadata"].get("deletionTimestamp") and not service["metadata"].get("deletionTimestamp") and
-                 pod["spec"].get("nodeName") == handle.node_name and state.get("phase") == "Running" and
-                 any(x.get("type") == "Ready" and x.get("status") == "True" for x in state.get("conditions", [])))
-        if not ready:
-            return result
-        if self.config.relocatable_chat_state:
-            from state_placement import verify_local_state
-            status,claim=await self.call("GET",self.base+"/persistentvolumeclaims/"+self.state_claim_name(spec))
-            require(status==200,"LOCAL_STATE_CLAIM_UNAVAILABLE")
-            await verify_local_state(self,spec,claim,handle.state_pvc_uid,require_bound=True)
+        pod_ready = (condition_ready and not pod["metadata"].get("deletionTimestamp") and
+                     pod["spec"].get("nodeName") == handle.node_name and state.get("phase") == "Running")
+        # Both names are fixed by the checked handle. Preserve Service validation
+        # before consuming the claim, then prove the endpoint with a fresh read.
+        claim_path = None
+        if pod_ready and self.config.relocatable_chat_state:
+            claim_path = self.base + "/persistentvolumeclaims/" + self.state_claim_name(spec)
+        async with pending_get(self, claim_path if spec.mode == "worker" else None) as claim_read:
+            status, service = await self.call("GET", self.base + "/services/" + handle.name)
+            require(status == 200 and self.verify(objects["service"], service, terminating=True) == handle.service_uid, "SERVICE_IDENTITY_REFUSED")
+            if not pod_ready or service["metadata"].get("deletionTimestamp"):
+                return result
+            if claim_path:
+                from state_placement import verify_local_state
+                status, claim = await claim_read if claim_read is not None else await self.call("GET", claim_path)
+                require(status == 200, "LOCAL_STATE_CLAIM_UNAVAILABLE")
+                await verify_local_state(self, spec, claim, handle.state_pvc_uid, require_bound=True)
         selector = urllib.parse.quote("kubernetes.io/service-name=" + handle.name, safe="")
         path = "/apis/discovery.k8s.io/v1/namespaces/" + handle.namespace + "/endpointslices?limit=200&labelSelector=" + selector
         status, slices = await self.call("GET", path)

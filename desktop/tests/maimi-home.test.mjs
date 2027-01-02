@@ -19,12 +19,12 @@ test('offline festivals follow the local calendar across the 2027 lunar boundary
   assert.equal(today(local,'off'),'off');
  }
 });
-function home(){
+function home(hooks={}){
  let module,hero,dock;
  const window={__ModuleLoader__:{load:record=>{module=record}}};
  const document={head:{querySelector:()=>null}};
  runInNewContext(code,{window,document});
- const ui=module.factory(()=>({createElement:(name,props,...children)=>({name,props,children})}));
+ const ui=module.factory(()=>({useRef:current=>({current}),useEffect:()=>{},...hooks,createElement:(name,props,...children)=>({name,props,children})}));
  ui.apply({effect:()=>{},inject:()=>{},slots:{
   inject:(name,fn)=>{if(name==='conversation.hero.brand.mark'||name==='conversation.input.dock')fn()},
   register:({name,id},component)=>{
@@ -114,4 +114,82 @@ test('stale, disabled, embedded and non-empty selections cannot receive a task',
  const declined=fixture({accept:false});
  declined.click(0);
  assert.equal(declined.focusCount(),0);
+});
+
+// Exercise the actual component callbacks with a stateful hook fixture.
+// No rendering or session data outside the active composer is needed.
+function templateFixture(){
+ const values=[];
+ let index=0;
+ const {dock}=home({
+  useState(initial){
+   const i=index++;
+   if(!(i in values))values[i]=initial;
+   return [values[i],v=>{values[i]=v}];
+  },
+ });
+ const input={draft:'两行原文\n原样保留',draftRev:7,phase:'plain',attachmentIds:Object.freeze(['a','b'])};
+ const original=input.draft, calls=[];
+ let revision=input.draftRev;
+ const actions={
+  captureInsertion:()=>({draftRev:revision,start:2,end:4}),
+  insertText(text,{start,end,draftRev}){
+   assert.equal(draftRev,revision);
+   calls.push({start,end,text});
+   input.draft=input.draft.slice(0,start)+text+input.draft.slice(end);
+   input.draftRev=++revision;
+   return true;
+  },
+  submit:()=>assert.fail('no auto-send'),setDraft:()=>assert.fail('no destructive writes'),
+  removeAttachment:()=>assert.fail('no attachment removal'),
+ };
+ const tree=dock({input,inputActions:actions});
+ const child=tree.children[1];
+ assert.equal(typeof child.name,'function');
+ const node={nodeType:3,get length(){return input.draft.length}};
+ const selection={anchorNode:node,focusNode:node,anchorOffset:4,focusOffset:2,
+  setBaseAndExtent(a,x,b,y){assert.equal(a,node);assert.equal(b,node);this.anchorOffset=x;this.focusOffset=y}};
+ const editor={focus(){},ownerDocument:{getSelection:()=>selection},contains:n=>n===node};
+ const event={currentTarget:{closest:()=>({closest:()=>true,querySelector:()=>editor})}};
+ function nodes(n){return typeof n==='object'&&n?[n,...n.children.flatMap(nodes)]:[]}
+ function click(label){
+  index=0;
+  const all=nodes(child.name(child.props));
+  const dialog=all.find(n=>n.name==='dialog');
+  dialog.props.ref.current={showModal(){},close(){}};
+  const button=all.find(n=>n.name==='button'&&n.children.at(-1)===label);
+  assert.equal(button?.props.type,'button',label);
+  button.props.onClick(event);
+ }
+ return {input,original,calls,selection,click,stale:()=>revision++,ime:child.props.ime,
+         switchOwner:()=>{child.props.inputActions={...actions}}};
+}
+test('preview prepends only the chosen instruction and undo restores the exact draft and reverse selection',()=>{
+ for(const label of ['整理纪要','起草邮件','分析表格','制作演示','处理文档','翻译润色']){
+  const f=templateFixture();
+  f.click('套用模板');f.click(label);
+  assert.equal(f.calls.length,0);
+  f.click('插入原文前');
+  assert.equal(f.calls.length,1);
+  const {text,start,end}=f.calls[0];
+  assert.equal(start,0);assert.equal(end,0);assert.ok(text.endsWith('\n\n'));
+  assert.equal(f.input.draft,text+f.original);
+  assert.equal(f.selection.focusOffset,text.length+2);
+  assert.equal(f.selection.anchorOffset,text.length+4);
+  f.click('撤销模板');
+  assert.deepEqual(f.calls[1],{start:0,end:text.length,text:''});
+  assert.equal(f.input.draft,f.original);
+  assert.equal(f.selection.focusOffset,2);assert.equal(f.selection.anchorOffset,4);
+  assert.deepEqual(f.input.attachmentIds,['a','b']);
+ }
+});
+test('IME, session replacement and edits after preview or before undo cannot overwrite the draft',()=>{
+ for(const mutate of [f=>f.stale(),f=>{f.ime.current=true},f=>f.switchOwner()]){
+  const f=templateFixture();
+  f.click('套用模板');mutate(f);f.click('插入原文前');
+  assert.equal(f.calls.length,0);assert.equal(f.input.draft,f.original);
+ }
+ const f=templateFixture();
+ f.click('套用模板');f.click('插入原文前');f.stale();f.click('撤销模板');
+ assert.equal(f.calls.length,1);
 });

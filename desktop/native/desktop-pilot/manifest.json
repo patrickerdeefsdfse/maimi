@@ -1,0 +1,7 @@
+{
+  "plugin_key": "maimi-desktop-pilot",
+  "version": "1.1.0",
+  "name": "麦米桌面操控助手",
+  "description": "仅限 Windows 桌面。经本人确认后操作选定窗口。管理员可撤销权限，停止时释放窗口。",
+  "kind": "skill"
+}

@@ -96,7 +96,7 @@ def base():
 
     shutil.copy2(APP / "package.json", PRODUCT)
     copy_tree(APP / "renderer", PRODUCT / "renderer")
-    copy_tree(APP / "maimi", PRODUCT / "maimi")
+    copy_tree(APP / "maimi", PRODUCT / "maimi", ("desktop-pilot",))
     (PRODUCT / "lib").mkdir()
     for path in (APP / "lib").iterdir():
         if path.is_file() and path.suffix in (".cjs",".js") and path.name != "command-manager-entry.js":
@@ -125,7 +125,7 @@ def runtime():
     shutil.copy2(source / "package.json", dest)
     copy_tree(source / "node_modules", dest / "node_modules",
               (".bin", ".pnpm", ".modules.yaml", ".pnpm-workspace-state-v1.json", "dsh-any-background"), omit_debug_metadata=True)
-    copy_tree(source / "plugins", dest / "plugins", (".bin", ".pnpm"))
+    copy_tree(source / "plugins", dest / "plugins", (".bin", ".pnpm", "desktop-pilot"))
     market = source / "node_modules/dshmarket"
     if read(market / "package.json")["version"] != read(source / "package.json")["dependencies"]["dshmarket"]:
         raise RuntimeError("Installed dshmarket does not match the desktop release")

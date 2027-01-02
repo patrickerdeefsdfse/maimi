@@ -11,7 +11,7 @@ function fixture(phase = 'waiting', timers = {}, performance) {
   function element(id) {
     if (!elements.has(id)) {
       elements.set(id, {
-        hidden: ['retry', 'switch-account', 'progress', 'code-area', 'duration'].includes(id),
+        hidden: ['retry', 'switch-account', 'progress', 'code-area', 'duration', 'reopen'].includes(id),
         textContent: '', open: false,
         showModal() { this.open = true; },
         close() { this.open = false; },
@@ -33,7 +33,7 @@ function fixture(phase = 'waiting', timers = {}, performance) {
     window: {maimiEntry: entry, ...timers}, performance, document: {getElementById: element}, URL,
     location: {href: 'dsh-app://shell/company-login.html?state=' + phase},
   });
-  return {element, notify, stateRequests, actions};
+  return {element, notify, stateRequests, actions, entry};
 }
 
 for (const [problem, title, button, expected] of [
@@ -113,6 +113,53 @@ test('while waiting for the browser, the confirmation code remains visible', asy
   assert.equal(element('code').textContent, 'ABCD-0000');
   assert.ok(!element('code-area').hidden);
   assert.ok(element('progress').hidden);
+  assert.ok(element('reopen').hidden);
+});
+
+test('only an approved live browser attempt can be reopened, with the same code and no new login',async()=>{
+  let clock,stopped=0;
+  const {element,notify,stateRequests,actions}=fixture('waiting',{
+    setInterval(fn){clock=fn;return 11;},clearInterval(id){assert.equal(id,11);stopped++;},
+  });
+  const browser={canReopen:true,expiresAt:Date.now()+90000};
+  stateRequests.shift()({code:'ABCD-0042',needsConfirmation:true,browser});
+  await tick();
+  assert.ok(element('reopen').hidden);
+  notify();
+  stateRequests.shift()({code:'ABCD-0042',needsConfirmation:false,browser});
+  await tick();
+  assert.equal(element('reopen').hidden,false);
+  assert.match(element('validity').textContent,/剩余 1:/);
+  await Promise.all([element('reopen').click(),element('reopen').click()]);
+  assert.deepEqual(actions,[['reopen-browser','ABCD-0042']]);
+  browser.expiresAt=Date.now()-1;
+  clock();
+  await element('reopen').click();
+  assert.equal(actions.length,1);
+  assert.equal(element('code').textContent,'');
+  assert.equal(element('reopen').hidden,true);
+  assert.match(element('title').textContent,/到期/);
+  assert.equal(stopped,1);
+});
+
+test('a late browser launch failure cannot overwrite model preparation',async()=>{
+  const {element,entry,notify,stateRequests}=fixture('waiting',{setInterval:()=>2,clearInterval(){}},{now:()=>0});
+  stateRequests.shift()({code:'ABCD-0000',browser:{canReopen:true,failed:true,expiresAt:Date.now()+120000}});
+  await tick();
+  assert.match(element('detail').textContent,/默认浏览器/);
+  const original=entry.action;
+  let reject;
+  entry.action=(action,id)=>action==='reopen-browser'?new Promise((_,fail)=>{reject=fail;}):original(action,id);
+  const opening=element('reopen').click();
+  notify();
+  stateRequests.shift()({preparation:'models'});
+  await tick();
+  reject(Error('synthetic'));
+  await opening;
+  assert.ok(element('reopen').hidden);
+  assert.equal(element('title').textContent,'正在获取可用模型');
+  assert.match(element('detail').textContent,/正在加载/);
+  assert.equal(element('validity').textContent,'');
 });
 
 test('history checks give local advice and explicit retry without starting a new task',async()=>{

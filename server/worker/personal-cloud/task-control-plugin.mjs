@@ -86,7 +86,9 @@ export function apply(ctx,config){
     let e=prompts.get(b.dispatch_id);
     if(e){if(e.generation!==gen||e.session_id!==root||e.request_id!==b.request.requestId)return new Response('',{status:409});}
     else{
-     if(gen!==generations.get(root)||prompts.size>=512)return new Response('',{status:409});
+     if(gen!==generations.get(root))return new Response('',{status:409});
+     if(prompts.size>=512){for(const [id,item]of prompts){if(item.done){prompts.delete(id);if(prompts.size<512)break;}}}
+     if(prompts.size>=512)return new Response('',{status:409});
      e={generation:gen,session_id:root,request_id:b.request.requestId,done:false};prompts.set(b.dispatch_id,e);
      e.promise=(async()=>{
       if(cancelled.has(gen+':'+root))return {ok:false,error:{code:'gateway/cancelled',message:'该次发送已停止。',details:{}}};
@@ -100,7 +102,9 @@ export function apply(ctx,config){
     let e=cancels.get(b.cancel_id);
     if(e){if(e.generation!==gen||e.session_id!==root)return new Response('',{status:409});}
     else{
-     if(gen!==(generations.get(root)||0)||cancels.size>=1024)return new Response('',{status:409});
+     if(gen!==(generations.get(root)||0))return new Response('',{status:409});
+     if(cancels.size>=1024){for(const [id,item]of cancels){if(item.done){cancels.delete(id);if(cancels.size<1024)break;}}}
+     if(cancels.size>=1024)return new Response('',{status:409});
      e={generation:gen,session_id:root,done:false};cancels.set(b.cancel_id,e);
      e.promise=(async()=>{
       if(gen)await cancelRoot(root,gen);
